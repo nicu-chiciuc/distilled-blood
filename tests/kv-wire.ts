@@ -84,13 +84,13 @@ export async function kvWire(bin: string, ref: string) {
     ["bulkPutKeys", { ...ns, body: batch }, response({ successful_key_count: 11 })],
     [
       "bulkGetKeys",
-      { ...ns, keys: ["b1", "b2"] },
-      response({ values: { b1: "value-1", b2: "value-2" } }),
+      { ...ns, keys: ["b1", "b2", "missing"] },
+      response({ values: { b1: "value-1", b2: "value-2", missing: null } }),
     ],
     [
       "bulkGetKeys",
-      { ...ns, keys: ["b2"], withMetadata: true },
-      response({ values: { b2: { value: "value-2", metadata } } }),
+      { ...ns, keys: ["b2", "missing"], withMetadata: true },
+      response({ values: { b2: { value: "value-2", metadata }, missing: null } }),
     ],
     ["listKeys", { ...ns, limit, prefix }, response(listed.slice(0, 10), { cursor })],
     ["listKeys", { ...ns, limit, prefix, cursor }, response(listed.slice(10))],

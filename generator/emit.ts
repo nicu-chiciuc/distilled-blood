@@ -1,3 +1,4 @@
+import { cloudflareModel } from "./cloudflare.ts";
 import { requestCode } from "./request.ts";
 import { Shapes, responseType } from "./decode.ts";
 import { quote, Unsupported, type Model } from "./model.ts";
@@ -183,6 +184,7 @@ pub fn ${prefix}Items.next(mut items: ${prefix}Items) -> Option<${item}>
 }
 
 export function render(model: Model, source: string, selection: string[], namespace: string) {
+  model = cloudflareModel(model);
   const descriptor = declarations(source);
   const plans = selection.map((name) => {
     const op = model.operations.find((op) => op.name === name);

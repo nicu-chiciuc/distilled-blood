@@ -1,3 +1,4 @@
+import { queryRanges } from "./cloudflare.ts";
 import { fieldName, kindOf } from "./decode.ts";
 import { Unsupported, type Model, type Operation } from "./model.ts";
 
@@ -13,15 +14,6 @@ const supported = new Set([
   "com.distilled.openapi#commaDelimited",
   "com.distilled.openapi#queryParams",
   "com.cloudflare.protocols#deepQuery",
-]);
-
-// The pinned model drops these query constraints. Keep the verified API
-// rules in the contract, away from request rendering and the runtime.
-// https://developers.cloudflare.com/api/kv/keys/methods/list/
-// https://developers.cloudflare.com/api/kv/namespaces/methods/list/
-const queryRanges = new Map([
-  ["com.cloudflare.kv#ListKeys.limit", { min: 10, max: 1000 }],
-  ["com.cloudflare.kv#ListNamespaces.per_page", { min: 1, max: 1000 }],
 ]);
 
 // An explicit location for every member. Resolve spelling, presence, and

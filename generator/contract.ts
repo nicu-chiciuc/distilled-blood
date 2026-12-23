@@ -372,6 +372,8 @@ export function plan(model: Model, op: Operation, config: Descriptor) {
     )
       throw new Unsupported("unrecognized metadata result discriminator");
     byMetadata = { plain: plain[1].target, tagged: tagged[1].target };
+    if (op.id === "com.cloudflare.kv#BulkGetKeys")
+      differences.push("missing keys are nullable in both result maps");
   }
   const multipart = fields.some((b) => b.location === "part");
   const empty = model.shapes[op.output]?.type === "structure" && output.length === 0;

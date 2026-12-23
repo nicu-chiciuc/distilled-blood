@@ -1,0 +1,72 @@
+namespace sdk
+
+priv struct FormPart {
+    pub head: str,
+    pub data: Vec<u8>,
+}
+
+priv fn disposition_token(value: str) -> str fails { TransportError } {
+    if value.is_empty() { fail .InvalidRequest }
+    for b in std.bytes.of_str(value) {
+        if b < 32 || b == 127 || b == 92 { fail .InvalidRequest }
+    }
+    value.replace("\"", "%22")
+}
+
+// RFC 7578 §4.1. Check the actual octets, including field names and filenames.
+// Bound retries for adversarial inputs containing every candidate delimiter.
+priv fn form_boundary(parts: Vec<FormPart>) -> str fails { TransportError } {
+    for i in 0..32 {
+        let candidate = "----distilled-blood-form-$i--"
+        let needle = std.bytes.of_str(candidate)
+        let collision = false
+        for part in parts {
+            if part.head.contains(candidate) || std.bytes.find(part.data, 0, part.data.len(), needle) != part.data.len() {
+                collision = true
+                break
+            }
+        }
+        if !collision { return candidate }
+    }
+    fail .InvalidRequest
+}
+
+priv fn multipart_body(parts: Vec<FormPart>, mut headers: Vec<Header>) -> Vec<u8> fails { TransportError } {
+    let boundary = form_boundary(parts)?
+    let out = std.bytes.Bytes.new()
+    for part in parts {
+        out.push_str("--$boundary\r\n")
+        out.push_str(part.head)
+        out.push_str("\r\n\r\n")
+        out.push_bytes(part.data)
+        out.push_str("\r\n")
+    }
+    out.push_str("--$boundary--\r\n")
+    headers.push(Header { name: "Content-Type", value: "multipart/form-data; boundary=$boundary" })
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// Buffered multipart encoder for generated request bindings.
+pub struct Multipart { priv parts: Vec<FormPart> = [] }
+
+pub fn Multipart.new() -> Multipart { Multipart {} }
+
+pub fn Multipart.file(mut form: Multipart, key: str, data: Vec<u8>) fails { TransportError } {
+    let name = disposition_token(key)?
+    form.parts.push(FormPart {
+        head: "Content-Disposition: form-data; name=\"$name\"; filename=\"$name\"\r\nContent-Type: application/octet-stream",
+        data: data.clone()
+    })
+}
+
+pub fn Multipart.json(mut form: Multipart, key: str, value: std.json.Value) fails { TransportError } {
+    let name = disposition_token(key)?
+    form.parts.push(FormPart {
+        head: "Content-Disposition: form-data; name=\"$name\"\r\nContent-Type: application/json",
+        data: std.bytes.of_str(std.json.encode(value))
+    })
+}
+
+pub fn Multipart.finish(move form: Multipart, mut headers: Vec<Header>) -> Vec<u8> fails { TransportError } {
+    multipart_body(form.parts, mut headers)?
+}

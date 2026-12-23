@@ -401,21 +401,26 @@ impl std.Json for ModelCreateTemporaryCredentialsRequestPermission {
 }
 
 pub struct GetBucketRequest {
+    /// Cloudflare account ID that owns the R2 resource.
     pub r#account_id: str,
+    /// Name of the bucket.
     pub r#bucket_name: str,
+    /// Jurisdiction where objects in this bucket are guaranteed to be stored.
     pub r#jurisdiction: Option<ModelGetBucketRequestJurisdiction> = .None,
+    /// Use .Strict to reject undeclared response fields.
+    pub validation: cloudflare.Validation = .AllowAdditional,
 }
 
-pub fn prepare_get_bucket(input: GetBucketRequest) -> sdk.Request fails { sdk.TransportError } {
+pub fn prepare_get_bucket(input: GetBucketRequest) -> sdk.BytesRequest fails { sdk.TransportError } {
     let path = "/accounts/{account_id}/r2/buckets/{bucket_name}"
-    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    if input.r#account_id.is_empty() { fail .InvalidField("account_id") }
     path = path.replace("{account_id}", sdk.escape(input.r#account_id))
-    if input.r#bucket_name.is_empty() { fail .InvalidRequest }
+    if input.r#bucket_name.is_empty() { fail .InvalidField("bucket_name") }
     path = path.replace("{bucket_name}", sdk.escape(input.r#bucket_name))
     let headers: Vec<sdk.Header> = []
     if input.r#jurisdiction is .Some(v) { headers.push(sdk.Header { name: "cf-r2-jurisdiction", value: ModelGetBucketRequestJurisdiction.wire(v).clone() }) }
     let body = ""
-    sdk.Request { path: move path, body: move body, headers: move headers }
+    sdk.BytesRequest { path: move path, body: std.bytes.of_str(body), headers: move headers }
 }
 
 pub enum GetBucketError { NoSuchBucket(cloudflare.Failure), InvalidRoute(cloudflare.Failure) }
@@ -435,25 +440,37 @@ pub fn get_bucket(input: GetBucketRequest) -> ModelGetBucketResponse
         },
         _ => ?
     }
-    let value = std.json.decode<ModelGetBucketResponse>(page.value) ?? fail cloudflare.Decode {}
+    if input.validation is .Strict { cloudflare.check_fields("GetBucket", page.value, ["creation_date", "jurisdiction", "location", "name", "storage_class"])? }
+    let value = cloudflare.decode<ModelGetBucketResponse>("GetBucket", page.value)?
     move value
 }
 
 pub struct CreateTemporaryCredentialsRequest {
+    /// Cloudflare account ID that owns the R2 resource.
     pub r#account_id: str,
+    /// Jurisdiction where objects in this bucket are guaranteed to be stored.
     pub r#cf_r2_jurisdiction: Option<ModelCreateTemporaryCredentialsRequestCfR2Jurisdiction> = .None,
+    /// S3 actions allowed on the credentials; requests for any other action are denied. For example, `["GetObject", "HeadObject"]` allows reading objects without listing them. Exactly one of `permission` or `actions` must be provided. The parent token must have Object Read & Write permission if any action writes, and Object Read otherwise.
     pub r#actions: Option<Vec<ModelCreateTemporaryCredentialsRequestAction>> = .None,
+    /// Name of the R2 bucket.
     pub r#bucket: str,
+    /// Optional object paths to scope the credentials to.
     pub r#objects: Option<Vec<str>> = .None,
+    /// Access key ID of the parent R2 API token. The temporary credentials cannot exceed this token's permissions.
     pub r#parent_access_key_id: str,
+    /// Permissions allowed on the credentials. Exactly one of `permission` or `actions` must be provided.
     pub r#permission: Option<ModelCreateTemporaryCredentialsRequestPermission> = .None,
+    /// Optional prefix paths to scope the credentials to.
     pub r#prefixes: Option<Vec<str>> = .None,
+    /// Lifetime of the temporary credentials in seconds, up to 604800 seconds (7 days).
     pub r#ttl_seconds: f64,
+    /// Use .Strict to reject undeclared response fields.
+    pub validation: cloudflare.Validation = .AllowAdditional,
 }
 
-pub fn prepare_create_temporary_credentials(input: CreateTemporaryCredentialsRequest) -> sdk.Request fails { sdk.TransportError } {
+pub fn prepare_create_temporary_credentials(input: CreateTemporaryCredentialsRequest) -> sdk.BytesRequest fails { sdk.TransportError } {
     let path = "/accounts/{account_id}/r2/temp-access-credentials"
-    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    if input.r#account_id.is_empty() { fail .InvalidField("account_id") }
     path = path.replace("{account_id}", sdk.escape(input.r#account_id))
     let headers: Vec<sdk.Header> = []
     if input.r#cf_r2_jurisdiction is .Some(v) { headers.push(sdk.Header { name: "cf-r2-jurisdiction", value: ModelCreateTemporaryCredentialsRequestCfR2Jurisdiction.wire(v).clone() }) }
@@ -466,7 +483,7 @@ pub fn prepare_create_temporary_credentials(input: CreateTemporaryCredentialsReq
     if input.r#prefixes is .Some(v) { sdk.field(mut body, "prefixes", std.json.encode(v)) }
     sdk.field(mut body, "ttlSeconds", std.json.encode(input.r#ttl_seconds))
     body.push("}")
-    sdk.Request { path: move path, body: move body, headers: move headers }
+    sdk.BytesRequest { path: move path, body: std.bytes.of_str(body), headers: move headers }
 }
 
 /// Creates temporary access credentials on a bucket that can be optionally scoped to prefixes or objects. The credentials grant either a permission level or an explicit list of S3 actions. Set `cf-r2-jurisdiction` to the bucket's jurisdiction; without the header the default jurisdiction is used. Credentials created for a non-default jurisdiction only work on that jurisdiction's S3 endpoint.
@@ -474,6 +491,7 @@ pub fn prepare_create_temporary_credentials(input: CreateTemporaryCredentialsReq
 pub fn create_temporary_credentials(input: CreateTemporaryCredentialsRequest) -> ModelCreateTemporaryCredentialsResponse
     needs { cloudflare.Runtime } fails { sdk.TransportError, cloudflare.MissingCredentials, cloudflare.Service, cloudflare.Decode } {
     let page = cloudflare.execute(.{ name: "CreateTemporaryCredentials", method: "POST" }, prepare_create_temporary_credentials(input)?)?
-    let value = std.json.decode<ModelCreateTemporaryCredentialsResponse>(page.value) ?? fail cloudflare.Decode {}
+    if input.validation is .Strict { cloudflare.check_fields("CreateTemporaryCredentials", page.value, ["accessKeyId", "secretAccessKey", "sessionToken"])? }
+    let value = cloudflare.decode<ModelCreateTemporaryCredentialsResponse>("CreateTemporaryCredentials", page.value)?
     move value
 }

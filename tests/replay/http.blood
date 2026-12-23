@@ -5,7 +5,11 @@ struct TestCall {
     operation: str,
     arguments: str,
     items: bool,
+    strict: bool,
     token: str,
+    auth: str,
+    base: str,
+    email: str,
 }
 
 @derive(std.Json)
@@ -25,7 +29,7 @@ struct Request {
 struct MockResponse {
     status: u16,
     headers: Vec<Header>,
-    body: str,
+    body: Vec<u8>,
 }
 
 // Intercept the final http.Client request after the production SDK has built
@@ -47,11 +51,22 @@ layer UpstreamHttp: http.Client needs { http.Client, http.ClientStubCtrl, std.sy
         let headers = http.ClientHeaders.new()
         for h in reply.headers { headers.append(h.name, h.value) ?? fail invalid }
         http.ClientStubCtrl.set_default_reply(.Some(.Ok {
-            status: reply.status, headers: move headers, body: std.bytes.of_str(reply.body),
+            status: reply.status, headers: move headers, body: move reply.body,
         }))
         http.Client.open(req)?
     }
     ..
+}
+
+@derive(std.Json)
+struct DecodeResult {
+    tag: str,
+    field: Option<str>,
+}
+
+fn decode_error(field: Option<str>) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let err = DecodeResult { tag: "CloudflareParseError", field: field.clone() }
+    std.sys.Stdio.write_out("ERROR ${std.json.encode(err)}\n")?
 }
 
 @derive(std.Json)

@@ -40,6 +40,29 @@ export function fieldName(key: string, used: Set<string>) {
   return name;
 }
 
+// Some converters spell arbitrary user JSON as the recursive union of
+// scalar values, a string-keyed Document map and a list of that same union.
+// Use Blood's JSON sum type, preserving null and user keys at every depth.
+function jsonUnion(model: Model, id: string) {
+  const shape = model.shapes[id];
+  if (model.provider !== "cloudflare" || shape?.type !== "union") return false;
+  const kinds = Object.values(shape.members ?? {}).map(({ target }) => {
+    const t = model.shapes[target];
+    if (
+      t?.type === "map" &&
+      t.key?.target === "smithy.api#String" &&
+      t.value?.target === "smithy.api#Document"
+    )
+      return "object";
+    if (t?.type === "list" && t.member?.target === id) return "array";
+    return target;
+  });
+  return (
+    kinds.sort().join(",") ===
+    "array,object,smithy.api#Boolean,smithy.api#Double,smithy.api#Integer,smithy.api#String"
+  );
+}
+
 export class Shapes {
   // A recursive member can have a different representation from its target
   // (for example Vec<Nested<T>> instead of Vec<T>). Wire readers need the
@@ -94,7 +117,7 @@ export class Shapes {
     if (kind === "integer" && model.provider !== "aws") return "i64";
     const scalar = scalars.get(kind);
     if (scalar) return scalar;
-    if (kind === "document") {
+    if (kind === "document" || (kind === "union" && jsonUnion(model, id))) {
       this.documents.add(id);
       return "std.json.Value";
     }

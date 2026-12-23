@@ -26,11 +26,11 @@ export function load(provider: string, key: string): Model {
   return model;
 }
 
-export const selection = {
+export const selection: Record<string, string[] | "*"> = {
   "stripe/stripe.stable": ["CreateEntitlementsFeature"],
   "aws/dynamodb.stable": ["getItem"],
   "cloudflare/zones.stable": ["listZones", "getZone"],
-  "cloudflare/kv.stable": ["getNamespace", "listNamespaces"],
+  "cloudflare/kv.stable": "*",
   "cloudflare/accounts.stable": ["listAccounts"],
   "cloudflare/secrets_store.unstable": ["listSecrets"],
   "cloudflare/r2.stable": ["getBucket", "createTemporaryCredentials"],
@@ -110,7 +110,12 @@ function outputs() {
       (unstable ? ".unstable." : ".") +
       (provider === model.resource ? "api" : model.resource);
     const source = git(repository, "show", revision + ":" + folder + ".ts");
-    const pkg = render(model, source, operations, name);
+    const pkg = render(
+      model,
+      source,
+      operations === "*" ? model.operations.map((op) => op.name) : operations,
+      name,
+    );
     member(name, folder, ["sdk", provider]);
     for (const plan of pkg.plans) replay.add(model, name, folder, pkg.shapes, plan);
     files.set(
@@ -134,6 +139,7 @@ function outputs() {
     'namespace stripe\n\npub fn version() -> str { "' + version + '" }\n',
   );
   member("conformance", "tests/native", [...members.keys()]);
+  member("kv_live", "tests/live", ["sdk", "cloudflare", "cloudflare.kv"]);
   member("app", "examples/zones", ["sdk", "cloudflare", "cloudflare.zones"]);
   const kv = members.get("cloudflare.kv");
   if (!kv) throw Error("Missing Cloudflare KV package for the standalone example");

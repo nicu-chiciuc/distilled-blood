@@ -1,3 +1,4 @@
+import { queryRanges } from "./cloudflare.ts";
 import { fieldName, kindOf } from "./decode.ts";
 import { Unsupported, type Model, type Operation } from "./model.ts";
 
@@ -6,6 +7,7 @@ const supported = new Set([
   "smithy.api#documentation",
   "smithy.api#required",
   "smithy.api#httpLabel",
+  "smithy.api#httpPayload",
   "smithy.api#httpQuery",
   "smithy.api#httpHeader",
   "com.distilled.telemetry#attributes",
@@ -17,30 +19,57 @@ const supported = new Set([
 // An explicit location for every member. Resolve spelling, presence, and
 // serialization before the printer gets involved.
 export function bindings(model: Model, op: Operation) {
+  const cf = model.provider === "cloudflare";
+  const multipart =
+    cf && model.shapes[op.id].traits?.["com.distilled.openapi#contentType"] === "multipart";
   const names = new Set<string>();
   const labels = new Set(Array.from(op.uri.matchAll(/\{([^}]+)\}/g), (m) => m[1]));
   const fields = Object.entries(model.shapes[op.input].members ?? {}).map(([key, m]) => {
     const t = m.traits ?? {};
     for (const trait of Object.keys(t))
       if (!supported.has(trait)) throw new Unsupported("unimplemented input trait " + trait);
-    const page = !!op.pagination && (key === "page" || key === "per_page");
+    const page = !!op.pagination && (key === "page" || key === "per_page" || key === "limit");
     const kind = kindOf(model, m.target);
     const token = "smithy.api#idempotencyToken" in t;
     const required = token || "smithy.api#required" in t;
-    const base = { field: fieldName(key, names), target: m.target, required, kind, token, page };
+    const range = queryRanges.get(op.id + "." + key);
+    if (range && (!page || t["smithy.api#range"]))
+      throw new Unsupported("review query range " + op.id + "." + key);
+    const base = {
+      field: fieldName(key, names),
+      target: m.target,
+      required,
+      kind,
+      token,
+      page,
+      ...(range ? { range } : {}),
+    };
     const query = t["smithy.api#httpQuery"],
       header = t["smithy.api#httpHeader"],
       deep = t["com.cloudflare.protocols#deepQuery"];
     const label = "smithy.api#httpLabel" in t;
+    const payload = "smithy.api#httpPayload" in t;
     if (
-      [label, query !== undefined, header !== undefined, deep !== undefined].filter(Boolean)
-        .length > 1
+      [payload, label, query !== undefined, header !== undefined, deep !== undefined].filter(
+        Boolean,
+      ).length > 1
     )
       throw new Unsupported("ambiguous binding " + key);
     if (token && (header !== "Idempotency-Key" || kind !== "string"))
       throw new Unsupported("token binding");
     if (page && (query !== key || required || !["integer", "double"].includes(kind)))
       throw new Unsupported("pagination binding " + key);
+    if (payload) {
+      if (
+        !cf ||
+        multipart ||
+        !required ||
+        kind !== "list" ||
+        !["POST", "PUT", "DELETE"].includes(op.method)
+      )
+        throw new Unsupported("unimplemented payload " + key);
+      return { ...base, location: "payload" } as const;
+    }
     if (label) {
       if (!required || kind !== "string" || !labels.delete(key))
         throw new Unsupported("label " + key);
@@ -73,6 +102,14 @@ export function bindings(model: Model, op: Operation) {
           enum: item === "enum",
         } as const;
       }
+      if (
+        cf &&
+        typeof query === "string" &&
+        kind === "double" &&
+        !page &&
+        ["expiration", "expiration_ttl"].includes(key)
+      )
+        return { ...base, location: "query", key: query, unsigned: true } as const;
       if (!page && !["string", "enum", "integer", "boolean"].includes(kind))
         throw new Unsupported("unimplemented binding " + key);
       return {
@@ -81,8 +118,13 @@ export function bindings(model: Model, op: Operation) {
         key: String(query ?? header),
       } as const;
     }
+    if (multipart) {
+      if (!["POST", "PUT"].includes(op.method) || !["document", "blob"].includes(kind))
+        throw new Unsupported("unimplemented multipart part " + key);
+      return { ...base, location: "part", key } as const;
+    }
     if (
-      op.method !== "POST" ||
+      !(op.method === "POST" || (cf && op.method === "PUT")) ||
       query !== undefined ||
       deep !== undefined ||
       header !== undefined ||
@@ -92,6 +134,11 @@ export function bindings(model: Model, op: Operation) {
     return { ...base, location: "body", key } as const;
   });
   if (labels.size) throw new Unsupported("unbound labels: " + [...labels].join(", "));
+  const payloads = fields.filter((f) => f.location === "payload").length;
+  if (payloads && (payloads !== 1 || fields.some((f) => f.location === "body")))
+    throw new Unsupported("conflicting payload members");
+  if (multipart && !fields.some((f) => f.location === "part" && f.required && f.kind === "blob"))
+    throw new Unsupported("no required upload");
   return fields;
 }
 

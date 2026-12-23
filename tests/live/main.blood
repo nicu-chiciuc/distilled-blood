@@ -1,0 +1,123 @@
+namespace kv_live
+
+// Only exercise the namespace returned by this process's own create call.
+fn exercise(account: str, id: str, title: str) -> bool needs { cloudflare.Runtime, std.sys.Stdio } fails { std.sys.IoError } {
+    let step = "read namespace"
+    try {
+        let ns = cloudflare.kv.get_namespace(.{ account_id: account.clone(), namespace_id: id.clone() })?
+        if ns.id != id || ns.title != title { return false }
+        step = "rename namespace"
+        let changed = cloudflare.kv.update_namespace(.{ account_id: account.clone(), namespace_id: id.clone(), title: "$title-renamed" })?
+        if changed.id != id || changed.title != "$title-renamed" { return false }
+        step = "list namespaces"
+        let _ = cloudflare.kv.list_namespaces(.{ account_id: account.clone(), per_page: .Some(5) })?
+        step = "put binary key"
+        let key = "probe/a+%?"
+        let data: Vec<u8> = [0, 1, 255, 195, 169, 13, 10]
+        let metadata = std.json.Value.parse(r#"{"owner":"blood","flag":false}"#)?
+        cloudflare.kv.put_key(.{
+            account_id: account.clone(), namespace_id: id.clone(), key_name: key.clone(),
+            value: data.clone(), metadata: .Some(metadata.clone()), expiration_ttl: .Some(600)
+        })?
+        step = "get binary key"
+        let result = cloudflare.kv.get_key(.{ account_id: account.clone(), namespace_id: id.clone(), key_name: key.clone() })?
+        if result.body != data || result.expiration is .None { std.sys.Stdio.eprintln("Binary data or expiration mismatch"); return false }
+        step = "read metadata"
+        let info = cloudflare.kv.get_metadata(.{ account_id: account.clone(), namespace_id: id.clone(), key_name: key.clone() })?
+        if info.get("owner")?.as_str() != .Some("blood") || info.get("flag")?.as_bool() != .Some(false) { return false }
+        step = "write batch"
+        // Cloudflare's minimum list limit is ten. Cross that boundary.
+        let batch: Vec<cloudflare.kv.ModelBulkWriteItem> = []
+        let names: Vec<str> = []
+        for i in 0..11 {
+            names.push("b$i")
+            batch.push(.{ key: "b$i", value: "value-$i", metadata: .Some(metadata.clone()) })
+        }
+        let written = cloudflare.kv.bulk_put_keys(.{
+            account_id: account.clone(), namespace_id: id.clone(), body: move batch
+        })?
+        if written.successful_key_count != .Some(11.0) { return false }
+        step = "read batch"
+        let .Values(plain) = cloudflare.kv.bulk_get_keys(.{
+            account_id: account.clone(), namespace_id: id.clone(), keys: ["b1","b2","missing"]
+        })? else { return false }
+        let .Some(values) = plain.values else { return false }
+        let .Some(.Some(.Text(first))) = values.get_cloned_str("b1") else { return false }
+        if !(values.get_cloned_str("missing") is .Some(.None)) || first != "value-1" { return false }
+        step = "read batch with metadata"
+        let .WithMetadata(detailed) = cloudflare.kv.bulk_get_keys(.{
+            account_id: account.clone(), namespace_id: id.clone(), keys: ["b2","missing"], with_metadata: .Some(true)
+        })? else { return false }
+        let .Some(enriched) = detailed.values else { return false }
+        let .Some(.Some(second)) = enriched.get_cloned_str("b2") else { return false }
+        if !(enriched.get_cloned_str("missing") is .Some(.None)) || second.value.as_str() != .Some("value-2") || second.metadata.get("owner")?.as_str() != .Some("blood") { return false }
+        step = "list keys with cursor"
+        let keys = cloudflare.kv.list_keys_items(.{
+            account_id: account.clone(), namespace_id: id.clone(), prefix: .Some("b"), limit: .Some(10)
+        })
+        let seen: Set<str> = Set.new()
+        loop {
+            let .Some(item) = keys.next()? else { break }
+            if seen.contains_str(item.name) || !names.contains(item.name) { return false }
+            let _ = seen.insert(move item.name)
+        }
+        if seen.len() != names.len() { return false }
+        step = "delete key"
+        cloudflare.kv.delete_key(.{ account_id: account.clone(), namespace_id: id.clone(), key_name: key.clone() })?
+        step = "delete batch"
+        let deleted = cloudflare.kv.bulk_delete_keys(.{
+            account_id: account.clone(), namespace_id: id.clone(), body: move names
+        })?
+        if deleted.successful_key_count != .Some(11.0) { return false }
+    } catch {
+        cloudflare.Decode { operation, expected, .. } => {
+            std.sys.Stdio.eprintln("$operation expected $expected")
+            return false
+        },
+        cloudflare.Service.Api(e) => {
+            std.sys.Stdio.eprintln("$step failed with HTTP ${e.status}")
+            return false
+        },
+        _ => { std.sys.Stdio.eprintln("$step failed"); return false }
+    }
+    true
+}
+
+pub fn main() -> u8 needs { std.sys.Host } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() != 2 || args[0] != "--temporary-namespace" || args[1].is_empty() {
+        std.sys.Stdio.eprintln("Provide --temporary-namespace UNIQUE_SUFFIX and scoped Cloudflare test credentials.")
+        return 2
+    }
+    let .Some(account) = std.sys.Env.var("CLOUDFLARE_ACCOUNT_ID") else { return 2 }
+    let title = "distilled-blood-test-${args[1]}"
+    // The loopback fixture can never receive an account bearer token.
+    let access = if std.sys.Env.var("DISTILLED_KV_LOOPBACK_PORT") is .Some(port) {
+        let n = std.num.parse_u64(port) ?? return 2
+        if n == 0 || n > 65535 { return 2 }
+        cloudflare.Access {
+            api_base_url: "http://127.0.0.1:$n",
+            authorization: .Token(sdk.Redacted.new("fixture-${args[1]}"))
+        }
+    } else {
+        let .Some(token) = std.sys.Env.var("CLOUDFLARE_API_TOKEN") else { return 2 }
+        cloudflare.Access { authorization: .Token(sdk.Redacted.new(move token)) }
+    }
+    let local = access.api_base_url.starts_with("http://127.0.0.1:")
+    let config = http.ClientReactorConfig { allow_http: local, allow_private_ips: local }
+    provide { std.tasks.PoolTasks, http.DnsLookup, http.Client.Reactor(config), sdk.BloodHttp,
+        sdk.Once, cloudflare.Static(move access) } {
+        let created = try {
+            cloudflare.kv.create_namespace(.{ account_id: account.clone(), title: title.clone() })?
+        } catch { _ => { std.sys.Stdio.eprintln("Create failed. Check for $title before retrying."); return 1 } }
+        if created.title != title || created.id.is_empty() { return 1 }
+        let ok = exercise(account, created.id, title) ?? false
+        try {
+            cloudflare.kv.delete_namespace(.{ account_id: account.clone(), namespace_id: created.id.clone() })?
+        } catch { _ => { std.sys.Stdio.eprintln("Cleanup failed for $title (${created.id})"); return 1 } }
+        std.sys.Stdio.write_out("Removed temporary namespace.\n")?
+        if !ok { return 1 }
+    }
+    std.sys.Stdio.write_out("KV lifecycle passed.\n")?
+    0
+}

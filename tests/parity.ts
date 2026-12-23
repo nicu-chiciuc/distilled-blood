@@ -1,3 +1,5 @@
+import { kvWire } from "./kv-wire.ts";
+import { kvPagination } from "./kv-pagination.ts";
 // Offline comparison. Only import the audited snapshot, never a candidate release.
 import { buildBaseline } from "./baseline.ts";
 import { buildConsumers } from "./consumer.ts";
@@ -25,7 +27,7 @@ try {
   cmd("pkg", "fetch", "--frozen");
   cmd("check");
   const report = JSON.parse(cmd("test", "--engine", "native", "--json"));
-  ok(report.ok && report.executed >= 16 && report.passed === report.executed);
+  ok(report.ok && report.executed >= 20 && report.passed === report.executed);
   console.log(report.passed, "native tests passed");
   const bin = join(dir, "replay");
   equal(
@@ -40,6 +42,7 @@ try {
   const ref = join(dir, "reference");
   await unpack(repository, trusted, ref, ["core", "cloudflare", "s3"]);
   const root = join(ref, "packages/cloudflare/src");
+  await kvWire(join(dir, "kv-life"), ref);
   const auth = await import(join(root, "credentials.ts"));
   const { listSecrets } = await import(join(root, "unstable-services/secrets_store.ts"));
   const { listZones } = await import(join(root, "services/zones.ts"));
@@ -48,6 +51,7 @@ try {
   const baseline = process.argv.includes("--baseline") ? buildBaseline(dir) : undefined;
   await compareErrors(root, bin, baseline);
   const traces = upstreamSuites(ref);
+  await kvPagination(bin, ref, traces);
   // The original tests sometimes only assert the total count. Also compare
   // the entire ordered request sequence and every decoded name to TypeScript.
   for (const { input, exchanges, names } of traces) {

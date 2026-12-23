@@ -132,7 +132,10 @@ function pageStrategy(model: Model, op: Operation) {
     list.traits?.["smithy.api#sparse"]
   )
     throw new Unsupported("expected one page of non-null items");
-  return { strategy: "cloudflare.Pages", item: list.member.target } as const;
+  return {
+    strategy: op.pagination?.mode === "cursor" ? "cloudflare.Cursors" : "cloudflare.Pages",
+    item: list.member.target,
+  } as const;
 }
 
 export function plan(model: Model, op: Operation, config: Descriptor) {
@@ -177,6 +180,11 @@ export function plan(model: Model, op: Operation, config: Descriptor) {
     "com.distilled.telemetry#operation",
   ]);
   if (model.provider === "cloudflare") known.add("com.cloudflare.protocols#jurisdiction");
+  if (
+    model.provider === "cloudflare" &&
+    traits["com.distilled.openapi#contentType"] === "multipart"
+  )
+    known.add("com.distilled.openapi#contentType");
   if (model.provider === "stripe") known.add("com.distilled.openapi#contentType");
   if (model.provider === "aws") known.add("aws.api#clientDiscoveredEndpoint");
   for (const trait of Object.keys(traits))
@@ -226,7 +234,11 @@ export function plan(model: Model, op: Operation, config: Descriptor) {
   if (config.retryPolicy !== undefined || config.operationName !== undefined)
     throw new Unsupported("unexpected protocol options");
   const api = traits["smithy.api#http"] as { method: string; uri: string };
-  if (!["GET", "POST"].includes(op.method) || api?.method !== op.method || api.uri !== op.uri)
+  if (
+    !["GET", "POST", "PUT", "DELETE"].includes(op.method) ||
+    api?.method !== op.method ||
+    api.uri !== op.uri
+  )
     throw new Unsupported("HTTP binding mismatch");
   if (model.provider === "stripe") {
     if (
@@ -268,8 +280,16 @@ export function plan(model: Model, op: Operation, config: Descriptor) {
   )
     throw new Unsupported("unimplemented operation configuration: " + JSON.stringify(config));
   const p = op.pagination;
+  const cursor = isDeepStrictEqual(p, {
+    mode: "cursor",
+    inputToken: "cursor",
+    outputToken: "resultInfo.cursor",
+    items: "result",
+    pageSize: "limit",
+  });
   if (
     p &&
+    !cursor &&
     !isDeepStrictEqual(p, {
       mode: "page",
       inputToken: "page",
@@ -282,17 +302,92 @@ export function plan(model: Model, op: Operation, config: Descriptor) {
   const members = model.shapes[op.input].members ?? {};
   if (
     p &&
-    (!members.page ||
-      !members.per_page ||
+    (!(cursor
+      ? members.cursor?.traits?.["smithy.api#httpQuery"] === "cursor" && members.limit
+      : members.page && members.per_page) ||
       model.shapes[op.output].members?.result?.traits?.[
         "com.cloudflare.protocols#envelopePayload"
       ] === undefined)
   )
     throw new Unsupported("missing pagination bindings");
+  const output = Object.entries(model.shapes[op.output]?.members ?? {});
+  const binary = output.filter(
+    ([, m]) => m.traits?.["com.cloudflare.protocols#binaryResponseBody"] !== undefined,
+  );
+  if (binary.length) {
+    if (
+      paged ||
+      binary.length !== 1 ||
+      binary[0][0] !== "body" ||
+      binary[0][1].target !== "smithy.api#Document" ||
+      op.method !== "GET"
+    )
+      throw new Unsupported("unimplemented binary output");
+    differences.push("binary response buffered in memory");
+  }
+  const headers = binary.length
+    ? output
+        .filter(([k]) => k !== "body")
+        .map(([key, m]) => {
+          const wire = m.traits?.["smithy.api#httpHeader"];
+          if (
+            typeof wire !== "string" ||
+            m.traits?.["smithy.api#required"] ||
+            !["smithy.api#String", "smithy.api#Long"].includes(m.target)
+          )
+            throw new Unsupported("unimplemented binary header " + key);
+          return { field: snake(key), wire, number: m.target === "smithy.api#Long" };
+        })
+    : null;
+  const fields = bindings(model, op);
+  // Flat closed structs can reject unknown payload keys without treating
+  // envelope metadata or keys in an open user dictionary as schema fields.
+  const validation =
+    !paged &&
+    !binary.length &&
+    output.length > 0 &&
+    !model.shapes[op.output].traits?.["com.distilled.openapi#additionalProperties"] &&
+    output.every(
+      ([, member]) =>
+        !member.traits?.["com.cloudflare.protocols#envelopePayload"] &&
+        (member.target.startsWith("smithy.api#") || model.shapes[member.target]?.type === "enum"),
+    );
+  if (validation && fields.some((b) => b.field === "validation"))
+    throw new Unsupported("reserved validation field");
+  // Both arms have a 'values' map. An object stored as plain JSON can look
+  // exactly like a metadata record. Only the input flag disambiguates it.
+  const payload = model.shapes[op.output].members?.result;
+  const union = payload && model.shapes[payload.target];
+  let byMetadata;
+  if (union?.type === "union" && members.withMetadata?.target === "smithy.api#Boolean") {
+    const arms = Object.entries(union.members ?? {});
+    const plain = arms.find(([name]) => name.endsWith("Result"));
+    const tagged = arms.find(([name]) => name === plain?.[0] + "WithMetadata");
+    if (
+      !plain ||
+      !tagged ||
+      arms.length !== 2 ||
+      !payload?.traits?.["com.cloudflare.protocols#envelopePayload"] ||
+      !fields.some((f) => f.field === "with_metadata" && f.location === "body" && !f.required)
+    )
+      throw new Unsupported("unrecognized metadata result discriminator");
+    byMetadata = { plain: plain[1].target, tagged: tagged[1].target };
+    if (op.id === "com.cloudflare.kv#BulkGetKeys")
+      differences.push("missing keys are nullable in both result maps");
+  }
+  const multipart = fields.some((b) => b.location === "part");
+  const empty = model.shapes[op.output]?.type === "structure" && output.length === 0;
   return {
     ...base,
     kind: "cloudflare",
-    bindings: bindings(model, op),
+    ...(headers ? { binary: headers } : {}),
+    ...(byMetadata ? { byMetadata } : {}),
+    ...(validation
+      ? { validation: output.map(([k, m]) => String(m.traits?.["smithy.api#jsonName"] ?? k)) }
+      : {}),
+    ...(multipart ? { multipart: true } : {}),
+    ...(empty ? { empty: true } : {}),
+    bindings: fields,
     credentials: "cloudflare.Credentials",
     replay: op.method === "GET" ? "read" : "never",
     pagination: p ? pageStrategy(model, op) : null,

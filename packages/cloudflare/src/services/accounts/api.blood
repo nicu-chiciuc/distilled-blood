@@ -232,13 +232,17 @@ impl std.Json for ModelListAccountsRequestDirection {
 }
 
 pub struct ListAccountsRequest {
+    /// Name of the account.
     pub r#name: Option<str> = .None,
+    /// Page number of paginated results.
     pub r#page: Option<u64> = .None,
+    /// Maximum number of results per page.
     pub r#per_page: Option<u64> = .None,
+    /// Direction to order results.
     pub r#direction: Option<ModelListAccountsRequestDirection> = .None,
 }
 
-pub fn prepare_list_accounts(input: ListAccountsRequest) -> sdk.Request fails { sdk.TransportError } {
+pub fn prepare_list_accounts(input: ListAccountsRequest) -> sdk.BytesRequest fails { sdk.TransportError } {
     let path = "/accounts"
     if input.r#name is .Some(v) { sdk.query(mut path, "name", v) }
     if input.r#page is .Some(v) { if v == 0 { fail .InvalidRequest } }
@@ -248,7 +252,7 @@ pub fn prepare_list_accounts(input: ListAccountsRequest) -> sdk.Request fails { 
     if input.r#direction is .Some(v) { sdk.query(mut path, "direction", ModelListAccountsRequestDirection.wire(v)) }
     let headers: Vec<sdk.Header> = []
     let body = ""
-    sdk.Request { path: move path, body: move body, headers: move headers }
+    sdk.BytesRequest { path: move path, body: std.bytes.of_str(body), headers: move headers }
 }
 
 /// List all accounts you have ownership or verified access to.
@@ -257,7 +261,7 @@ pub fn prepare_list_accounts(input: ListAccountsRequest) -> sdk.Request fails { 
 pub fn list_accounts(input: ListAccountsRequest) -> sdk.Page<Vec<ModelIamAccount>>
     needs { cloudflare.Runtime } fails { sdk.TransportError, cloudflare.MissingCredentials, cloudflare.Service, cloudflare.Decode } {
     let page = cloudflare.execute(.{ name: "ListAccounts", method: "GET" }, prepare_list_accounts(input)?)?
-    let value = std.json.decode<Vec<ModelIamAccount>>(page.value) ?? fail cloudflare.Decode {}
+    let value = cloudflare.decode<Vec<ModelIamAccount>>("ListAccounts", page.value)?
     sdk.Page { value: move value, info: move page.info }
 }
 
@@ -294,11 +298,10 @@ pub fn list_accounts_items(move input: ListAccountsRequest) -> ListAccountsItems
 
 pub fn ListAccountsItems.next(mut items: ListAccountsItems) -> Option<ModelIamAccount>
     needs { cloudflare.Runtime } fails { sdk.TransportError, cloudflare.MissingCredentials, cloudflare.Service, cloudflare.Decode } {
-    if items.index == items.values.len() {
+    while items.index == items.values.len() {
         let .Some(page) = ListAccountsPages.next(mut items.pages)? else { return .None }
         items.values = move page.value
         items.index = 0
-        if items.values.is_empty() { return .None }
     }
     let value = items.values[items.index].clone()
     items.index += 1

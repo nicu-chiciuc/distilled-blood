@@ -1,19 +1,9 @@
 // The original Vitest run discovers every case, including helpers and parameterized
 // tests. Only reviewed exceptions may be missing from the Blood run.
 const gaps = {
-  "other credentials or base URL": [
-    "a global API key sends X-Auth-Key and X-Auth-Email instead",
-    "OAuth credentials send the access token as Bearer",
-    "a custom apiBaseUrl replaces the default host",
-  ],
   "validation modes": [
-    "strict mode fails a mismatched payload with CloudflareParseError",
-    "strict mode passes a matching payload",
-    "additionalProperties passes a payload key the schema does not model",
-    "strict ignores the envelope's own keys",
     "lenient mode returns a mismatched payload as read",
     "a non-JSON 2xx body: lenient returns the text, strict fails",
-    "strict fails a payload key the schema does not model, at its key",
   ],
   "write operations": [
     "a JSON body carries declared members; unknown keys go snake_case unless the dictionary knows them",
@@ -23,9 +13,6 @@ const gaps = {
     "event keys are sent exactly as given, never renamed by the key dictionary",
   ],
   "other response shapes": [
-    "EnvelopePayloadRoot outputs return `result` directly",
-    "binary outputs stream the raw body and project typed headers",
-    "binary outputs still decode error statuses through the envelope",
     "envelope outputs project typed headers next to the result, parsing numbers",
   ],
   "K2 operations": [

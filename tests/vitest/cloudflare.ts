@@ -8,9 +8,15 @@ import { recordNativeExchange } from "./check-native.ts";
 import { exchange } from "./transport.ts";
 import operations from "./operations.json";
 
-type Token = { type: string; apiToken: Redacted.Redacted<string>; apiBaseUrl: string };
+type Secret = Redacted.Redacted<string>;
+type Token = { apiBaseUrl: string } & (
+  | { type: "apiToken"; apiToken: Secret }
+  | { type: "apiKey"; apiKey: Secret; email: string }
+  | { type: "oauth"; accessToken: Secret }
+);
 type Failure = {
   tag: string;
+  field?: string | null;
   code?: number | null;
   message?: string;
   retryable?: boolean;
@@ -54,10 +60,19 @@ export function constructors(
       if (spec.paginated !== paginated) throw Error("Unexpected factory for " + span);
       for (const key of Object.keys(input))
         if (!spec.inputs.includes(key)) throw Error("Unexpected input " + span + "." + key);
-      if ((yield* mode) !== "lenient") throw Error("Native SDK has no validation mode switch");
+      const validation = yield* mode;
+      if (
+        validation !== "lenient" &&
+        (!spec.validation || !["strict", "additionalProperties"].includes(validation))
+      )
+        throw Error("Unsupported validation mode for " + span);
       const auth = yield* credentials;
-      if (auth.type !== "apiToken" || auth.apiBaseUrl !== "https://api.cloudflare.com/client/v4")
-        throw Error("Unsupported credentials in fixture");
+      const secret =
+        auth.type === "apiToken"
+          ? auth.apiToken
+          : auth.type === "apiKey"
+            ? auth.apiKey
+            : auth.accessToken;
       const http = yield* Http.HttpClient;
       const result = yield* Effect.promise(async () => {
         const exchanges: { path: string; status: number; body: string }[] = [];
@@ -70,7 +85,11 @@ export function constructors(
             operation: span,
             arguments: JSON.stringify(input),
             items,
-            token: Redacted.value(auth.apiToken),
+            token: Redacted.value(secret),
+            base: auth.apiBaseUrl,
+            auth: auth.type,
+            email: auth.type === "apiKey" ? auth.email : "",
+            strict: validation === "strict",
           },
           async (line) => {
             if (output) throw Error("Unexpected output after result");
@@ -91,16 +110,16 @@ export function constructors(
                   const reply = yield* http.get(url, {
                     headers: headers.map(({ name, value }) => [name, value] as const),
                   });
-                  const body = yield* reply.text;
+                  const bytes = new Uint8Array(yield* reply.arrayBuffer);
                   if (!url.startsWith(auth.apiBaseUrl + "/")) throw Error("Unexpected native host");
                   exchanges.push({
                     path: url.slice(auth.apiBaseUrl.length),
                     status: reply.status,
-                    body,
+                    body: new TextDecoder().decode(bytes),
                   });
                   return {
                     status: reply.status,
-                    body,
+                    body: Array.from(bytes),
                     headers: Object.entries(reply.headers).map(([name, value]) => ({
                       name,
                       value,
@@ -117,8 +136,21 @@ export function constructors(
               info = JSON.parse(line.slice(5));
             else if (!items && line.startsWith("RESULT ")) {
               const data = JSON.parse(line.slice(7));
-              if (!paginated) output = { value: fields(data, spec.fields) };
-              else {
+              if (!paginated) {
+                const value = spec.response === "root" ? data : fields(data, spec.fields);
+                if (spec.response === "bytes") {
+                  if (
+                    !Array.isArray(value.body) ||
+                    value.body.some(
+                      (n: unknown) =>
+                        typeof n !== "number" || !Number.isInteger(n) || n < 0 || n > 255,
+                    )
+                  )
+                    throw Error("Malformed binary reply");
+                  value.body = Stream.make(Uint8Array.from(value.body));
+                }
+                output = { value };
+              } else {
                 if (info === undefined) throw Error("Missing native page metadata");
                 const page: RecordValue = {
                   result: data.map((row: RecordValue) => fields(row, spec.fields)),
@@ -155,6 +187,10 @@ export function constructors(
           errors.find((c) => c.name === e.tag) ??
           (Object.hasOwn(classes, e.tag) ? classes[e.tag] : undefined);
         if (!C) throw Error("Unexpected native error " + e.tag);
+        if (e.tag === "CloudflareParseError")
+          return yield* Effect.fail(
+            new C({ body: undefined, cause: { path: e.field == null ? [] : [e.field] } }),
+          );
         const err = new C({
           message: e.message,
           code: e.code ?? undefined,

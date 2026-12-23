@@ -35,6 +35,15 @@ export class Replay {
       inputs,
       fields: Object.fromEntries(fields.map((key) => [key, camel(key)])),
       paginated: !!pagination,
+      response: plan.binary
+        ? "bytes"
+        : !pagination &&
+            Object.values(output.members).some(
+              (m) => m.traits?.["com.cloudflare.protocols#envelopePayload"],
+            )
+          ? "root"
+          : "fields",
+      validation: !!plan.validation,
     });
     const definitions = bindings.map((b) => {
       const type = b.page
@@ -46,7 +55,10 @@ export class Replay {
 struct ${prefix}Input {
 ${definitions.join("\n")}
 }`);
-    const params = bindings.map((b) => `r#${b.field}: move args.r#${camel(b.field)}`).join(", ");
+    const args = bindings.map((b) => `r#${b.field}: move args.r#${camel(b.field)}`);
+    if (plan.validation)
+      args.push("validation: if input.strict { .Strict } else { .AllowAdditional }");
+    const params = args.join(", ");
     const typed = [...new Set(plan.errors.map((e) => e.name))]
       .map(
         (name) =>
@@ -76,7 +88,7 @@ ${definitions.join("\n")}
                 ${result}
             } catch {
 ${typed}                cloudflare.Service.Api(e) => { report(label(e.kind), e)? },
-                cloudflare.Decode {} => { std.sys.Stdio.write_out("ERROR {\\"tag\\":\\"CloudflareParseError\\"}\\n")? },
+                cloudflare.Decode { field, .. } => { decode_error(field)? },
                 _ => return 4
             }
         },`);
@@ -92,8 +104,16 @@ namespace replay
 ${this.inputs.join("\n\n")}
 
 fn dispatch(move input: TestCall) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let secret = sdk.Redacted.new(move input.token)
+    let method: cloudflare.Authorization = match input.auth {
+        "apiToken" => .Token(move secret),
+        "oauth" => .OAuth(move secret),
+        "apiKey" => .GlobalKey { email: move input.email, key: move secret },
+        _ => return 2,
+    }
+    let access = cloudflare.Access { authorization: move method, api_base_url: move input.base }
     provide { http.Client.Stub(.{}), UpstreamHttp, sdk.BloodHttp,
-        cloudflare.Bearer(sdk.Redacted.new(move input.token)), sdk.Once, std.sys.Clock.Fixed } {
+        cloudflare.Static(move access), sdk.Once, std.sys.Clock.Fixed } {
         match input.operation {
 ${this.branches.join("\n")}
         _ => return 2,

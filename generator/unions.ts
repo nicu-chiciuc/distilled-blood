@@ -219,6 +219,15 @@ function checkCycle(model: Model, id: string, active = new Set<string>()) {
   active.delete(id);
 }
 
+const scalarVariants = new Map([
+  ["string", "Text"],
+  ["boolean", "Boolean"],
+  ["double", "Number"],
+  ["integer", "Integer"],
+  ["map", "Object"],
+  ["list", "List"],
+]);
+
 export function unionCode(
   model: Model,
   id: string,
@@ -236,7 +245,12 @@ export function unionCode(
   const arms: Arm[] = Object.entries(union.members!).map(([key, member]) => {
     const shape = shapeOf(model, member.target);
     const type = resolve(member.target);
-    const variant = unionVariant(key, names);
+    const variant = unionVariant(
+      model.provider === "cloudflare" && /^Case\d+$/.test(key)
+        ? (scalarVariants.get(shape.type) ?? key)
+        : key,
+      names,
+    );
     return {
       key: usesAwsJson(model) ? key : String(member.traits?.["smithy.api#jsonName"] ?? key),
       name: variant,

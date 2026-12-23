@@ -939,18 +939,26 @@ impl std.Json for ModelGetZoneResponseTenantUnit {
 }
 
 pub struct ListZonesRequest {
+    /// A domain name. Optional filter operators can be provided to extend refine the search: * `equal` (default) * `not_equal` * `starts_with` * `ends_with` * `contains` * `starts_with_case_sensitive` * `ends_with_case_sensitive` * `contains_case_sensitive`
     pub r#name: Option<str> = .None,
+    /// Specify a zone status to filter by.
     pub r#status: Option<ModelListZonesRequestStatus> = .None,
+    /// Zone types to filter by. Multiple types can be specified as a comma-separated list (e.g., ?type=full,partial,secondary). When this parameter is not provided, zones with type "internal" are excluded from the results.
     pub r#type: Option<Vec<ModelListZonesRequestTypeItem>> = .None,
+    /// Page number of paginated results.
     pub r#page: Option<u64> = .None,
+    /// Number of zones per page.
     pub r#per_page: Option<u64> = .None,
+    /// Field to order zones by.
     pub r#order: Option<ModelListZonesRequestOrder> = .None,
+    /// Direction to order zones.
     pub r#direction: Option<ModelListZonesRequestDirection> = .None,
+    /// Whether to match all search requirements or at least one (any).
     pub r#match: Option<ModelListZonesRequestMatch> = .None,
     pub r#account: Option<ModelListZonesRequestAccount> = .None,
 }
 
-pub fn prepare_list_zones(input: ListZonesRequest) -> sdk.Request fails { sdk.TransportError } {
+pub fn prepare_list_zones(input: ListZonesRequest) -> sdk.BytesRequest fails { sdk.TransportError } {
     let path = "/zones"
     if input.r#name is .Some(v) { sdk.query(mut path, "name", v) }
     if input.r#status is .Some(v) { sdk.query(mut path, "status", ModelListZonesRequestStatus.wire(v)) }
@@ -966,7 +974,7 @@ pub fn prepare_list_zones(input: ListZonesRequest) -> sdk.Request fails { sdk.Tr
     if input.r#account is .Some(v) { if v.r#name is .Some(item) { sdk.query(mut path, "account.name", item) } }
     let headers: Vec<sdk.Header> = []
     let body = ""
-    sdk.Request { path: move path, body: move body, headers: move headers }
+    sdk.BytesRequest { path: move path, body: std.bytes.of_str(body), headers: move headers }
 }
 
 /// Lists, searches, sorts, and filters your zones. Listing zones across more than 500 accounts is currently not allowed.
@@ -975,7 +983,7 @@ pub fn prepare_list_zones(input: ListZonesRequest) -> sdk.Request fails { sdk.Tr
 pub fn list_zones(input: ListZonesRequest) -> sdk.Page<Vec<ModelZone>>
     needs { cloudflare.Runtime } fails { sdk.TransportError, cloudflare.MissingCredentials, cloudflare.Service, cloudflare.Decode } {
     let page = cloudflare.execute(.{ name: "ListZones", method: "GET" }, prepare_list_zones(input)?)?
-    let value = std.json.decode<Vec<ModelZone>>(page.value) ?? fail cloudflare.Decode {}
+    let value = cloudflare.decode<Vec<ModelZone>>("ListZones", page.value)?
     sdk.Page { value: move value, info: move page.info }
 }
 
@@ -1012,11 +1020,10 @@ pub fn list_zones_items(move input: ListZonesRequest) -> ListZonesItems {
 
 pub fn ListZonesItems.next(mut items: ListZonesItems) -> Option<ModelZone>
     needs { cloudflare.Runtime } fails { sdk.TransportError, cloudflare.MissingCredentials, cloudflare.Service, cloudflare.Decode } {
-    if items.index == items.values.len() {
+    while items.index == items.values.len() {
         let .Some(page) = ListZonesPages.next(mut items.pages)? else { return .None }
         items.values = move page.value
         items.index = 0
-        if items.values.is_empty() { return .None }
     }
     let value = items.values[items.index].clone()
     items.index += 1
@@ -1024,16 +1031,17 @@ pub fn ListZonesItems.next(mut items: ListZonesItems) -> Option<ModelZone>
 }
 
 pub struct GetZoneRequest {
+    /// Identifier
     pub r#zone_id: str,
 }
 
-pub fn prepare_get_zone(input: GetZoneRequest) -> sdk.Request fails { sdk.TransportError } {
+pub fn prepare_get_zone(input: GetZoneRequest) -> sdk.BytesRequest fails { sdk.TransportError } {
     let path = "/zones/{zone_id}"
-    if input.r#zone_id.is_empty() { fail .InvalidRequest }
+    if input.r#zone_id.is_empty() { fail .InvalidField("zone_id") }
     path = path.replace("{zone_id}", sdk.escape(input.r#zone_id))
     let headers: Vec<sdk.Header> = []
     let body = ""
-    sdk.Request { path: move path, body: move body, headers: move headers }
+    sdk.BytesRequest { path: move path, body: std.bytes.of_str(body), headers: move headers }
 }
 
 pub enum GetZoneError { InvalidZoneIdentifier(cloudflare.Failure) }
@@ -1052,6 +1060,6 @@ pub fn get_zone(input: GetZoneRequest) -> ModelGetZoneResponse
         },
         _ => ?
     }
-    let value = std.json.decode<ModelGetZoneResponse>(page.value) ?? fail cloudflare.Decode {}
+    let value = cloudflare.decode<ModelGetZoneResponse>("GetZone", page.value)?
     move value
 }

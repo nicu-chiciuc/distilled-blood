@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { revision } from "./upstream.ts";
 import type { GraphqlStats } from "./graphql.ts";
@@ -24,6 +24,28 @@ const root = resolve(import.meta.dir, "..");
 const read = (file: string) => JSON.parse(readFileSync(file, "utf8"));
 const number = (n: number) => n.toLocaleString("en-US");
 const lock = read(join(root, "sdk.lock.json"));
+
+function behavior(dir: string, sha: string) {
+  const path = join(dir, "protocol.json");
+  if (!existsSync(path)) return ["The upstream protocol suite was not run for this snapshot.", ""];
+  const data: Awaited<ReturnType<typeof import("./protocol.ts").protocol>> = read(path);
+  if (
+    data.revision !== sha ||
+    !data.nativeErrors ||
+    !data.upstream.length ||
+    !data.smithy.passed.length
+  )
+    throw Error("Incomplete protocol results for " + sha);
+  const requests = data.smithy.passed.filter((k) => k.includes("/Request/")).length;
+  return [
+    "## Offline protocol checks",
+    "",
+    `A separate Blood app passed ${data.upstream.length} Google and Cloudflare tests from [Distilled ${data.fixtures.slice(0, 10)}](https://github.com/alchemy-run/distilled/tree/${data.fixtures}). It also passed ${data.googleUrls.length} Google URL checks and native error checks. No live credentials were used.`,
+    "",
+    `Using the same generator on the pinned Smithy test services, ${requests} AWS Query and EC2 Query request comparisons and ${data.smithy.passed.length - requests} response comparisons passed. ${Object.keys(data.smithy.skipped).length} operation cases were skipped. These scenarios exercise shared protocol code and do not measure how many production operations work.`,
+    "",
+  ];
+}
 
 export function report(sha: string, release: boolean) {
   const dir = join(root, "generated", "native", sha);
@@ -103,6 +125,7 @@ export function report(sha: string, release: boolean) {
       groups.size +
       " Smithy generators. A compiler check establishes that the generated code type-checks. It does not test the remote service, credentials or exact wire behavior.",
     "",
+    ...behavior(dir, sha),
     "## Service operations",
     "",
     "Each SDK declaration appears once. Skipped operations have a reason in their manifest and no function. Open data counts operations referencing a Smithy Document or additional properties. Unmatched counts operations with at least one unhandled error rule. Both columns overlap the emitted total. A custom response decoder may still reject data outside its schema. See the project guide for protocol restrictions.",

@@ -21,11 +21,14 @@ export async function sync(args: string[]) {
   if (locked && (args.includes("--latest") || args.includes("--ref")))
     throw Error("Choose one revision");
   const lock = JSON.parse(readFileSync(lockPath, "utf8"));
-  const flags = args.filter((a) => !["--release", "--accept"].includes(a));
+  const replay = accept || args.includes("--protocol");
+  const flags = args.filter((a) => !["--release", "--accept", "--protocol"].includes(a));
   if (locked) flags.push("--ref", lock.revision);
   const selection = flags.filter((a, i) => !a.startsWith("--") && flags[i - 1] !== "--ref").sort();
   if (accept && (selection.length || !flags.includes("--check") || !flags.includes("--latest")))
     throw Error("--accept requires a complete --latest --check run");
+  if (replay && (selection.length || !flags.includes("--check")))
+    throw Error("--protocol requires a complete --check run");
   const { repo, revision, models, check, providers, graphql } = await nativeSync(flags);
   const version = JSON.parse(git(repo, "show", revision + ":packages/core/package.json")).version;
   if (locked && lock.version !== version) throw Error("Release lock and tag disagree");
@@ -69,6 +72,10 @@ export async function sync(args: string[]) {
           : [],
       });
       throw Error("Compiler checks failed. See " + failure);
+    }
+    if (replay) {
+      const { protocol } = await import("./protocol.ts");
+      json(join(out, "protocol.json"), await protocol(revision));
     }
     publish(tmp, dest);
     if (accept) json(lockPath, { version, revision });

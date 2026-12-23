@@ -1,6 +1,16 @@
 # Distilled Blood
 
-Generate a [Blood](https://blood-lang.org/) SDK from a revision of [Distilled](https://github.com/alchemy-run/distilled). Import it into a Blood application, provide a transport and call a function.
+Generate a [Blood](https://blood-lang.org/) SDK from a revision of [Distilled](https://github.com/alchemy-run/distilled). Select the operations you need and call them from a Blood app. For example, read a Cloudflare R2 bucket from `main` with a scoped test token.
+
+```blood
+provide { sdk.Live } {
+    let bucket = sdk.get_bucket(sdk.cloudflare(token), .{
+        account_id: account_id, bucket_name: "media"
+    })?
+}
+```
+
+The compiler checks the request fields and the errors the caller must handle. Here is the lookup from the [starter app](examples/consumer/app/main.blood). It treats a missing bucket as an ordinary lookup result and propagates every other failure.
 
 ```blood
 namespace app
@@ -16,19 +26,21 @@ pub fn find_bucket(client: sdk.Client, request: sdk.GetBucketRequest) -> Option<
 }
 ```
 
-Selected REST clients use [Blood’s first-party HTTP package](https://github.com/anomalyco/blood/blob/v0.0.19/pkg/http/README.md). The application supplies the endpoint, credentials and HTTP policy. This example uses a test token.
+The same function works with an in-memory fixture. This test needs no network or credentials.
 
 ```blood
-let client = sdk.Client {
-    base_url: "https://api.cloudflare.com/client/v4",
-    authorization: "Bearer $token",
-}
-provide { http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default()), sdk.BloodHttp } {
-    let bucket = find_bucket(client, .{ account_id: account_id, bucket_name: "media" })?
+test "missing bucket" {
+    let client = sdk.cloudflare("fixture")
+    let request = sdk.GetBucketRequest { account_id: "example", bucket_name: "missing" }
+    provide { sdk.Fixture(404, r#"{"success":false,"errors":[{"code":10006}]}"#) } {
+        assert find_bucket(client, request)? is .None
+    }
 }
 ```
 
-Blood handles the request, response, HTTP and TLS in one process. The generated code has no JavaScript dependency and the default build does not link libcurl. Bun runs the generator and reference tests. Applications can provide a different `http.Client` for connection pooling or offline tests.
+`sdk.Live` groups DNS, a task pool and [Blood’s first-party HTTP client](https://github.com/anomalyco/blood/blob/v0.0.19/pkg/http/client/live.blood) with the SDK transport. Provide it once around a batch of calls in `main` to reuse connections. Application functions only need `sdk.Transport`. To supply an HTTP policy or inspect outgoing requests, provide your own `http.Client` and `sdk.BloodHttp` instead.
+
+Blood handles requests, responses, HTTP and TLS in one process. The generated code has no JavaScript dependency and the default build does not link libcurl. Bun runs the generator and reference tests.
 
 **Experimental.** Blood 0.0.19 labels its [TLS and cryptography](https://github.com/anomalyco/blood/blob/v0.0.19/pkg/http/README.md) unaudited and pre-alpha. Use test credentials only. Select `--curl` for the optional system libcurl adapter if you need system TLS. Request signing still uses Blood cryptography.
 
@@ -39,11 +51,13 @@ Install Bun, Git, curl, tar and a C toolchain for the Blood compiler. The option
 ```sh
 bun install --frozen-lockfile
 bun run setup
-bun run consumer
+bun run consumer --out my-first-client
 bun run generate --select cloudflare 'r2.stable#getBucket' --check
 ```
 
-The consumer command builds a two-package Blood workspace. It verifies that the app depends on the SDK, runs native tests, and executes the compiled app with an empty executable search path. It prints `media in weur` and `Bucket missing` from local fixtures.
+The consumer command builds and tests a two-package Blood workspace. The compiled app prints `media in weur` and `Bucket missing` from local fixtures with an empty executable search path. The optional `--out` flag saves the editable workspace in a new directory. It refuses to overwrite an existing directory.
+
+In the printed app directory, use `blood run` and `blood test` with Blood 0.0.19. The default run ignores credentials. For one read-only request, set CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID and R2_BUCKET, then use `blood run -- --live`. The example only prints whether it found the bucket.
 
 Selection prints a complete package directory. It fetches first-party HTTP dependencies from the pinned lock. AWS packages also fetch Blood’s XML or CBOR package when a selected operation needs it. Select multiple operations together to share types.
 
@@ -67,6 +81,7 @@ For uploads, raw payload members take `Vec<u8>`. A multipart file takes `sdk.Upl
 
 The first argument selects where the SDK sends credentials. Each generated operation declares the client type it needs.
 
+- `sdk.cloudflare(token)` supplies the Cloudflare v4 endpoint. Google services have individual constructors such as `sdk.google_storage_v1(token)` that preserve the service path from the model. Pass a raw bearer token. These helpers use global endpoints. Use an explicit `sdk.Client` for a regional endpoint, a custom host or a different authorization scheme.
 - Azure operations with host labels have a service-specific client. For example, `AzureIotcentralDataClient { subdomain: "example", authorization: "Bearer $token" }` resolves to the IoT Central API. Supply a full URL for a URL placeholder such as a Key Vault base URL. DNS labels inside an authority reject path separators. Pagination links stay under the configured base. Supply authorization explicitly. SAS query strings in the endpoint are rejected.
 - `UnifiClient` takes an API key and a console location. Use `.Local("https://console.example")` for a console origin or `.Remote("console-id")` for the [cloud connector](https://developer.ui.com/network/v10.5.67/connectorget).
 - LinkedIn REST operations take `LinkedInClient` with an explicit six-digit API version and authorization. The client encodes nested [Rest.li](https://linkedin.github.io/rest.li/) lists, records and keys. The OAuth token exchange stays separate. Existing LinkedIn callers should update their client argument.
@@ -115,10 +130,10 @@ The caller opens and closes a reusable channel, chooses TLS roots and sets timeo
 The development pin and the npm release lock are independent. The first command below extracts and checks the development snapshot. The next two use the locked release. The last checks a candidate from the npm latest channel.
 
 ```sh
-bun run sync --all --check
-bun run sync --release --check --trust-converters
+bun run sync --all --check --protocol
+bun run sync --release --check --protocol --trust-converters
 bun run generate --select cloudflare 'r2.stable#getBucket' --release --check
-bun run sync --latest --check --trust-converters
+bun run sync --latest --check --protocol --trust-converters
 ```
 
 - Without a provider filter, sync discovers all SDK and GraphQL generators in the selected revision, including nested APIs and unstable services. Use provider names instead of `--all` for a smaller run.
@@ -151,6 +166,15 @@ The report command writes a filterable CSV of skipped operations into each check
 - GraphQL supports typed root arguments and typed scalar results where specified. Composite roots need a selection string and a caller-supplied result type. The server validates field names. Use a full document for nested variables. No subscriptions, automatic page traversal or complete upstream redaction behavior.
 - The package workflow has been tested with a local Blood workspace dependency. Remote installation and end-to-end compatibility across providers remain unverified.
 
+## What the tests prove
+
+`bun run protocol` replays upstream examples offline. Use `--release` or `--ref` with a synced commit SHA to exercise another snapshot. The release workflow and `sync --accept` require this check before replacing the catalog or changing the lock. A full sync with `--protocol` records the results in the snapshot’s protocol.json report. Changes to upstream fixture files are flagged for review. The runner executes only selected test callbacks at the fixed development pin.
+
+- **Google and Cloudflare.** The runner extracts 12 [Google](https://github.com/alchemy-run/distilled/blob/ebc61927b9e227464cc09bad4ed161171bae63ed/packages/google/test/protocol.test.ts) and six [Cloudflare](https://github.com/alchemy-run/distilled/blob/ebc61927b9e227464cc09bad4ed161171bae63ed/packages/cloudflare/test/protocol.test.ts) test bodies, including their original assertions. A separate Blood app calls nine generated operations through `sdk.BloodHttp` and Blood’s `http.Client.Stub`. The test adapter maps the recorded HTTP requests and typed results into the shapes the tests expect. Additional native checks cover rejected path segments, escaped resource names, default URLs and typed errors inside Cloudflare responses.
+- **AWS Query and EC2 Query.** The production generator builds the two synthetic services in [Distilled’s Smithy fixture model](https://github.com/alchemy-run/distilled/tree/ebc61927b9e227464cc09bad4ed161171bae63ed/packages/aws/test/protocol-tests). The runner compares 46 signed requests at the transport boundary by method, path, modeled headers and form pairs. It compares 41 decoded XML or empty success responses. The 44 skipped operation cases have individual reasons, including compression, recursion, timestamp formats and non-finite floats. These checks exclude HTTP framing, error-shape fixtures and other protocol families. The test services stay fixed across SDK releases.
+
+These counts describe scenarios. Many scenarios can exercise one operation. Compiler coverage and live reads are separate measurements.
+
 ## Reproduce the checks
 
 After syncing the development snapshot and the release with compiler checks, run the following.
@@ -160,6 +184,8 @@ DISTILLED_REAL_MODELS=1 bun run verify
 bun run width
 bun run sizes
 bun run differential
+bun run protocol
+bun run protocol --release
 bun run report --both
 ```
 

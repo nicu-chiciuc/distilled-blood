@@ -1,0 +1,140 @@
+namespace app
+
+// The test driver supplies one upstream operation, input and canned reply.
+// Use only the generated SDK's public interface, including its real HTTP layer.
+@derive(std.Json)
+struct Example {
+    op: str,
+    input: str,
+    status: u16,
+    body: str,
+}
+
+@derive(std.Json)
+struct Sent {
+    method: str,
+    url: str,
+    headers: Map<str, str>,
+    body: str,
+}
+
+fn record<T: std.Json>(v: T) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(std.json.encode(v))?
+    std.sys.Stdio.write_out("\n")?
+}
+
+fn optional<T: std.Json>(input: std.json.Cursor, key: str) -> Option<T> fails { std.json.Bad } {
+    let .Some(c) = input.get_field(key)? else { return .None }
+    .Some(c.decode<T>()?)
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError, std.json.Bad } {
+    let e = std.json.decode_bytes<Example>(std.sys.Stdio.read_all_bytes(1048576)?)?
+    let input = std.json.Cursor.new(e.input)
+    let secret = sdk.google_secretmanager_v1("ya29.test-token")
+    let storage = sdk.google_storage_v1("ya29.test-token")
+    let cf = sdk.cloudflare("cf-token")
+    let reply = http.StubReply.Ok { status: e.status, body: std.bytes.of_str(e.body) }
+    provide { http.Client.Stub(http.ClientStubConfig { default_reply: .Some(move reply) }), sdk.BloodHttp } {
+        match e.op {
+            "getProjectsSecrets" => {
+                let result = sdk.get_projects_secrets(secret, .{ name: input.field("name")?.as_str()? }) ?? return 24
+                record(result)?
+            }
+            "getServicesConsumerQuotaMetrics" => {
+                let client = sdk.google_serviceusage_v1beta1("ya29.test-token")
+                let result = sdk.get_services_consumer_quota_metrics(client, .{ name: input.field("name")?.as_str()? }) ?? return 25
+                record(result)?
+            }
+            "getGroups" => {
+                let result = sdk.get_groups(sdk.google_groupssettings_v1("ya29.test-token"), .{
+                    group_unique_id: input.field("groupUniqueId")?.as_str()?
+                }) ?? return 26
+                record(result)?
+            }
+            "getProjectsLocationsSecrets" => {
+                match (try sdk.get_projects_locations_secrets(secret, .{ name: input.field("name")?.as_str()? })) {
+                    .Ok(value) => record(value)?,
+                    .Err(.Transport(.InvalidRequest)) => {
+                        if http.ClientStubCtrl.request_count() != 0 { return 10 }
+                        record("InvalidRequest")?
+                        return 0
+                    },
+                    _ => return 11
+                }
+            }
+            "getObjects" => {
+                let object = sdk.get_objects(storage, .{
+                    bucket: input.field("bucket")?.as_str()?, object: input.field("object")?.as_str()?
+                }) ?? return 12
+                record(object)?
+            }
+            "listProjectsSecrets" => {
+                let page = sdk.list_projects_secrets(secret, .{
+                    parent: input.field("parent")?.as_str()?,
+                    page_size: optional<i32>(input, "pageSize")?, filter: optional<str>(input, "filter")?
+                }) ?? return 13
+                record(page)?
+            }
+            "testIamPermissionsBuckets" => {
+                let permissions = sdk.test_iam_permissions_buckets(storage, .{
+                    bucket: input.field("bucket")?.as_str()?, permissions: input.field("permissions")?.decode<Vec<str>>()?
+                }) ?? return 14
+                record(permissions)?
+            }
+            "createProjectsSecrets" => {
+                let created = sdk.create_projects_secrets(secret, .{
+                    parent: input.field("parent")?.as_str()?, secret_id: optional<str>(input, "secretId")?,
+                    body: .Some(input.decode<sdk.ModelSecret>()?)
+                }) ?? return 15
+                record(created)?
+            }
+            "deleteProjectsSecrets" => {
+                let deleted = sdk.delete_projects_secrets(secret, .{
+                    name: input.field("name")?.as_str()?, etag: optional<str>(input, "etag")?
+                }) ?? return 16
+                record(deleted)?
+            }
+            "allocateIdsProjects" => {
+                let result = sdk.allocate_ids_projects(sdk.google_datastore_v1("ya29.test-token"), .{
+                    project_id: input.field("projectId")?.as_str()?, request_params: optional<str>(input, "requestParams")?,
+                    body: .Some(input.decode<sdk.ModelAllocateIdsRequest>()?)
+                }) ?? return 17
+                record(result)?
+            }
+            "getNamespace" => {
+                match (try sdk.get_namespace(cf, .{
+                    account_id: input.field("accountId")?.as_str()?, namespace_id: input.field("namespaceId")?.as_str()?
+                })) {
+                    .Ok(value) => record(value)?,
+                    .Err(.NamespaceNotFound) => record("NamespaceNotFound")?,
+                    _ => return 18
+                }
+            }
+            "listNamespaces" => {
+                let page = sdk.list_namespaces(cf, .{
+                    account_id: input.field("accountId")?.as_str()?,
+                    page: optional<f64>(input, "page")?, per_page: optional<f64>(input, "perPage")?
+                }) ?? return 19
+                record(page.value)?
+                record(page.info)?
+            }
+            _ => return 20
+        }
+        let requests = http.ClientStubCtrl.requests()
+        if requests.len() != 1 || http.ClientStubCtrl.open_body_count() != 0 { return 21 }
+        let req = requests[0]
+        let method = match req.method { .Get => "GET", .Post => "POST", .Delete => "DELETE", _ => return 22 }
+        let headers: Map<str, str> = Map.new()
+        for h in req.headers.entries() {
+            headers.insert(std.text.ascii_lower_str(h.name), std.text.from_utf8_lossy(h.value))
+        }
+        let body = match req.body {
+            .Empty => "",
+            .Bytes { data } => std.text.from_utf8_lossy(data),
+            _ => return 23
+        }
+        record(Sent { method, url: req.url.clone(), headers: move headers, body: move body })?
+    }
+    0
+}

@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { fetchHttp } from "./native-http.ts";
+import { fetchHttp, httpWorkspace } from "./native-http.ts";
 import { cache } from "./upstream.ts";
 
 const checks = join(cache, "checks");
@@ -31,7 +31,11 @@ function compilerDigest(path: string) {
 
 type Result = { checked: boolean; hash: string; error?: string };
 
-export async function checkPackage(dir: string, blood: string): Promise<Result> {
+export async function checkPackage(
+  dir: string,
+  blood: string,
+  workspaceMember = false,
+): Promise<Result> {
   let hash = "";
   let tmp: string | undefined;
   try {
@@ -49,18 +53,29 @@ export async function checkPackage(dir: string, blood: string): Promise<Result> 
     if (!files.includes("package.blood")) throw Error("Missing package.blood");
     // Hash and compile the same bytes, even if the caller updates its tree.
     const inputs = files.map((name) => {
-      const bytes = readFileSync(join(dir, name));
-      key.update(name).update("\0").update(String(bytes.length)).update("\0").update(bytes);
-      return { name, bytes };
+      return {
+        name: workspaceMember ? join("sdk", name) : name,
+        bytes: readFileSync(join(dir, name)),
+      };
     });
+    if (workspaceMember) {
+      const workspace = httpWorkspace();
+      inputs.push(
+        { name: "workspace.blood", bytes: Buffer.from(workspace.manifest) },
+        { name: "package.lock", bytes: workspace.lock },
+      );
+    }
+    for (const { name, bytes } of inputs)
+      key.update(name).update("\0").update(String(bytes.length)).update("\0").update(bytes);
     hash = key.digest("hex");
     const marker = join(checks, hash);
     if (existsSync(marker) && readFileSync(marker, "utf8") === hash) return { checked: true, hash };
 
     mkdirSync(checks, { recursive: true });
     tmp = mkdtempSync(join(checks, "run-"));
+    if (workspaceMember) mkdirSync(join(tmp, "sdk"));
     for (const { name, bytes } of inputs) writeFileSync(join(tmp, name), bytes);
-    if (files.includes("package.lock")) fetchHttp(tmp, compiler);
+    if (workspaceMember || files.includes("package.lock")) fetchHttp(tmp, compiler);
     const stdout = join(tmp, "result.json"),
       stderr = join(tmp, "stderr.log");
     const proc = Bun.spawn([compiler, "check", "--json"], {

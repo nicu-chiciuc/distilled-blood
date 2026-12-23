@@ -277,9 +277,7 @@ export async function generate(
       writePackage(join(staging, "out"), result, "sdk", backend);
       if (backend === "blood") fetchHttp(join(staging, "out"), blood);
       if (check) {
-        const checking = join(staging, backend === "workspace" ? "check" : "out");
-        if (backend === "workspace") writePackage(checking, result, "sdk", "blood");
-        const verdict = await checkPackage(checking, blood);
+        const verdict = await checkPackage(join(staging, "out"), blood, backend === "workspace");
         if (!verdict.checked) throw Error(verdict.error);
       }
       publish(staging, dir);

@@ -1,8 +1,17 @@
 import { expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { cpSync, copyFileSync, existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import {
+  writeFileSync,
+  cpSync,
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { blood, load, render, writePackage } from "../src/generate.ts";
+import { checkPackage } from "../src/check.ts";
 import { fetchHttp } from "../src/native-http.ts";
 import { cache, revision } from "../src/upstream.ts";
 
@@ -132,4 +141,26 @@ test.skipIf(!haveModels || !existsSync(blood))(
     }
   },
   180000,
+);
+
+test.skipIf(!existsSync(blood))(
+  "workspace checks compile the actual member and invalidate a changed manifest",
+  async () => {
+    const dir = mkdtempSync(join(cache, "http-member-"));
+    try {
+      writePackage(dir, render([]), "sdk", "workspace");
+      const good = await checkPackage(dir, blood, true);
+      expect(good.checked, good.error).toBe(true);
+      writeFileSync(
+        join(dir, "package.blood"),
+        'Package { name: "sdk", deps: [Dep { name: "missing" }] }\n',
+      );
+      const bad = await checkPackage(dir, blood, true);
+      expect(bad.hash).not.toBe(good.hash);
+      expect(bad.checked).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+  120000,
 );

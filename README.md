@@ -4,6 +4,20 @@ Typed [Blood](https://blood-lang.org/) clients generated from [Distilled](https:
 
 **[Browse all providers](packages/)** · [Cloudflare](packages/cloudflare/) · [AWS](packages/aws/) · [Convex](packages/convex/) · [Google](packages/google/) · [GitHub](packages/github/) · [Stripe](packages/stripe/)
 
+## Current status
+
+**Experimental.** Blood 0.0.19 type-checked bindings for **99.47%** of the service operations in the [Distilled snapshot used here](COVERAGE.md) (162,980 of 163,845). The compiler also checked 1,550 GraphQL root fields, counted separately. [Runtime tests](#what-the-tests-prove) cover a much smaller set. Live testing so far covers a few read-only Cloudflare calls.
+
+| What’s missing | What to expect |
+| --- | --- |
+| [865 skipped operations](COVERAGE.md#first-reason-for-each-skipped-operation) | The largest gaps are S3 endpoint selection and signing (212), non-JSON media (168) and binary data (112). Each [provider page](packages/) lists its skipped calls and reasons. |
+| Streaming and uploads | REST buffers bodies and limits responses to 16 MiB. Some multipart uploads and AWS event streams are unsupported. |
+| Pagination and authentication | Handle page tokens, credential refresh and retries in your app. Some services also need an explicit endpoint. |
+| GraphQL | Supply the selection and result type for object results. Subscriptions are unsupported. |
+| [Known runtime bugs](#known-runtime-bugs) | Large GitHub IDs, CloudWatch compression and some AWS and Google error responses can fail even when the code compiles. |
+
+Use test credentials only. Blood 0.0.19 describes its [TLS and cryptography](https://github.com/anomalyco/blood/blob/v0.0.19/pkg/http/README.md) as pre-alpha and unaudited.
+
 ## Install a service
 
 Each provider lists the Blood namespace and Git path for each service. Services are separate packages so that an application can install just R2, or combine it with Zones. Choose a stable service unless you need an unstable API. Large services may have several parts. Their provider pages list the methods in each part.
@@ -33,8 +47,6 @@ blood pkg add https://github.com/nicu-chiciuc/distilled-blood.git --branch main 
   --name cloudflare.zones --path packages/cloudflare/src/services/zones \
   --caps Clock,Fs,Net,Process,Random,Scheduler
 ```
-
-**Experimental.** The package catalog records generated operations. [Compiler coverage](COVERAGE.md) measures the underlying bindings. Only a subset have [behavioral tests](#what-the-tests-prove). Blood 0.0.19 labels [TLS and cryptography](https://github.com/anomalyco/blood/blob/v0.0.19/pkg/http/README.md) unaudited and pre-alpha.
 
 ## Repository layout
 
@@ -155,7 +167,7 @@ The caller supplies the service host, signing region, credentials and any idempo
 - [AWS Query](https://smithy.io/2.0/aws/protocols/aws-query-protocol.html) and [EC2 Query](https://smithy.io/2.0/aws/protocols/aws-ec2-query-protocol.html) encode the action, service version and modeled fields as form data. Generated readers consume [Blood XML](https://github.com/anomalyco/blood/blob/v0.0.19/pkg/xml/README.md) tokens and construct typed results. Query timestamps use `JsonDateTime`. The XML reader rejects declarations, mismatched tags, extra roots and nesting past 128 elements. [SimpleDB](https://docs.aws.amazon.com/AmazonSimpleDB/latest/DeveloperGuide/HMACAuth.html) uses SigV2. The STS SAML and web identity exchanges take `sdk.AwsPublicClient` with only a host.
 - [REST-XML](https://smithy.io/2.0/aws/protocols/aws-restxml-protocol.html) uses Blood XML for CloudFront and Route 53. The generated codecs bind XML elements separately from HTTP headers. REST-JSON supports fixed query parameters, timestamp bindings and explicit payloads, including Lambda invocation with binary input and output. Signed requests use the actual body bytes.
 - Operations with an empty auth list take `AwsPublicClient`. Bearer services take `AwsBearerClient` with a host and token. For Glacier, the SDK sets the version header and defaults the account ID to `-`. Operations requiring a tree checksum are skipped.
-- Services advertising both AWS JSON and RPC v2 CBOR use the JSON protocol selected by Distilled. CloudWatch and SQS send the Query compatibility header. CloudWatch compresses metric requests of at least 10 KiB with Blood’s gzip implementation before signing.
+- Services advertising both AWS JSON and RPC v2 CBOR use the JSON protocol selected by Distilled. CloudWatch and SQS send the Query compatibility header. CloudWatch currently [fails to send compressed metric requests](#known-runtime-bugs).
 - [RPC v2 CBOR](https://smithy.io/2.0/additional-specs/protocols/smithy-rpc-v2.html) uses [Blood CBOR](https://github.com/anomalyco/blood/blob/v0.0.19/pkg/cbor/README.md) to encode and decode binary data directly. Bytes stay bytes. Timestamp tag 1 carries epoch seconds. Unsupported shape kinds block generation.
 
 ## Modal over HTTP/2
@@ -199,9 +211,11 @@ A modeled Document can contain arbitrary JSON. It maps to `std.json.Value`. A mo
 
 Simple recursion uses a box. For intersecting cycles, generated reference types accept only the target type through `.new(value)`. The decoder validates the entire nested value before retaining its private encoded representation. Calling `.get()?` decodes that value again. This bounds the type graph the compiler must walk. It adds work on access. The negative fixtures reject invalid nested values and attempts to construct a reference from raw bytes.
 
-An operation has one error enum. A modeled case such as `NoSuchBucket` carries a tag. Shared service errors retain the category, status and numeric code. Unmatched failures retain the HTTP status and available numeric code. Decode and transport failures are distinct. The SDK does not expose raw provider messages or guarantee parity with every provider's custom error logic.
+An operation has one error enum. A modeled case such as `NoSuchBucket` carries a tag. Shared service errors carry the category, status and numeric code. Unmatched HTTP errors carry the status and available numeric code when the SDK can parse the response. Decode and transport failures are distinct. The SDK does not expose raw provider messages or guarantee parity with every provider's custom error logic.
 
 ## Coverage and limits
+
+The [development report](COVERAGE.md) covers the checked-in packages. The [release report](COMPATIBILITY.md) covers Distilled 1.0.0-rc.24, where 157,168 of 158,331 service operations (99.27%) type-checked.
 
 The report command writes a filterable CSV of skipped operations into each checked snapshot with the provider, module, operation and exact reason. The development and release coverage reports separate matched declarations, emitted calls, compiler checks, open data, unmatched error rules and skipped operations. A compiler check establishes that a package type-checks. Only fixture comparisons and live reads verify behavior for particular cases.
 
@@ -210,6 +224,15 @@ The report command writes a filterable CSV of skipped operations into each check
 - The REST transport buffers uploads and downloads with a 16 MiB response limit. REST streaming, some whole-body multipart mappings, storage XML and some complex error matchers remain unsupported. The first-party client supplies timeout and network policy. The curl adapter has a 30-second timeout and 256 KiB header limit. Neither default follows redirects.
 - GraphQL supports typed root arguments and typed scalar results where specified. Composite roots need a selection string and a caller-supplied result type. The server validates field names. Use a full document for nested variables. No subscriptions, automatic page traversal or complete upstream redaction behavior.
 - The installation test imports R2 and Zones together by Git path. A separate clean install from GitHub fetched just the four R2 files from this repository, plus Git metadata and Blood dependencies. The full catalog has not been tested end to end.
+
+### Known runtime bugs
+
+These failures were reproduced with local fixtures.
+
+- **GitHub Actions.** Some IDs use signed 32-bit integers. For example, `getArtifact` fails to decode an artifact ID of 2,147,483,648. Affected request fields also reject large IDs.
+- **CloudWatch.** For `putMetricData` bodies of 10 KiB or more, the SDK adds a gzip header that its own transport rejects before sending the request.
+- **AWS errors.** A 503 response with an HTML body can surface as a decode error. Callers lose the HTTP status they need to decide whether to retry.
+- **Google on [rc.24](COMPATIBILITY.md).** The release uses the provider name `gcp`. Some error matchers look in the wrong place for the message and miss the specific error. The same test passes on the development snapshot.
 
 ## What the tests prove
 

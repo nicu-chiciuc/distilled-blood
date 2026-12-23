@@ -1,0 +1,55 @@
+namespace sdk
+
+test "escape preserves only RFC 3986 unreserved bytes" {
+    assert escape("abcAZ09-_.~ /%é+&?") == "abcAZ09-_.~%20%2F%25%C3%A9%2B%26%3F"
+}
+
+test "fixtures preserve HTTP errors as responses" {
+    provide { Fixture(404, "missing\n") } {
+        let r = send(Client { base_url: "https://example.org" }, "GET", "/test", "")?
+        assert r.status == 404
+        assert r.body == "missing\n"
+    }
+}
+
+test "only loopback allows plain HTTP" {
+    for base in ["http://127.0.0.1", "http://[::1]:1234", "http://localhost:8080/base", "https://api.example.org/root/"] {
+        assert valid_origin(base)
+    }
+    for base in [
+        "http://localhost.invalid", "http://127.0.0.1:80@remote", "http://127.0.0.1:0", "http://127.0.0.1:1234?",
+        "http://[::1]:65536", "http://", "https:///bad", "file:///dev/null", "https://user@host", "https://host/../"
+    ] {
+        assert !valid_origin(base)
+    }
+}
+
+test "reject traversal, unsafe methods and header injection" {
+    provide { Fixture(200, "") } {
+        let client = Client { base_url: "https://example.org" }
+        for path in ["/../foo", "/.%2e/secret", "/a%2F..%5Cb", "relative", "//host", "/x#fragment", "/x\ny"] {
+            assert (try send(client, "GET", path, "")) is .Err(.InvalidRequest)
+        }
+        assert (try send(client, "BAD\n", "/", "")) is .Err(.InvalidRequest)
+        let bad = Client { base_url: "https://example.org", authorization: "x\r\nExtra: header" }
+        assert (try send(bad, "POST", "/", "{}")) is .Err(.InvalidRequest)
+    }
+}
+
+test "curl config keeps query and data literal, with one directive per physical line" {
+    let client = Client { base_url: "https://example.org/v4/", authorization: "Bearer demo" }
+    let cfg = config_text(client, "POST", "/x?text=%2F&limit=1", "@test\"\nurl=\\")?
+    assert cfg.starts_with("url = \"https://example.org/v4/x?text=%2F&limit=1\"\n")
+    assert cfg.contains("header = \"Authorization: Bearer demo\"\n")
+    assert cfg.ends_with("data-raw = \"@test\\\"\\nurl=\\\\\"\n")
+}
+
+test "response separates only the final three status digits" {
+    let r = response("msg123\n429")?
+    assert r.status == 429
+    assert r.body == "msg123\n"
+    assert response("204")?.body == ""
+    for malformed in ["", "99", "abc", "000", "600", "☁️30"] {
+        assert (try response(malformed)) is .Err(.InvalidResponse)
+    }
+}

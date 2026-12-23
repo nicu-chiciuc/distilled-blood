@@ -1,0 +1,176 @@
+namespace sdk
+
+pub struct Client {
+    pub base_url: str,
+    pub authorization: str = "",
+}
+
+pub struct Response {
+    pub status: u64,
+    pub body: str,
+}
+
+@derive(Copy)
+pub enum TransportError { InvalidRequest, ProcessFailed, CurlExit(u8), InvalidResponse }
+
+pub service Transport {
+    fn exchange(client: Client, method: str, path: str, body: str) -> Response from {} fails { TransportError };
+}
+
+pub layer Fixture(move status: u64, move body_text: str): Transport {
+    fn exchange(client: Client, method: str, path: str, body: str) -> Response fails { TransportError } {
+        validate_request(client, method, path, body)?
+        Response { status, body: body_text.clone() }
+    }
+}
+
+pub layer Curl: Transport needs { std.sys.Process } {
+    fn exchange(client: Client, method: str, path: str, body: str) -> Response fails { TransportError } {
+        let config = config_text(client, method, path, body)?
+        let output = try { invoke(config)? } catch {
+            std.sys.IoError { .. } => fail .ProcessFailed,
+            _ => ?
+        }
+        response(output)?
+    }
+}
+
+pub fn send(client: Client, method: str, path: str, body: str) -> Response
+    needs { Transport }
+    fails { TransportError } {
+    Transport.exchange(client, method, path, body)?
+}
+
+pub fn escape(value: str) -> str {
+    let digits = "0123456789ABCDEF"
+    let out = std.bytes.Bytes.new()
+    for i in 0..value.len() {
+        let b = value.byte(i)
+        if (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57)
+            || b == 45 || b == 46 || b == 95 || b == 126 {
+            out.push_byte(b)
+        } else {
+            out.push_byte(37)
+            out.push_byte(digits.byte(b.to_u64() / 16))
+            out.push_byte(digits.byte(b.to_u64() % 16))
+        }
+    }
+    out.to_str() ?? ""
+}
+
+priv fn valid_target(text: str) -> bool {
+    for b in std.bytes.of_str(text) {
+        if b <= 32 || b == 127 || b == 34 || b == 35 || b == 92 { return false }
+    }
+    let end = text.find("?") ?? text.len()
+    let decoded = text[..end].clone().replace("%2e", ".").replace("%2E", ".")
+        .replace("%2f", "/").replace("%2F", "/").replace("%5c", "/").replace("%5C", "/")
+    for piece in decoded.split("/") {
+        if piece == "." || piece == ".." { return false }
+    }
+    true
+}
+
+// Plaintext is limited to explicit loopback origins. The client owns the origin;
+// a generated path can only append segments and a query string.
+priv fn valid_origin(base: str) -> bool {
+    if !valid_target(base) || base.contains("?") || base.contains("@") { return false }
+    let tls = base.starts_with("https://")
+    if !tls && !base.starts_with("http://") { return false }
+    let start: u64 = if tls { 8 } else { 7 }
+    let rest = base[start..]
+    let authority = rest[..(rest.find("/") ?? rest.len())]
+    if authority.is_empty() { return false }
+    if tls { return true }
+    for host in ["localhost", "127.0.0.1", "[::1]"] {
+        if authority == host { return true }
+        if authority.starts_with("$host:") {
+            let port = authority[host.len() + 1..]
+            for b in std.bytes.of_str(port) {
+                if b < 48 || b > 57 { return false }
+            }
+            let n = std.num.parse_u64(port) ?? 0
+            return n > 0 && n <= 65535
+        }
+    }
+    false
+}
+
+priv fn validate_request(client: Client, method: str, path: str, body: str) fails { TransportError } {
+    if !valid_origin(client.base_url) || !path.starts_with("/") || path.starts_with("//") || !valid_target(path) {
+        fail .InvalidRequest
+    }
+    let methods: Vec<str> = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]
+    if !methods.contains(method) {
+        fail .InvalidRequest
+    }
+    for b in std.bytes.of_str(client.authorization) {
+        if b < 32 || b >= 127 { fail .InvalidRequest }
+    }
+    for b in std.bytes.of_str(body) {
+        if b < 32 && b != 9 && b != 10 && b != 13 { fail .InvalidRequest }
+    }
+    if method == "HEAD" && !body.is_empty() { fail .InvalidRequest }
+}
+
+// Never put the URL, headers or body in argv. Disable user config, proxying,
+// redirects and URL expansion. Keep HTTP errors as ordinary status/body pairs.
+priv fn invoke(config: str) -> str needs { std.sys.Process } fails { std.sys.IoError, TransportError } {
+    let cmd = std.sys.command("/usr/bin/curl")
+    cmd.env = .Some([])
+
+    for arg in [
+        "-q", "--silent", "--globoff", "--path-as-is", "--noproxy", "*",
+        "--proto", "=http,https", "--max-time", "30", "--max-filesize", "16777216",
+        "--write-out", "%{http_code}", "--config", "-"
+    ] {
+        std.sys.arg(mut cmd, arg)
+    }
+    std.sys.timeout(mut cmd, 35000000000)
+    let child = std.sys.spawn_stdin(cmd)?
+    if (try child.write_all(config)) is .Err(e) { child.abort(); fail e }
+    child.close_stdin()
+    // Read raw bytes because PipeChild.close substitutes invalid UTF-8.
+    let data = std.bytes.Bytes.new()
+    loop {
+        let n = try { child.read_some(mut data)? } catch {
+            std.sys.IoError { .. } => { child.abort(); fail .ProcessFailed }
+        }
+        if n == 0 { break }
+        if data.len() > 16777219 { child.abort(); fail .InvalidResponse }
+    }
+    let .Code { code } = child.close_exit()? else { fail .ProcessFailed }
+    if code != 0 { fail .CurlExit(code) }
+    try { data.to_str()? } catch { std.Malformed { .. } => fail .InvalidResponse }
+}
+
+priv fn config_quote(s: str) -> str {
+    s.replace("\\", "\\\\").replace("\"", "\\\"")
+        .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+}
+
+priv fn config_text(client: Client, method: str, path: str, body: str) -> str fails { TransportError } {
+    validate_request(client, method, path, body)?
+    let base = std.text.strip_suffix(client.base_url, "/") ?? client.base_url.clone()
+    let cfg = "url = \"$base$path\"\nrequest = \"$method\"\nheader = \"Accept: application/json\"\n"
+    if !client.authorization.is_empty() {
+        let auth = config_quote(client.authorization)
+        cfg.push("header = \"Authorization: $auth\"\n")
+    }
+    if method == "HEAD" { cfg.push("head\noutput = \"/dev/null\"\n") }
+    if !body.is_empty() {
+        cfg.push("header = \"Content-Type: application/json\"\n")
+        let data = config_quote(body)
+        cfg.push("data-raw = \"$data\"\n")
+    }
+    cfg
+}
+
+priv fn response(output: str) -> Response from {} fails { TransportError } {
+    if output.len() < 3 { fail .InvalidResponse }
+    let end = output.len() - 3
+    if !output.is_char_boundary(end) { fail .InvalidResponse }
+    let status = std.num.parse_u64(output[end..]) ?? 0
+    if status < 100 || status > 599 { fail .InvalidResponse }
+    Response { status, body: output[..end].clone() }
+}

@@ -4,6 +4,12 @@ Generated from [Distilled v1.0.0-rc.24](https://github.com/alchemy-run/distilled
 
 Blood 0.0.19 checked 157,168 of 158,331 ordinary SDK operations (99.27%) plus 1,539 GraphQL roots. The source scan matched 3,649 service modules from 154 Smithy generators. A compiler check establishes that the generated code type-checks. It does not test the remote service, credentials or exact wire behavior.
 
+## Offline protocol checks
+
+A separate Blood app passed 18 Google and Cloudflare tests from [Distilled ebc61927b9](https://github.com/alchemy-run/distilled/tree/ebc61927b9e227464cc09bad4ed161171bae63ed). It also passed 4 Google URL checks and native error checks. No live credentials were used.
+
+Using the same generator on the pinned Smithy test services, 46 AWS Query and EC2 Query request comparisons and 41 response comparisons passed. 44 operation cases were skipped. These scenarios exercise shared protocol code and do not measure how many production operations work.
+
 ## Service operations
 
 Each SDK declaration appears once. Skipped operations have a reason in their manifest and no function. Open data counts operations referencing a Smithy Document or additional properties. Unmatched counts operations with at least one unhandled error rule. Both columns overlap the emitted total. A custom response decoder may still reject data outside its schema. See the project guide for protocol restrictions.

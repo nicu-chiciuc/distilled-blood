@@ -1,0 +1,2120 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace coinflow.redeem
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSubtotal {
+    CurrencyCents(ModelCurrencyCents),
+    Cents(ModelCents),
+    TokenSubtotal(ModelTokenSubtotal),
+}
+
+impl std.Json for ModelSubtotal {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSubtotal", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .CurrencyCents(v) => std.Json.to_json(v, mut out, mut at),
+            .Cents(v) => std.Json.to_json(v, mut out, mut at),
+            .TokenSubtotal(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelSubtotal>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let chosen_0: Option<ModelSubtotal> = .None
+            if (try c.decode<ModelCurrencyCents>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelSubtotal", found: .Other } }
+                chosen_0 = .Some(.CurrencyCents(move v))
+            }
+            if (try c.decode<ModelCents>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelSubtotal", found: .Other } }
+                chosen_0 = .Some(.Cents(move v))
+            }
+            if (try c.decode<ModelTokenSubtotal>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelSubtotal", found: .Other } }
+                chosen_0 = .Some(.TokenSubtotal(move v))
+            }
+            if move chosen_0 is .Some(v) { at = end; return move v }
+        }
+        fail std.json.Bad { at, expected: "ModelSubtotal", found: .Other }
+    }
+}
+
+pub struct ModelCurrencyCents {
+    pub r#cents: i32,
+    pub r#currency: ModelCurrency,
+}
+
+impl std.Json for ModelCurrencyCents {
+    fn absent() -> ModelCurrencyCents fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCurrencyCents", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCurrencyCents fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCurrencyCents fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCurrencyCents {
+            r#cents: json_required<i32>(bytes, offsets, depth, "cents", start)?,
+            r#currency: json_required<ModelCurrency>(bytes, offsets, depth, "currency", start)?,
+        }
+    }
+    fn to_json(v: ModelCurrencyCents, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#cents, "cents", mut out, mut at, mut comma)
+        json_write(v.r#currency, "currency", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCurrency {
+    Usd,
+    Aed,
+    Afn,
+    All,
+    Amd,
+    Ang,
+    Aoa,
+    Ars,
+    Aud,
+    Awg,
+    Azn,
+    Bam,
+    Bbd,
+    Bdt,
+    Bgn,
+    Bhd,
+    Bif,
+    Bmd,
+    Bnd,
+    Bob,
+    Brl,
+    Bsd,
+    Btn,
+    Bwp,
+    Byn,
+    Bzd,
+    Cad,
+    Chf,
+    Clf,
+    Clp,
+    Cny,
+    Cop,
+    Crc,
+    Cup,
+    Cve,
+    Czk,
+    Djf,
+    Dkk,
+    Dop,
+    Dzd,
+    Egp,
+    Etb,
+    Eur,
+    Fjd,
+    Gbp,
+    Gel,
+    Ghs,
+    Gmd,
+    Gnf,
+    Gtq,
+    Gyd,
+    Hkd,
+    Hnl,
+    Htg,
+    Huf,
+    Idr,
+    Ils,
+    Inr,
+    Iqd,
+    Irr,
+    Isk,
+    Jmd,
+    Jod,
+    Jpy,
+    Kes,
+    Kgs,
+    Khr,
+    Kmf,
+    Krw,
+    Kwd,
+    Kyd,
+    Kzt,
+    Lak,
+    Lbp,
+    Lkr,
+    Lrd,
+    Lsl,
+    Lyd,
+    Mad,
+    Mdl,
+    Mga,
+    Mkd,
+    Mmk,
+    Mnt,
+    Mop,
+    Mru,
+    Mur,
+    Mwk,
+    Mvr,
+    Mxn,
+    Myr,
+    Mzn,
+    Nad,
+    Ngn,
+    Nio,
+    Nok,
+    Npr,
+    Nzd,
+    Omr,
+    Pab,
+    Pen,
+    Pgk,
+    Php,
+    Pkr,
+    Pln,
+    Pyg,
+    Qar,
+    Ron,
+    Rsd,
+    Rwf,
+    Sar,
+    Scr,
+    Sdg,
+    Sek,
+    Sgd,
+    Sle,
+    Sll,
+    Sos,
+    Srd,
+    Stn,
+    Svc,
+    Syp,
+    Szl,
+    Thb,
+    Tjs,
+    Tmt,
+    Tnd,
+    Top,
+    Try,
+    Ttd,
+    Twd,
+    Tzs,
+    Uah,
+    Ugx,
+    Uyu,
+    Uzs,
+    Vnd,
+    Vuv,
+    Wst,
+    Xaf,
+    Xcd,
+    Xof,
+    Xpf,
+    Yer,
+    Zar,
+    Zmw,
+    Zwl,
+    Cdf,
+    Ern,
+    Fkp,
+    Kpw,
+    Rub,
+    Sbd,
+    Shp,
+    Ssp,
+    Ves,
+    Unknown(str),
+}
+
+pub fn ModelCurrency.wire(value: ModelCurrency) -> str {
+    match value {
+        .Usd => "USD",
+        .Aed => "AED",
+        .Afn => "AFN",
+        .All => "ALL",
+        .Amd => "AMD",
+        .Ang => "ANG",
+        .Aoa => "AOA",
+        .Ars => "ARS",
+        .Aud => "AUD",
+        .Awg => "AWG",
+        .Azn => "AZN",
+        .Bam => "BAM",
+        .Bbd => "BBD",
+        .Bdt => "BDT",
+        .Bgn => "BGN",
+        .Bhd => "BHD",
+        .Bif => "BIF",
+        .Bmd => "BMD",
+        .Bnd => "BND",
+        .Bob => "BOB",
+        .Brl => "BRL",
+        .Bsd => "BSD",
+        .Btn => "BTN",
+        .Bwp => "BWP",
+        .Byn => "BYN",
+        .Bzd => "BZD",
+        .Cad => "CAD",
+        .Chf => "CHF",
+        .Clf => "CLF",
+        .Clp => "CLP",
+        .Cny => "CNY",
+        .Cop => "COP",
+        .Crc => "CRC",
+        .Cup => "CUP",
+        .Cve => "CVE",
+        .Czk => "CZK",
+        .Djf => "DJF",
+        .Dkk => "DKK",
+        .Dop => "DOP",
+        .Dzd => "DZD",
+        .Egp => "EGP",
+        .Etb => "ETB",
+        .Eur => "EUR",
+        .Fjd => "FJD",
+        .Gbp => "GBP",
+        .Gel => "GEL",
+        .Ghs => "GHS",
+        .Gmd => "GMD",
+        .Gnf => "GNF",
+        .Gtq => "GTQ",
+        .Gyd => "GYD",
+        .Hkd => "HKD",
+        .Hnl => "HNL",
+        .Htg => "HTG",
+        .Huf => "HUF",
+        .Idr => "IDR",
+        .Ils => "ILS",
+        .Inr => "INR",
+        .Iqd => "IQD",
+        .Irr => "IRR",
+        .Isk => "ISK",
+        .Jmd => "JMD",
+        .Jod => "JOD",
+        .Jpy => "JPY",
+        .Kes => "KES",
+        .Kgs => "KGS",
+        .Khr => "KHR",
+        .Kmf => "KMF",
+        .Krw => "KRW",
+        .Kwd => "KWD",
+        .Kyd => "KYD",
+        .Kzt => "KZT",
+        .Lak => "LAK",
+        .Lbp => "LBP",
+        .Lkr => "LKR",
+        .Lrd => "LRD",
+        .Lsl => "LSL",
+        .Lyd => "LYD",
+        .Mad => "MAD",
+        .Mdl => "MDL",
+        .Mga => "MGA",
+        .Mkd => "MKD",
+        .Mmk => "MMK",
+        .Mnt => "MNT",
+        .Mop => "MOP",
+        .Mru => "MRU",
+        .Mur => "MUR",
+        .Mwk => "MWK",
+        .Mvr => "MVR",
+        .Mxn => "MXN",
+        .Myr => "MYR",
+        .Mzn => "MZN",
+        .Nad => "NAD",
+        .Ngn => "NGN",
+        .Nio => "NIO",
+        .Nok => "NOK",
+        .Npr => "NPR",
+        .Nzd => "NZD",
+        .Omr => "OMR",
+        .Pab => "PAB",
+        .Pen => "PEN",
+        .Pgk => "PGK",
+        .Php => "PHP",
+        .Pkr => "PKR",
+        .Pln => "PLN",
+        .Pyg => "PYG",
+        .Qar => "QAR",
+        .Ron => "RON",
+        .Rsd => "RSD",
+        .Rwf => "RWF",
+        .Sar => "SAR",
+        .Scr => "SCR",
+        .Sdg => "SDG",
+        .Sek => "SEK",
+        .Sgd => "SGD",
+        .Sle => "SLE",
+        .Sll => "SLL",
+        .Sos => "SOS",
+        .Srd => "SRD",
+        .Stn => "STN",
+        .Svc => "SVC",
+        .Syp => "SYP",
+        .Szl => "SZL",
+        .Thb => "THB",
+        .Tjs => "TJS",
+        .Tmt => "TMT",
+        .Tnd => "TND",
+        .Top => "TOP",
+        .Try => "TRY",
+        .Ttd => "TTD",
+        .Twd => "TWD",
+        .Tzs => "TZS",
+        .Uah => "UAH",
+        .Ugx => "UGX",
+        .Uyu => "UYU",
+        .Uzs => "UZS",
+        .Vnd => "VND",
+        .Vuv => "VUV",
+        .Wst => "WST",
+        .Xaf => "XAF",
+        .Xcd => "XCD",
+        .Xof => "XOF",
+        .Xpf => "XPF",
+        .Yer => "YER",
+        .Zar => "ZAR",
+        .Zmw => "ZMW",
+        .Zwl => "ZWL",
+        .Cdf => "CDF",
+        .Ern => "ERN",
+        .Fkp => "FKP",
+        .Kpw => "KPW",
+        .Rub => "RUB",
+        .Sbd => "SBD",
+        .Shp => "SHP",
+        .Ssp => "SSP",
+        .Ves => "VES",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCurrency {
+    fn to_json(value: ModelCurrency, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCurrency fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCurrency fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCurrency", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCurrency fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "USD" => .Usd,
+            "AED" => .Aed,
+            "AFN" => .Afn,
+            "ALL" => .All,
+            "AMD" => .Amd,
+            "ANG" => .Ang,
+            "AOA" => .Aoa,
+            "ARS" => .Ars,
+            "AUD" => .Aud,
+            "AWG" => .Awg,
+            "AZN" => .Azn,
+            "BAM" => .Bam,
+            "BBD" => .Bbd,
+            "BDT" => .Bdt,
+            "BGN" => .Bgn,
+            "BHD" => .Bhd,
+            "BIF" => .Bif,
+            "BMD" => .Bmd,
+            "BND" => .Bnd,
+            "BOB" => .Bob,
+            "BRL" => .Brl,
+            "BSD" => .Bsd,
+            "BTN" => .Btn,
+            "BWP" => .Bwp,
+            "BYN" => .Byn,
+            "BZD" => .Bzd,
+            "CAD" => .Cad,
+            "CHF" => .Chf,
+            "CLF" => .Clf,
+            "CLP" => .Clp,
+            "CNY" => .Cny,
+            "COP" => .Cop,
+            "CRC" => .Crc,
+            "CUP" => .Cup,
+            "CVE" => .Cve,
+            "CZK" => .Czk,
+            "DJF" => .Djf,
+            "DKK" => .Dkk,
+            "DOP" => .Dop,
+            "DZD" => .Dzd,
+            "EGP" => .Egp,
+            "ETB" => .Etb,
+            "EUR" => .Eur,
+            "FJD" => .Fjd,
+            "GBP" => .Gbp,
+            "GEL" => .Gel,
+            "GHS" => .Ghs,
+            "GMD" => .Gmd,
+            "GNF" => .Gnf,
+            "GTQ" => .Gtq,
+            "GYD" => .Gyd,
+            "HKD" => .Hkd,
+            "HNL" => .Hnl,
+            "HTG" => .Htg,
+            "HUF" => .Huf,
+            "IDR" => .Idr,
+            "ILS" => .Ils,
+            "INR" => .Inr,
+            "IQD" => .Iqd,
+            "IRR" => .Irr,
+            "ISK" => .Isk,
+            "JMD" => .Jmd,
+            "JOD" => .Jod,
+            "JPY" => .Jpy,
+            "KES" => .Kes,
+            "KGS" => .Kgs,
+            "KHR" => .Khr,
+            "KMF" => .Kmf,
+            "KRW" => .Krw,
+            "KWD" => .Kwd,
+            "KYD" => .Kyd,
+            "KZT" => .Kzt,
+            "LAK" => .Lak,
+            "LBP" => .Lbp,
+            "LKR" => .Lkr,
+            "LRD" => .Lrd,
+            "LSL" => .Lsl,
+            "LYD" => .Lyd,
+            "MAD" => .Mad,
+            "MDL" => .Mdl,
+            "MGA" => .Mga,
+            "MKD" => .Mkd,
+            "MMK" => .Mmk,
+            "MNT" => .Mnt,
+            "MOP" => .Mop,
+            "MRU" => .Mru,
+            "MUR" => .Mur,
+            "MWK" => .Mwk,
+            "MVR" => .Mvr,
+            "MXN" => .Mxn,
+            "MYR" => .Myr,
+            "MZN" => .Mzn,
+            "NAD" => .Nad,
+            "NGN" => .Ngn,
+            "NIO" => .Nio,
+            "NOK" => .Nok,
+            "NPR" => .Npr,
+            "NZD" => .Nzd,
+            "OMR" => .Omr,
+            "PAB" => .Pab,
+            "PEN" => .Pen,
+            "PGK" => .Pgk,
+            "PHP" => .Php,
+            "PKR" => .Pkr,
+            "PLN" => .Pln,
+            "PYG" => .Pyg,
+            "QAR" => .Qar,
+            "RON" => .Ron,
+            "RSD" => .Rsd,
+            "RWF" => .Rwf,
+            "SAR" => .Sar,
+            "SCR" => .Scr,
+            "SDG" => .Sdg,
+            "SEK" => .Sek,
+            "SGD" => .Sgd,
+            "SLE" => .Sle,
+            "SLL" => .Sll,
+            "SOS" => .Sos,
+            "SRD" => .Srd,
+            "STN" => .Stn,
+            "SVC" => .Svc,
+            "SYP" => .Syp,
+            "SZL" => .Szl,
+            "THB" => .Thb,
+            "TJS" => .Tjs,
+            "TMT" => .Tmt,
+            "TND" => .Tnd,
+            "TOP" => .Top,
+            "TRY" => .Try,
+            "TTD" => .Ttd,
+            "TWD" => .Twd,
+            "TZS" => .Tzs,
+            "UAH" => .Uah,
+            "UGX" => .Ugx,
+            "UYU" => .Uyu,
+            "UZS" => .Uzs,
+            "VND" => .Vnd,
+            "VUV" => .Vuv,
+            "WST" => .Wst,
+            "XAF" => .Xaf,
+            "XCD" => .Xcd,
+            "XOF" => .Xof,
+            "XPF" => .Xpf,
+            "YER" => .Yer,
+            "ZAR" => .Zar,
+            "ZMW" => .Zmw,
+            "ZWL" => .Zwl,
+            "CDF" => .Cdf,
+            "ERN" => .Ern,
+            "FKP" => .Fkp,
+            "KPW" => .Kpw,
+            "RUB" => .Rub,
+            "SBD" => .Sbd,
+            "SHP" => .Shp,
+            "SSP" => .Ssp,
+            "VES" => .Ves,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCents {
+    pub r#cents: i32,
+}
+
+impl std.Json for ModelCents {
+    fn absent() -> ModelCents fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCents", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCents fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCents fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCents {
+            r#cents: json_required<i32>(bytes, offsets, depth, "cents", start)?,
+        }
+    }
+    fn to_json(v: ModelCents, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#cents, "cents", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTokenSubtotal {
+    pub r#address: str,
+    pub r#amount: ModelTokenSubtotalAmount,
+    pub r#decimals: Option<f64> = .None,
+}
+
+impl std.Json for ModelTokenSubtotal {
+    fn absent() -> ModelTokenSubtotal fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTokenSubtotal", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTokenSubtotal fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTokenSubtotal fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTokenSubtotal {
+            r#address: json_required<str>(bytes, offsets, depth, "address", start)?,
+            r#amount: json_required<ModelTokenSubtotalAmount>(bytes, offsets, depth, "amount", start)?,
+            r#decimals: json_optional<f64>(bytes, offsets, depth, "decimals")?,
+        }
+    }
+    fn to_json(v: ModelTokenSubtotal, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#address, "address", mut out, mut at, mut comma)
+        json_write(v.r#amount, "amount", mut out, mut at, mut comma)
+        json_write_some(v.r#decimals, "decimals", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelTokenSubtotalAmount {
+    Case0(f64),
+    Case1(str),
+}
+
+impl std.Json for ModelTokenSubtotalAmount {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTokenSubtotalAmount", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Case0(v) => std.Json.to_json(v, mut out, mut at),
+            .Case1(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelTokenSubtotalAmount>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Number {
+            return .Case0(std.Json.from_json_at<f64>(bytes, mut at, depth)?)
+        }
+        if kind is .Str {
+            return .Case1(std.Json.from_json_at<str>(bytes, mut at, depth)?)
+        }
+        fail std.json.Bad { at, expected: "ModelTokenSubtotalAmount", found: .Other }
+    }
+}
+
+pub enum ModelEvmTransactionData {
+    SafeMintRedeem(ModelSafeMintRedeem),
+    ReturnedTokenIdRedeem(ModelReturnedTokenIdRedeem),
+    KnownTokenIdRedeem(ModelKnownTokenIdRedeem),
+    NormalRedeem(ModelNormalRedeem),
+    TokenRedeem(ModelTokenRedeem),
+}
+
+impl std.Json for ModelEvmTransactionData {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEvmTransactionData", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .SafeMintRedeem(v) => std.Json.to_json(v, mut out, mut at),
+            .ReturnedTokenIdRedeem(v) => std.Json.to_json(v, mut out, mut at),
+            .KnownTokenIdRedeem(v) => std.Json.to_json(v, mut out, mut at),
+            .NormalRedeem(v) => std.Json.to_json(v, mut out, mut at),
+            .TokenRedeem(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelEvmTransactionData>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let chosen_0: Option<ModelEvmTransactionData> = .None
+            if (try c.decode<ModelSafeMintRedeem>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelEvmTransactionData", found: .Other } }
+                chosen_0 = .Some(.SafeMintRedeem(move v))
+            }
+            if (try c.decode<ModelReturnedTokenIdRedeem>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelEvmTransactionData", found: .Other } }
+                chosen_0 = .Some(.ReturnedTokenIdRedeem(move v))
+            }
+            if (try c.decode<ModelKnownTokenIdRedeem>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelEvmTransactionData", found: .Other } }
+                chosen_0 = .Some(.KnownTokenIdRedeem(move v))
+            }
+            if (try c.decode<ModelNormalRedeem>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelEvmTransactionData", found: .Other } }
+                chosen_0 = .Some(.NormalRedeem(move v))
+            }
+            if (try c.decode<ModelTokenRedeem>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelEvmTransactionData", found: .Other } }
+                chosen_0 = .Some(.TokenRedeem(move v))
+            }
+            if move chosen_0 is .Some(v) { at = end; return move v }
+        }
+        fail std.json.Bad { at, expected: "ModelEvmTransactionData", found: .Other }
+    }
+}
+
+pub struct ModelSafeMintRedeem {
+    pub r#wait_for_hash: Option<bool> = .None,
+    pub r#transaction: ModelSafeMintRedeemTransaction,
+    pub r#type: ModelSafeMintRedeemType,
+    pub r#nft_contract: Option<str> = .None,
+}
+
+impl std.Json for ModelSafeMintRedeem {
+    fn absent() -> ModelSafeMintRedeem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSafeMintRedeem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSafeMintRedeem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSafeMintRedeem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSafeMintRedeem {
+            r#wait_for_hash: json_optional<bool>(bytes, offsets, depth, "waitForHash")?,
+            r#transaction: json_required<ModelSafeMintRedeemTransaction>(bytes, offsets, depth, "transaction", start)?,
+            r#type: json_required<ModelSafeMintRedeemType>(bytes, offsets, depth, "type", start)?,
+            r#nft_contract: json_optional<str>(bytes, offsets, depth, "nftContract")?,
+        }
+    }
+    fn to_json(v: ModelSafeMintRedeem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#wait_for_hash, "waitForHash", mut out, mut at, mut comma)
+        json_write(v.r#transaction, "transaction", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write_some(v.r#nft_contract, "nftContract", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSafeMintRedeemTransaction {
+    pub r#data: str,
+    pub r#to: str,
+}
+
+impl std.Json for ModelSafeMintRedeemTransaction {
+    fn absent() -> ModelSafeMintRedeemTransaction fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSafeMintRedeemTransaction", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSafeMintRedeemTransaction fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSafeMintRedeemTransaction fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSafeMintRedeemTransaction {
+            r#data: json_required<str>(bytes, offsets, depth, "data", start)?,
+            r#to: json_required<str>(bytes, offsets, depth, "to", start)?,
+        }
+    }
+    fn to_json(v: ModelSafeMintRedeemTransaction, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#data, "data", mut out, mut at, mut comma)
+        json_write(v.r#to, "to", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSafeMintRedeemType {
+    Safemint,
+}
+
+pub fn ModelSafeMintRedeemType.wire(value: ModelSafeMintRedeemType) -> str {
+    match value {
+        .Safemint => "safeMint",
+    }
+}
+
+impl std.Json for ModelSafeMintRedeemType {
+    fn to_json(value: ModelSafeMintRedeemType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSafeMintRedeemType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSafeMintRedeemType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSafeMintRedeemType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSafeMintRedeemType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "safeMint" => .Safemint,
+            _ => fail std.json.Bad { at: start, expected: "ModelSafeMintRedeemType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelReturnedTokenIdRedeem {
+    pub r#wait_for_hash: Option<bool> = .None,
+    pub r#transaction: ModelReturnedTokenIdRedeemTransaction,
+    pub r#type: ModelReturnedTokenIdRedeemType,
+    pub r#nft_contract: Option<str> = .None,
+}
+
+impl std.Json for ModelReturnedTokenIdRedeem {
+    fn absent() -> ModelReturnedTokenIdRedeem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelReturnedTokenIdRedeem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelReturnedTokenIdRedeem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelReturnedTokenIdRedeem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelReturnedTokenIdRedeem {
+            r#wait_for_hash: json_optional<bool>(bytes, offsets, depth, "waitForHash")?,
+            r#transaction: json_required<ModelReturnedTokenIdRedeemTransaction>(bytes, offsets, depth, "transaction", start)?,
+            r#type: json_required<ModelReturnedTokenIdRedeemType>(bytes, offsets, depth, "type", start)?,
+            r#nft_contract: json_optional<str>(bytes, offsets, depth, "nftContract")?,
+        }
+    }
+    fn to_json(v: ModelReturnedTokenIdRedeem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#wait_for_hash, "waitForHash", mut out, mut at, mut comma)
+        json_write(v.r#transaction, "transaction", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write_some(v.r#nft_contract, "nftContract", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelReturnedTokenIdRedeemTransaction {
+    pub r#data: str,
+    pub r#to: str,
+}
+
+impl std.Json for ModelReturnedTokenIdRedeemTransaction {
+    fn absent() -> ModelReturnedTokenIdRedeemTransaction fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelReturnedTokenIdRedeemTransaction", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelReturnedTokenIdRedeemTransaction fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelReturnedTokenIdRedeemTransaction fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelReturnedTokenIdRedeemTransaction {
+            r#data: json_required<str>(bytes, offsets, depth, "data", start)?,
+            r#to: json_required<str>(bytes, offsets, depth, "to", start)?,
+        }
+    }
+    fn to_json(v: ModelReturnedTokenIdRedeemTransaction, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#data, "data", mut out, mut at, mut comma)
+        json_write(v.r#to, "to", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelReturnedTokenIdRedeemType {
+    Returned,
+}
+
+pub fn ModelReturnedTokenIdRedeemType.wire(value: ModelReturnedTokenIdRedeemType) -> str {
+    match value {
+        .Returned => "returned",
+    }
+}
+
+impl std.Json for ModelReturnedTokenIdRedeemType {
+    fn to_json(value: ModelReturnedTokenIdRedeemType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelReturnedTokenIdRedeemType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelReturnedTokenIdRedeemType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelReturnedTokenIdRedeemType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelReturnedTokenIdRedeemType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "returned" => .Returned,
+            _ => fail std.json.Bad { at: start, expected: "ModelReturnedTokenIdRedeemType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelKnownTokenIdRedeem {
+    pub r#wait_for_hash: Option<bool> = .None,
+    pub r#transaction: ModelKnownTokenIdRedeemTransaction,
+    pub r#nft_contract: str,
+    pub r#nft_id: str,
+}
+
+impl std.Json for ModelKnownTokenIdRedeem {
+    fn absent() -> ModelKnownTokenIdRedeem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelKnownTokenIdRedeem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelKnownTokenIdRedeem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelKnownTokenIdRedeem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelKnownTokenIdRedeem {
+            r#wait_for_hash: json_optional<bool>(bytes, offsets, depth, "waitForHash")?,
+            r#transaction: json_required<ModelKnownTokenIdRedeemTransaction>(bytes, offsets, depth, "transaction", start)?,
+            r#nft_contract: json_required<str>(bytes, offsets, depth, "nftContract", start)?,
+            r#nft_id: json_required<str>(bytes, offsets, depth, "nftId", start)?,
+        }
+    }
+    fn to_json(v: ModelKnownTokenIdRedeem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#wait_for_hash, "waitForHash", mut out, mut at, mut comma)
+        json_write(v.r#transaction, "transaction", mut out, mut at, mut comma)
+        json_write(v.r#nft_contract, "nftContract", mut out, mut at, mut comma)
+        json_write(v.r#nft_id, "nftId", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelKnownTokenIdRedeemTransaction {
+    pub r#data: str,
+    pub r#to: str,
+}
+
+impl std.Json for ModelKnownTokenIdRedeemTransaction {
+    fn absent() -> ModelKnownTokenIdRedeemTransaction fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelKnownTokenIdRedeemTransaction", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelKnownTokenIdRedeemTransaction fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelKnownTokenIdRedeemTransaction fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelKnownTokenIdRedeemTransaction {
+            r#data: json_required<str>(bytes, offsets, depth, "data", start)?,
+            r#to: json_required<str>(bytes, offsets, depth, "to", start)?,
+        }
+    }
+    fn to_json(v: ModelKnownTokenIdRedeemTransaction, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#data, "data", mut out, mut at, mut comma)
+        json_write(v.r#to, "to", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNormalRedeem {
+    pub r#wait_for_hash: Option<bool> = .None,
+    pub r#transaction: ModelNormalRedeemTransaction,
+}
+
+impl std.Json for ModelNormalRedeem {
+    fn absent() -> ModelNormalRedeem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNormalRedeem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNormalRedeem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNormalRedeem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNormalRedeem {
+            r#wait_for_hash: json_optional<bool>(bytes, offsets, depth, "waitForHash")?,
+            r#transaction: json_required<ModelNormalRedeemTransaction>(bytes, offsets, depth, "transaction", start)?,
+        }
+    }
+    fn to_json(v: ModelNormalRedeem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#wait_for_hash, "waitForHash", mut out, mut at, mut comma)
+        json_write(v.r#transaction, "transaction", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNormalRedeemTransaction {
+    pub r#data: str,
+    pub r#to: str,
+}
+
+impl std.Json for ModelNormalRedeemTransaction {
+    fn absent() -> ModelNormalRedeemTransaction fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNormalRedeemTransaction", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNormalRedeemTransaction fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNormalRedeemTransaction fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNormalRedeemTransaction {
+            r#data: json_required<str>(bytes, offsets, depth, "data", start)?,
+            r#to: json_required<str>(bytes, offsets, depth, "to", start)?,
+        }
+    }
+    fn to_json(v: ModelNormalRedeemTransaction, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#data, "data", mut out, mut at, mut comma)
+        json_write(v.r#to, "to", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTokenRedeem {
+    pub r#wait_for_hash: Option<bool> = .None,
+    pub r#type: ModelTokenRedeemType,
+    pub r#destination: str,
+}
+
+impl std.Json for ModelTokenRedeem {
+    fn absent() -> ModelTokenRedeem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTokenRedeem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTokenRedeem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTokenRedeem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTokenRedeem {
+            r#wait_for_hash: json_optional<bool>(bytes, offsets, depth, "waitForHash")?,
+            r#type: json_required<ModelTokenRedeemType>(bytes, offsets, depth, "type", start)?,
+            r#destination: json_required<str>(bytes, offsets, depth, "destination", start)?,
+        }
+    }
+    fn to_json(v: ModelTokenRedeem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#wait_for_hash, "waitForHash", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#destination, "destination", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelTokenRedeemType {
+    Token,
+}
+
+pub fn ModelTokenRedeemType.wire(value: ModelTokenRedeemType) -> str {
+    match value {
+        .Token => "token",
+    }
+}
+
+impl std.Json for ModelTokenRedeemType {
+    fn to_json(value: ModelTokenRedeemType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTokenRedeemType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelTokenRedeemType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTokenRedeemType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTokenRedeemType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "token" => .Token,
+            _ => fail std.json.Bad { at: start, expected: "ModelTokenRedeemType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelGetCreditsAuthMessageResponse {
+    pub r#message: str,
+    pub r#valid_before: str,
+    pub r#nonce: str,
+    pub r#credits_raw_amount: f64,
+}
+
+impl std.Json for ModelGetCreditsAuthMessageResponse {
+    fn absent() -> ModelGetCreditsAuthMessageResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetCreditsAuthMessageResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetCreditsAuthMessageResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetCreditsAuthMessageResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetCreditsAuthMessageResponse {
+            r#message: json_required<str>(bytes, offsets, depth, "message", start)?,
+            r#valid_before: json_required<str>(bytes, offsets, depth, "validBefore", start)?,
+            r#nonce: json_required<str>(bytes, offsets, depth, "nonce", start)?,
+            r#credits_raw_amount: json_required<f64>(bytes, offsets, depth, "creditsRawAmount", start)?,
+        }
+    }
+    fn to_json(v: ModelGetCreditsAuthMessageResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#message, "message", mut out, mut at, mut comma)
+        json_write(v.r#valid_before, "validBefore", mut out, mut at, mut comma)
+        json_write(v.r#nonce, "nonce", mut out, mut at, mut comma)
+        json_write(v.r#credits_raw_amount, "creditsRawAmount", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPickNftCartItemExcludeKeyofnftCartItemSellingPriceOrItemClass {
+    pub r#product_name: str,
+    pub r#product_type: ModelProductType,
+    pub r#list_price: Option<ModelPickNftCartItemExcludeKeyofnftCartItemSellingPriceOrItemClassListPrice> = .None,
+    pub r#quantity: f64,
+    pub r#raw_product_data: Option<ModelAnyObject> = .None,
+    pub r#seller: Option<ModelSellerInfo> = .None,
+    pub r#transaction_history: Option<Vec<ModelTransactionHistoryItem>> = .None,
+}
+
+impl std.Json for ModelPickNftCartItemExcludeKeyofnftCartItemSellingPriceOrItemClass {
+    fn absent() -> ModelPickNftCartItemExcludeKeyofnftCartItemSellingPriceOrItemClass fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPickNftCartItemExcludeKeyofnftCartItemSellingPriceOrItemClass", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPickNftCartItemExcludeKeyofnftCartItemSellingPriceOrItemClass fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPickNftCartItemExcludeKeyofnftCartItemSellingPriceOrItemClass fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPickNftCartItemExcludeKeyofnftCartItemSellingPriceOrItemClass {
+            r#product_name: json_required<str>(bytes, offsets, depth, "productName", start)?,
+            r#product_type: json_required<ModelProductType>(bytes, offsets, depth, "productType", start)?,
+            r#list_price: json_optional<ModelPickNftCartItemExcludeKeyofnftCartItemSellingPriceOrItemClassListPrice>(bytes, offsets, depth, "listPrice")?,
+            r#quantity: json_required<f64>(bytes, offsets, depth, "quantity", start)?,
+            r#raw_product_data: json_optional<ModelAnyObject>(bytes, offsets, depth, "rawProductData")?,
+            r#seller: json_optional<ModelSellerInfo>(bytes, offsets, depth, "seller")?,
+            r#transaction_history: json_optional<Vec<ModelTransactionHistoryItem>>(bytes, offsets, depth, "transactionHistory")?,
+        }
+    }
+    fn to_json(v: ModelPickNftCartItemExcludeKeyofnftCartItemSellingPriceOrItemClass, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#product_name, "productName", mut out, mut at, mut comma)
+        json_write(v.r#product_type, "productType", mut out, mut at, mut comma)
+        json_write_some(v.r#list_price, "listPrice", mut out, mut at, mut comma)
+        json_write(v.r#quantity, "quantity", mut out, mut at, mut comma)
+        json_write_some(v.r#raw_product_data, "rawProductData", mut out, mut at, mut comma)
+        json_write_some(v.r#seller, "seller", mut out, mut at, mut comma)
+        json_write_some(v.r#transaction_history, "transactionHistory", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelProductType {
+    Ingameproduct,
+    Gameofskill,
+    Datastorage,
+    Computingresources,
+    Sportsticket,
+    Esportsticket,
+    Musicticket,
+    Conferenceticket,
+    Virtualsportsticket,
+    Virtualesportsticket,
+    Virtualmusicticket,
+    Virtualconferenceticket,
+    Alcohol,
+    Dlc,
+    Subscription,
+    Fundacause,
+    Realestate,
+    Computingcontract,
+    Digitalart,
+    Topup,
+    Ownershipcontract,
+    Ingamecurrency,
+    Digitalcollectibles,
+    Digitalcollectiblesmarketplace,
+    Digitalgiftingmarketplace,
+    Sweepstakes,
+    Virtualsportsevents,
+    Contractinvoicing,
+    Onlinecasino,
+    Cryptoonramp,
+    Gaming,
+    Traveldocuments,
+    Musicstreaming,
+    Digitalcontent,
+    Ebooks,
+    Digitalsubscriptioncontent,
+    Unknown(str),
+}
+
+pub fn ModelProductType.wire(value: ModelProductType) -> str {
+    match value {
+        .Ingameproduct => "inGameProduct",
+        .Gameofskill => "gameOfSkill",
+        .Datastorage => "dataStorage",
+        .Computingresources => "computingResources",
+        .Sportsticket => "sportsTicket",
+        .Esportsticket => "eSportsTicket",
+        .Musicticket => "musicTicket",
+        .Conferenceticket => "conferenceTicket",
+        .Virtualsportsticket => "virtualSportsTicket",
+        .Virtualesportsticket => "virtualESportsTicket",
+        .Virtualmusicticket => "virtualMusicTicket",
+        .Virtualconferenceticket => "virtualConferenceTicket",
+        .Alcohol => "alcohol",
+        .Dlc => "DLC",
+        .Subscription => "subscription",
+        .Fundacause => "fundACause",
+        .Realestate => "realEstate",
+        .Computingcontract => "computingContract",
+        .Digitalart => "digitalArt",
+        .Topup => "topUp",
+        .Ownershipcontract => "ownershipContract",
+        .Ingamecurrency => "inGameCurrency",
+        .Digitalcollectibles => "digitalCollectibles",
+        .Digitalcollectiblesmarketplace => "digitalCollectiblesMarketplace",
+        .Digitalgiftingmarketplace => "digitalGiftingMarketplace",
+        .Sweepstakes => "sweepstakes",
+        .Virtualsportsevents => "virtualSportsEvents",
+        .Contractinvoicing => "contractInvoicing",
+        .Onlinecasino => "onlineCasino",
+        .Cryptoonramp => "cryptoOnramp",
+        .Gaming => "gaming",
+        .Traveldocuments => "travelDocuments",
+        .Musicstreaming => "musicStreaming",
+        .Digitalcontent => "digitalContent",
+        .Ebooks => "eBooks",
+        .Digitalsubscriptioncontent => "digitalSubscriptionContent",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelProductType {
+    fn to_json(value: ModelProductType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelProductType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelProductType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelProductType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelProductType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "inGameProduct" => .Ingameproduct,
+            "gameOfSkill" => .Gameofskill,
+            "dataStorage" => .Datastorage,
+            "computingResources" => .Computingresources,
+            "sportsTicket" => .Sportsticket,
+            "eSportsTicket" => .Esportsticket,
+            "musicTicket" => .Musicticket,
+            "conferenceTicket" => .Conferenceticket,
+            "virtualSportsTicket" => .Virtualsportsticket,
+            "virtualESportsTicket" => .Virtualesportsticket,
+            "virtualMusicTicket" => .Virtualmusicticket,
+            "virtualConferenceTicket" => .Virtualconferenceticket,
+            "alcohol" => .Alcohol,
+            "DLC" => .Dlc,
+            "subscription" => .Subscription,
+            "fundACause" => .Fundacause,
+            "realEstate" => .Realestate,
+            "computingContract" => .Computingcontract,
+            "digitalArt" => .Digitalart,
+            "topUp" => .Topup,
+            "ownershipContract" => .Ownershipcontract,
+            "inGameCurrency" => .Ingamecurrency,
+            "digitalCollectibles" => .Digitalcollectibles,
+            "digitalCollectiblesMarketplace" => .Digitalcollectiblesmarketplace,
+            "digitalGiftingMarketplace" => .Digitalgiftingmarketplace,
+            "sweepstakes" => .Sweepstakes,
+            "virtualSportsEvents" => .Virtualsportsevents,
+            "contractInvoicing" => .Contractinvoicing,
+            "onlineCasino" => .Onlinecasino,
+            "cryptoOnramp" => .Cryptoonramp,
+            "gaming" => .Gaming,
+            "travelDocuments" => .Traveldocuments,
+            "musicStreaming" => .Musicstreaming,
+            "digitalContent" => .Digitalcontent,
+            "eBooks" => .Ebooks,
+            "digitalSubscriptionContent" => .Digitalsubscriptioncontent,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelPickNftCartItemExcludeKeyofnftCartItemSellingPriceOrItemClassListPrice {
+    pub r#currency: Option<str> = .None,
+    pub r#value_in_currency: Option<f64> = .None,
+}
+
+impl std.Json for ModelPickNftCartItemExcludeKeyofnftCartItemSellingPriceOrItemClassListPrice {
+    fn absent() -> ModelPickNftCartItemExcludeKeyofnftCartItemSellingPriceOrItemClassListPrice fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPickNftCartItemExcludeKeyofnftCartItemSellingPriceOrItemClassListPrice", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPickNftCartItemExcludeKeyofnftCartItemSellingPriceOrItemClassListPrice fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPickNftCartItemExcludeKeyofnftCartItemSellingPriceOrItemClassListPrice fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPickNftCartItemExcludeKeyofnftCartItemSellingPriceOrItemClassListPrice {
+            r#currency: json_optional<str>(bytes, offsets, depth, "currency")?,
+            r#value_in_currency: json_optional<f64>(bytes, offsets, depth, "valueInCurrency")?,
+        }
+    }
+    fn to_json(v: ModelPickNftCartItemExcludeKeyofnftCartItemSellingPriceOrItemClassListPrice, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#currency, "currency", mut out, mut at, mut comma)
+        json_write_some(v.r#value_in_currency, "valueInCurrency", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAnyObject {
+    pub r#example: Option<str> = .None,
+}
+
+impl std.Json for ModelAnyObject {
+    fn absent() -> ModelAnyObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAnyObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAnyObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAnyObject fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAnyObject {
+            r#example: json_optional<str>(bytes, offsets, depth, "example")?,
+        }
+    }
+    fn to_json(v: ModelAnyObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#example, "example", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSellerInfo {
+    pub r#id: Option<str> = .None,
+    pub r#email: Option<Option<str>> = .None,
+    pub r#first_name: Option<str> = .None,
+    pub r#last_name: Option<str> = .None,
+    pub r#dob: Option<str> = .None,
+    pub r#raw_seller_data: Option<std.json.Value> = .None,
+}
+
+impl std.Json for ModelSellerInfo {
+    fn absent() -> ModelSellerInfo fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSellerInfo", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSellerInfo fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSellerInfo fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSellerInfo {
+            r#id: json_optional<str>(bytes, offsets, depth, "id")?,
+            r#email: json_present<Option<str>>(bytes, offsets, depth, "email")?,
+            r#first_name: json_optional<str>(bytes, offsets, depth, "firstName")?,
+            r#last_name: json_optional<str>(bytes, offsets, depth, "lastName")?,
+            r#dob: json_optional<str>(bytes, offsets, depth, "dob")?,
+            r#raw_seller_data: json_present<std.json.Value>(bytes, offsets, depth, "rawSellerData")?,
+        }
+    }
+    fn to_json(v: ModelSellerInfo, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#email, "email", mut out, mut at, mut comma)
+        json_write_some(v.r#first_name, "firstName", mut out, mut at, mut comma)
+        json_write_some(v.r#last_name, "lastName", mut out, mut at, mut comma)
+        json_write_some(v.r#dob, "dob", mut out, mut at, mut comma)
+        json_write_some(v.r#raw_seller_data, "rawSellerData", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTransactionHistoryItem {
+    pub r#tx_type: str,
+    pub r#chain: str,
+    pub r#payment_amount: str,
+    pub r#payment_token: str,
+    pub r#to: str,
+    pub r#from: str,
+    pub r#registry_contract: str,
+    pub r#asset_id: str,
+    pub r#tx_time: str,
+    pub r#block_number: f64,
+    pub r#tx_hash: str,
+}
+
+impl std.Json for ModelTransactionHistoryItem {
+    fn absent() -> ModelTransactionHistoryItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTransactionHistoryItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTransactionHistoryItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTransactionHistoryItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTransactionHistoryItem {
+            r#tx_type: json_required<str>(bytes, offsets, depth, "txType", start)?,
+            r#chain: json_required<str>(bytes, offsets, depth, "chain", start)?,
+            r#payment_amount: json_required<str>(bytes, offsets, depth, "paymentAmount", start)?,
+            r#payment_token: json_required<str>(bytes, offsets, depth, "paymentToken", start)?,
+            r#to: json_required<str>(bytes, offsets, depth, "to", start)?,
+            r#from: json_required<str>(bytes, offsets, depth, "from", start)?,
+            r#registry_contract: json_required<str>(bytes, offsets, depth, "registryContract", start)?,
+            r#asset_id: json_required<str>(bytes, offsets, depth, "assetID", start)?,
+            r#tx_time: json_required<str>(bytes, offsets, depth, "txTime", start)?,
+            r#block_number: json_required<f64>(bytes, offsets, depth, "blockNumber", start)?,
+            r#tx_hash: json_required<str>(bytes, offsets, depth, "txHash", start)?,
+        }
+    }
+    fn to_json(v: ModelTransactionHistoryItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#tx_type, "txType", mut out, mut at, mut comma)
+        json_write(v.r#chain, "chain", mut out, mut at, mut comma)
+        json_write(v.r#payment_amount, "paymentAmount", mut out, mut at, mut comma)
+        json_write(v.r#payment_token, "paymentToken", mut out, mut at, mut comma)
+        json_write(v.r#to, "to", mut out, mut at, mut comma)
+        json_write(v.r#from, "from", mut out, mut at, mut comma)
+        json_write(v.r#registry_contract, "registryContract", mut out, mut at, mut comma)
+        json_write(v.r#asset_id, "assetID", mut out, mut at, mut comma)
+        json_write(v.r#tx_time, "txTime", mut out, mut at, mut comma)
+        json_write(v.r#block_number, "blockNumber", mut out, mut at, mut comma)
+        json_write(v.r#tx_hash, "txHash", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelRedeemResponse {
+    pub r#transaction: str,
+}
+
+impl std.Json for ModelRedeemResponse {
+    fn absent() -> ModelRedeemResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRedeemResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRedeemResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRedeemResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelRedeemResponse {
+            r#transaction: json_required<str>(bytes, offsets, depth, "transaction", start)?,
+        }
+    }
+    fn to_json(v: ModelRedeemResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#transaction, "transaction", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSignedMessages {
+    pub r#permit_credits: str,
+    pub r#customer_usdc_auth_data: Option<ModelCustomerUsdcTransferData> = .None,
+    pub r#customer_usdc_auth_data_v2: Option<ModelCustomerUsdcTransferDataV2> = .None,
+}
+
+impl std.Json for ModelSignedMessages {
+    fn absent() -> ModelSignedMessages fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSignedMessages", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSignedMessages fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSignedMessages fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSignedMessages {
+            r#permit_credits: json_required<str>(bytes, offsets, depth, "permitCredits", start)?,
+            r#customer_usdc_auth_data: json_optional<ModelCustomerUsdcTransferData>(bytes, offsets, depth, "customerUsdcAuthData")?,
+            r#customer_usdc_auth_data_v2: json_optional<ModelCustomerUsdcTransferDataV2>(bytes, offsets, depth, "customerUsdcAuthDataV2")?,
+        }
+    }
+    fn to_json(v: ModelSignedMessages, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#permit_credits, "permitCredits", mut out, mut at, mut comma)
+        json_write_some(v.r#customer_usdc_auth_data, "customerUsdcAuthData", mut out, mut at, mut comma)
+        json_write_some(v.r#customer_usdc_auth_data_v2, "customerUsdcAuthDataV2", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCustomerUsdcTransferData {
+    pub r#from: str,
+    pub r#to: str,
+    pub r#value: str,
+    pub r#valid_after: ModelCustomerUsdcTransferDataValidAfter,
+    pub r#valid_before: ModelCustomerUsdcTransferDataValidBefore,
+    pub r#nonce: str,
+    pub r#v: f64,
+    pub r#r: str,
+    pub r#s: str,
+}
+
+impl std.Json for ModelCustomerUsdcTransferData {
+    fn absent() -> ModelCustomerUsdcTransferData fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCustomerUsdcTransferData", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCustomerUsdcTransferData fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCustomerUsdcTransferData fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCustomerUsdcTransferData {
+            r#from: json_required<str>(bytes, offsets, depth, "from", start)?,
+            r#to: json_required<str>(bytes, offsets, depth, "to", start)?,
+            r#value: json_required<str>(bytes, offsets, depth, "value", start)?,
+            r#valid_after: json_required<ModelCustomerUsdcTransferDataValidAfter>(bytes, offsets, depth, "validAfter", start)?,
+            r#valid_before: json_required<ModelCustomerUsdcTransferDataValidBefore>(bytes, offsets, depth, "validBefore", start)?,
+            r#nonce: json_required<str>(bytes, offsets, depth, "nonce", start)?,
+            r#v: json_required<f64>(bytes, offsets, depth, "v", start)?,
+            r#r: json_required<str>(bytes, offsets, depth, "r", start)?,
+            r#s: json_required<str>(bytes, offsets, depth, "s", start)?,
+        }
+    }
+    fn to_json(v: ModelCustomerUsdcTransferData, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#from, "from", mut out, mut at, mut comma)
+        json_write(v.r#to, "to", mut out, mut at, mut comma)
+        json_write(v.r#value, "value", mut out, mut at, mut comma)
+        json_write(v.r#valid_after, "validAfter", mut out, mut at, mut comma)
+        json_write(v.r#valid_before, "validBefore", mut out, mut at, mut comma)
+        json_write(v.r#nonce, "nonce", mut out, mut at, mut comma)
+        json_write(v.r#v, "v", mut out, mut at, mut comma)
+        json_write(v.r#r, "r", mut out, mut at, mut comma)
+        json_write(v.r#s, "s", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCustomerUsdcTransferDataValidAfter {
+    Case0(str),
+    Case1(f64),
+}
+
+impl std.Json for ModelCustomerUsdcTransferDataValidAfter {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCustomerUsdcTransferDataValidAfter", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Case0(v) => std.Json.to_json(v, mut out, mut at),
+            .Case1(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelCustomerUsdcTransferDataValidAfter>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Str {
+            return .Case0(std.Json.from_json_at<str>(bytes, mut at, depth)?)
+        }
+        if kind is .Number {
+            return .Case1(std.Json.from_json_at<f64>(bytes, mut at, depth)?)
+        }
+        fail std.json.Bad { at, expected: "ModelCustomerUsdcTransferDataValidAfter", found: .Other }
+    }
+}
+
+pub enum ModelCustomerUsdcTransferDataValidBefore {
+    Case0(str),
+    Case1(f64),
+}
+
+impl std.Json for ModelCustomerUsdcTransferDataValidBefore {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCustomerUsdcTransferDataValidBefore", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Case0(v) => std.Json.to_json(v, mut out, mut at),
+            .Case1(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelCustomerUsdcTransferDataValidBefore>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Str {
+            return .Case0(std.Json.from_json_at<str>(bytes, mut at, depth)?)
+        }
+        if kind is .Number {
+            return .Case1(std.Json.from_json_at<f64>(bytes, mut at, depth)?)
+        }
+        fail std.json.Bad { at, expected: "ModelCustomerUsdcTransferDataValidBefore", found: .Other }
+    }
+}
+
+pub struct ModelCustomerUsdcTransferDataV2 {
+    pub r#from: str,
+    pub r#to: str,
+    pub r#value: str,
+    pub r#valid_after: ModelCustomerUsdcTransferDataV2ValidAfter,
+    pub r#valid_before: ModelCustomerUsdcTransferDataV2ValidBefore,
+    pub r#nonce: str,
+    pub r#signature: str,
+}
+
+impl std.Json for ModelCustomerUsdcTransferDataV2 {
+    fn absent() -> ModelCustomerUsdcTransferDataV2 fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCustomerUsdcTransferDataV2", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCustomerUsdcTransferDataV2 fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCustomerUsdcTransferDataV2 fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCustomerUsdcTransferDataV2 {
+            r#from: json_required<str>(bytes, offsets, depth, "from", start)?,
+            r#to: json_required<str>(bytes, offsets, depth, "to", start)?,
+            r#value: json_required<str>(bytes, offsets, depth, "value", start)?,
+            r#valid_after: json_required<ModelCustomerUsdcTransferDataV2ValidAfter>(bytes, offsets, depth, "validAfter", start)?,
+            r#valid_before: json_required<ModelCustomerUsdcTransferDataV2ValidBefore>(bytes, offsets, depth, "validBefore", start)?,
+            r#nonce: json_required<str>(bytes, offsets, depth, "nonce", start)?,
+            r#signature: json_required<str>(bytes, offsets, depth, "signature", start)?,
+        }
+    }
+    fn to_json(v: ModelCustomerUsdcTransferDataV2, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#from, "from", mut out, mut at, mut comma)
+        json_write(v.r#to, "to", mut out, mut at, mut comma)
+        json_write(v.r#value, "value", mut out, mut at, mut comma)
+        json_write(v.r#valid_after, "validAfter", mut out, mut at, mut comma)
+        json_write(v.r#valid_before, "validBefore", mut out, mut at, mut comma)
+        json_write(v.r#nonce, "nonce", mut out, mut at, mut comma)
+        json_write(v.r#signature, "signature", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCustomerUsdcTransferDataV2ValidAfter {
+    Case0(str),
+    Case1(f64),
+}
+
+impl std.Json for ModelCustomerUsdcTransferDataV2ValidAfter {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCustomerUsdcTransferDataV2ValidAfter", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Case0(v) => std.Json.to_json(v, mut out, mut at),
+            .Case1(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelCustomerUsdcTransferDataV2ValidAfter>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Str {
+            return .Case0(std.Json.from_json_at<str>(bytes, mut at, depth)?)
+        }
+        if kind is .Number {
+            return .Case1(std.Json.from_json_at<f64>(bytes, mut at, depth)?)
+        }
+        fail std.json.Bad { at, expected: "ModelCustomerUsdcTransferDataV2ValidAfter", found: .Other }
+    }
+}
+
+pub enum ModelCustomerUsdcTransferDataV2ValidBefore {
+    Case0(str),
+    Case1(f64),
+}
+
+impl std.Json for ModelCustomerUsdcTransferDataV2ValidBefore {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCustomerUsdcTransferDataV2ValidBefore", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Case0(v) => std.Json.to_json(v, mut out, mut at),
+            .Case1(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelCustomerUsdcTransferDataV2ValidBefore>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Str {
+            return .Case0(std.Json.from_json_at<str>(bytes, mut at, depth)?)
+        }
+        if kind is .Number {
+            return .Case1(std.Json.from_json_at<f64>(bytes, mut at, depth)?)
+        }
+        fail std.json.Bad { at, expected: "ModelCustomerUsdcTransferDataV2ValidBefore", found: .Other }
+    }
+}
+
+pub struct ModelLamportsAmount {
+    pub r#lamports: ModelLamportsAmountLamports,
+}
+
+impl std.Json for ModelLamportsAmount {
+    fn absent() -> ModelLamportsAmount fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelLamportsAmount", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelLamportsAmount fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelLamportsAmount fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelLamportsAmount {
+            r#lamports: json_required<ModelLamportsAmountLamports>(bytes, offsets, depth, "lamports", start)?,
+        }
+    }
+    fn to_json(v: ModelLamportsAmount, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#lamports, "lamports", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelLamportsAmountLamports {
+    Case0(str),
+    Case1(i32),
+}
+
+impl std.Json for ModelLamportsAmountLamports {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelLamportsAmountLamports", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Case0(v) => std.Json.to_json(v, mut out, mut at),
+            .Case1(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelLamportsAmountLamports>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Str {
+            return .Case0(std.Json.from_json_at<str>(bytes, mut at, depth)?)
+        }
+        if kind is .Number {
+            return .Case1(std.Json.from_json_at<i32>(bytes, mut at, depth)?)
+        }
+        fail std.json.Bad { at, expected: "ModelLamportsAmountLamports", found: .Other }
+    }
+}
+
+pub struct ModelRedeemSendEvmCreditsGaslessTxResponse200 {
+    pub r#hash: str,
+}
+
+impl std.Json for ModelRedeemSendEvmCreditsGaslessTxResponse200 {
+    fn absent() -> ModelRedeemSendEvmCreditsGaslessTxResponse200 fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRedeemSendEvmCreditsGaslessTxResponse200", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRedeemSendEvmCreditsGaslessTxResponse200 fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRedeemSendEvmCreditsGaslessTxResponse200 fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelRedeemSendEvmCreditsGaslessTxResponse200 {
+            r#hash: json_required<str>(bytes, offsets, depth, "hash", start)?,
+        }
+    }
+    fn to_json(v: ModelRedeemSendEvmCreditsGaslessTxResponse200, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#hash, "hash", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /redeem/evm/creditsAuthMsg
+pub struct GetEvmCreditsAuthMsgRequest {
+    pub r#merchant_id: str,
+    pub r#subtotal: ModelSubtotal,
+    pub r#transaction_data: ModelEvmTransactionData,
+    pub r#usdc_amount: Option<ModelCents> = .None,
+    pub r#auth_session_key: str,
+}
+
+pub fn prepare_get_evm_credits_auth_msg(input: GetEvmCreditsAuthMsgRequest) -> Request {
+    let path = "/redeem/evm/creditsAuthMsg"
+    let headers: Vec<Header> = []
+    headers.push(Header { name: "x-coinflow-auth-session-key", value: input.r#auth_session_key.clone() })
+    let body = "{"
+    add_member(mut body, "merchantId", std.json.encode(input.r#merchant_id))
+    add_member(mut body, "subtotal", std.json.encode(input.r#subtotal))
+    add_member(mut body, "transactionData", std.json.encode(input.r#transaction_data))
+    if input.r#usdc_amount is .Some(v) { add_member(mut body, "usdcAmount", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum GetEvmCreditsAuthMsgError { PreconditionFailed, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// coinflow redeem.getEvmCreditsAuthMsg (POST /redeem/evm/creditsAuthMsg)
+pub fn r#get_evm_credits_auth_msg(client: Client, input: GetEvmCreditsAuthMsgRequest) -> ModelGetCreditsAuthMessageResponse
+    needs { Transport } fails { GetEvmCreditsAuthMsgError } {
+    let req = prepare_get_evm_credits_auth_msg(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 412 { fail .PreconditionFailed }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetCreditsAuthMessageResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /redeem/merchant
+pub struct GetMerchantWalletRedeemTransactionRequest {
+    pub r#x_device_id: Option<str> = .None,
+    pub r#merchant_id: str,
+    pub r#chargeback_protection_data: Option<Vec<ModelPickNftCartItemExcludeKeyofnftCartItemSellingPriceOrItemClass>> = .None,
+    pub r#fixed_fee: Option<ModelCents> = .None,
+    pub r#webhook_info: Option<ModelAnyObject> = .None,
+    pub r#fee_percentage: Option<f64> = .None,
+    pub r#jwt_token: Option<str> = .None,
+    pub r#redeem_amount: Option<ModelCents> = .None,
+    pub r#subtotal: ModelCents,
+    pub r#auth_session_key: str,
+}
+
+pub fn prepare_get_merchant_wallet_redeem_transaction(input: GetMerchantWalletRedeemTransactionRequest) -> Request {
+    let path = "/redeem/merchant"
+    let headers: Vec<Header> = []
+    if input.r#x_device_id is .Some(v) { headers.push(Header { name: "x-device-id", value: v.clone() }) }
+    headers.push(Header { name: "x-coinflow-auth-session-key", value: input.r#auth_session_key.clone() })
+    let body = "{"
+    add_member(mut body, "merchantId", std.json.encode(input.r#merchant_id))
+    if input.r#chargeback_protection_data is .Some(v) { add_member(mut body, "chargebackProtectionData", std.json.encode(v)) }
+    if input.r#fixed_fee is .Some(v) { add_member(mut body, "fixedFee", std.json.encode(v)) }
+    if input.r#webhook_info is .Some(v) { add_member(mut body, "webhookInfo", std.json.encode(v)) }
+    if input.r#fee_percentage is .Some(v) { add_member(mut body, "feePercentage", std.json.encode(v)) }
+    if input.r#jwt_token is .Some(v) { add_member(mut body, "jwtToken", std.json.encode(v)) }
+    if input.r#redeem_amount is .Some(v) { add_member(mut body, "redeemAmount", std.json.encode(v)) }
+    add_member(mut body, "subtotal", std.json.encode(input.r#subtotal))
+    body.push("}")
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum GetMerchantWalletRedeemTransactionError { PreconditionFailed, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// coinflow redeem.getMerchantWalletRedeemTransaction (POST /redeem/merchant)
+pub fn r#get_merchant_wallet_redeem_transaction(client: Client, input: GetMerchantWalletRedeemTransactionRequest) -> ModelRedeemResponse
+    needs { Transport } fails { GetMerchantWalletRedeemTransactionError } {
+    let req = prepare_get_merchant_wallet_redeem_transaction(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 412 { fail .PreconditionFailed }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelRedeemResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /redeem
+pub struct GetRedeemTransactionRequest {
+    pub r#x_device_id: Option<str> = .None,
+    pub r#merchant_id: str,
+    pub r#subtotal: ModelSubtotal,
+    pub r#transaction: str,
+    pub r#signed_messages: Option<ModelSignedMessages> = .None,
+    pub r#chargeback_protection_data: Option<Vec<ModelPickNftCartItemExcludeKeyofnftCartItemSellingPriceOrItemClass>> = .None,
+    pub r#rent: Option<ModelLamportsAmount> = .None,
+    pub r#native_sol_to_convert: Option<ModelLamportsAmount> = .None,
+    pub r#skip_balance_check: Option<bool> = .None,
+    pub r#auth_session_key: str,
+}
+
+pub fn prepare_get_redeem_transaction(input: GetRedeemTransactionRequest) -> Request {
+    let path = "/redeem"
+    let headers: Vec<Header> = []
+    if input.r#x_device_id is .Some(v) { headers.push(Header { name: "x-device-id", value: v.clone() }) }
+    headers.push(Header { name: "x-coinflow-auth-session-key", value: input.r#auth_session_key.clone() })
+    let body = "{"
+    add_member(mut body, "merchantId", std.json.encode(input.r#merchant_id))
+    add_member(mut body, "subtotal", std.json.encode(input.r#subtotal))
+    add_member(mut body, "transaction", std.json.encode(input.r#transaction))
+    if input.r#signed_messages is .Some(v) { add_member(mut body, "signedMessages", std.json.encode(v)) }
+    if input.r#chargeback_protection_data is .Some(v) { add_member(mut body, "chargebackProtectionData", std.json.encode(v)) }
+    if input.r#rent is .Some(v) { add_member(mut body, "rent", std.json.encode(v)) }
+    if input.r#native_sol_to_convert is .Some(v) { add_member(mut body, "nativeSolToConvert", std.json.encode(v)) }
+    if input.r#skip_balance_check is .Some(v) { add_member(mut body, "skipBalanceCheck", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum GetRedeemTransactionError { PreconditionFailed, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// coinflow redeem.getRedeemTransaction (POST /redeem)
+pub fn r#get_redeem_transaction(client: Client, input: GetRedeemTransactionRequest) -> ModelRedeemResponse
+    needs { Transport } fails { GetRedeemTransactionError } {
+    let req = prepare_get_redeem_transaction(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 412 { fail .PreconditionFailed }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelRedeemResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /redeem/evm/sendGaslessTx
+pub struct SendEvmCreditsGaslessTxRequest {
+    pub r#x_device_id: Option<str> = .None,
+    pub r#merchant_id: str,
+    pub r#subtotal: ModelSubtotal,
+    pub r#transaction_data: ModelEvmTransactionData,
+    pub r#usdc_amount: Option<ModelCents> = .None,
+    pub r#signed_messages: ModelSignedMessages,
+    pub r#chargeback_protection_data: Option<Vec<ModelPickNftCartItemExcludeKeyofnftCartItemSellingPriceOrItemClass>> = .None,
+    pub r#valid_before: str,
+    pub r#nonce: str,
+    pub r#credits_raw_amount: f64,
+    pub r#auth_session_key: str,
+}
+
+pub fn prepare_send_evm_credits_gasless_tx(input: SendEvmCreditsGaslessTxRequest) -> Request {
+    let path = "/redeem/evm/sendGaslessTx"
+    let headers: Vec<Header> = []
+    if input.r#x_device_id is .Some(v) { headers.push(Header { name: "x-device-id", value: v.clone() }) }
+    headers.push(Header { name: "x-coinflow-auth-session-key", value: input.r#auth_session_key.clone() })
+    let body = "{"
+    add_member(mut body, "merchantId", std.json.encode(input.r#merchant_id))
+    add_member(mut body, "subtotal", std.json.encode(input.r#subtotal))
+    add_member(mut body, "transactionData", std.json.encode(input.r#transaction_data))
+    if input.r#usdc_amount is .Some(v) { add_member(mut body, "usdcAmount", std.json.encode(v)) }
+    add_member(mut body, "signedMessages", std.json.encode(input.r#signed_messages))
+    if input.r#chargeback_protection_data is .Some(v) { add_member(mut body, "chargebackProtectionData", std.json.encode(v)) }
+    add_member(mut body, "validBefore", std.json.encode(input.r#valid_before))
+    add_member(mut body, "nonce", std.json.encode(input.r#nonce))
+    add_member(mut body, "creditsRawAmount", std.json.encode(input.r#credits_raw_amount))
+    body.push("}")
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum SendEvmCreditsGaslessTxError { PreconditionFailed, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// coinflow redeem.sendEvmCreditsGaslessTx (POST /redeem/evm/sendGaslessTx)
+pub fn r#send_evm_credits_gasless_tx(client: Client, input: SendEvmCreditsGaslessTxRequest) -> ModelRedeemSendEvmCreditsGaslessTxResponse200
+    needs { Transport } fails { SendEvmCreditsGaslessTxError } {
+    let req = prepare_send_evm_credits_gasless_tx(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 412 { fail .PreconditionFailed }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelRedeemSendEvmCreditsGaslessTxResponse200>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { httpFiles, httpPackage } from "../src/native-http.ts";
-import { cache } from "../src/upstream.ts";
+import { httpFiles, httpPackage } from "../generator/native-http.ts";
+import { cache } from "../generator/upstream.ts";
 const blood = resolve(process.env.BLOOD_BIN ?? join(cache, "blood/blood"));
 
 // Bun is the loopback fixture server. The separate Blood program runs with
@@ -47,7 +47,7 @@ test.skipIf(!existsSync(blood))(
     const dir = mkdtempSync(join(cache, "native-http-test-"));
     try {
       for (const file of httpFiles)
-        copyFileSync(resolve(import.meta.dir, "../runtime", file), join(dir, file));
+        copyFileSync(resolve(import.meta.dir, "../packages/core", file), join(dir, file));
       writeFileSync(join(dir, "main.blood"), probe);
       writeFileSync(join(dir, "package.blood"), httpPackage(true));
       const result = Bun.spawnSync([blood, "build"], {

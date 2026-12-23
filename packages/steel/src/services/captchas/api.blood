@@ -1,0 +1,283 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace steel.captchas
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCaptchaStateResponseItem {
+    pub r#created: Option<f64> = .None,
+    pub r#is_solving_captcha: bool,
+    pub r#last_updated: Option<f64> = .None,
+    pub r#page_id: str,
+    pub r#tasks: Vec<std.json.Value>,
+    pub r#url: str,
+}
+
+impl std.Json for ModelCaptchaStateResponseItem {
+    fn absent() -> ModelCaptchaStateResponseItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCaptchaStateResponseItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCaptchaStateResponseItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCaptchaStateResponseItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCaptchaStateResponseItem {
+            r#created: json_optional<f64>(bytes, offsets, depth, "created")?,
+            r#is_solving_captcha: json_required<bool>(bytes, offsets, depth, "isSolvingCaptcha", start)?,
+            r#last_updated: json_optional<f64>(bytes, offsets, depth, "lastUpdated")?,
+            r#page_id: json_required<str>(bytes, offsets, depth, "pageId", start)?,
+            r#tasks: json_required<Vec<std.json.Value>>(bytes, offsets, depth, "tasks", start)?,
+            r#url: json_required<str>(bytes, offsets, depth, "url", start)?,
+        }
+    }
+    fn to_json(v: ModelCaptchaStateResponseItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#created, "created", mut out, mut at, mut comma)
+        json_write(v.r#is_solving_captcha, "isSolvingCaptcha", mut out, mut at, mut comma)
+        json_write_some(v.r#last_updated, "lastUpdated", mut out, mut at, mut comma)
+        json_write(v.r#page_id, "pageId", mut out, mut at, mut comma)
+        json_write(v.r#tasks, "tasks", mut out, mut at, mut comma)
+        json_write(v.r#url, "url", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCaptchaActionResponse {
+    pub r#message: Option<str> = .None,
+    pub r#success: bool,
+}
+
+impl std.Json for ModelCaptchaActionResponse {
+    fn absent() -> ModelCaptchaActionResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCaptchaActionResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCaptchaActionResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCaptchaActionResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCaptchaActionResponse {
+            r#message: json_optional<str>(bytes, offsets, depth, "message")?,
+            r#success: json_required<bool>(bytes, offsets, depth, "success", start)?,
+        }
+    }
+    fn to_json(v: ModelCaptchaActionResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#message, "message", mut out, mut at, mut comma)
+        json_write(v.r#success, "success", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// GET /v1/sessions/{sessionId}/captchas/status
+pub struct GetCaptchaStatusRequest {
+    pub r#session_id: str,
+}
+
+pub fn prepare_get_captcha_status(input: GetCaptchaStatusRequest) -> Request fails { TransportError } {
+    let path = "/v1/sessions/{sessionId}/captchas/status"
+    if input.r#session_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{sessionId}", escape(input.r#session_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetCaptchaStatusError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// steel captchas.getCaptchaStatus (GET /v1/sessions/{sessionId}/captchas/status)
+pub fn r#get_captcha_status(client: Client, input: GetCaptchaStatusRequest) -> Vec<ModelCaptchaStateResponseItem>
+    needs { Transport } fails { GetCaptchaStatusError } {
+    let req = match (try prepare_get_captcha_status(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<Vec<ModelCaptchaStateResponseItem>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v1/sessions/{sessionId}/captchas/solve
+pub struct SolveCaptchaRequest {
+    pub r#session_id: str,
+    pub r#page_id: Option<str> = .None,
+    pub r#task_id: Option<str> = .None,
+    pub r#url: Option<str> = .None,
+}
+
+pub fn prepare_solve_captcha(input: SolveCaptchaRequest) -> Request fails { TransportError } {
+    let path = "/v1/sessions/{sessionId}/captchas/solve"
+    if input.r#session_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{sessionId}", escape(input.r#session_id))
+    let body = "{"
+    if input.r#page_id is .Some(v) { add_member(mut body, "pageId", std.json.encode(v)) }
+    if input.r#task_id is .Some(v) { add_member(mut body, "taskId", std.json.encode(v)) }
+    if input.r#url is .Some(v) { add_member(mut body, "url", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum SolveCaptchaError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// steel captchas.solveCaptcha (POST /v1/sessions/{sessionId}/captchas/solve)
+pub fn r#solve_captcha(client: Client, input: SolveCaptchaRequest) -> ModelCaptchaActionResponse
+    needs { Transport } fails { SolveCaptchaError } {
+    let req = match (try prepare_solve_captcha(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCaptchaActionResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v1/sessions/{sessionId}/captchas/solve-image
+pub struct SolveImageCaptchaRequest {
+    pub r#session_id: str,
+    pub r#image_x_path: str,
+    pub r#input_x_path: str,
+    pub r#url: Option<str> = .None,
+}
+
+pub fn prepare_solve_image_captcha(input: SolveImageCaptchaRequest) -> Request fails { TransportError } {
+    let path = "/v1/sessions/{sessionId}/captchas/solve-image"
+    if input.r#session_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{sessionId}", escape(input.r#session_id))
+    let body = "{"
+    add_member(mut body, "imageXPath", std.json.encode(input.r#image_x_path))
+    add_member(mut body, "inputXPath", std.json.encode(input.r#input_x_path))
+    if input.r#url is .Some(v) { add_member(mut body, "url", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum SolveImageCaptchaError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// steel captchas.solveImageCaptcha (POST /v1/sessions/{sessionId}/captchas/solve-image)
+pub fn r#solve_image_captcha(client: Client, input: SolveImageCaptchaRequest) -> ModelCaptchaActionResponse
+    needs { Transport } fails { SolveImageCaptchaError } {
+    let req = match (try prepare_solve_image_captcha(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCaptchaActionResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

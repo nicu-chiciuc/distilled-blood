@@ -1,0 +1,436 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace posthog.task_activity
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTaskActivityPageDto {
+    pub r#results: Vec<ModelTaskActivityDto>,
+    pub r#unread_count: i32,
+    pub r#next_before: Option<Option<str>> = .None,
+    pub r#next_before_id: Option<Option<str>> = .None,
+    pub r#next: Option<str>,
+    pub r#previous: Option<str>,
+}
+
+impl std.Json for ModelTaskActivityPageDto {
+    fn absent() -> ModelTaskActivityPageDto fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTaskActivityPageDto", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTaskActivityPageDto fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTaskActivityPageDto fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTaskActivityPageDto {
+            r#results: json_required<Vec<ModelTaskActivityDto>>(bytes, offsets, depth, "results", start)?,
+            r#unread_count: json_required<i32>(bytes, offsets, depth, "unread_count", start)?,
+            r#next_before: json_present<Option<str>>(bytes, offsets, depth, "next_before")?,
+            r#next_before_id: json_present<Option<str>>(bytes, offsets, depth, "next_before_id")?,
+            r#next: json_required<Option<str>>(bytes, offsets, depth, "next", start)?,
+            r#previous: json_required<Option<str>>(bytes, offsets, depth, "previous", start)?,
+        }
+    }
+    fn to_json(v: ModelTaskActivityPageDto, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#results, "results", mut out, mut at, mut comma)
+        json_write(v.r#unread_count, "unread_count", mut out, mut at, mut comma)
+        json_write_some(v.r#next_before, "next_before", mut out, mut at, mut comma)
+        json_write_some(v.r#next_before_id, "next_before_id", mut out, mut at, mut comma)
+        json_write(v.r#next, "next", mut out, mut at, mut comma)
+        json_write(v.r#previous, "previous", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTaskActivityDto {
+    pub r#id: str,
+    pub r#task_id: Option<str>,
+    pub r#task_title: str,
+    pub r#channel_id: Option<str>,
+    pub r#channel_name: Option<str>,
+    pub r#activity_at: str,
+    pub r#activity_kind: ModelActivityKindEnum,
+    pub r#snippet: str,
+    pub r#latest_author: Option<Option<ModelTaskUserBasicInfo>> = .None,
+    pub r#latest_message_id: Option<Option<str>> = .None,
+    pub r#latest_comment_id: Option<Option<str>> = .None,
+    pub r#latest_comment_scope: Option<Option<str>> = .None,
+    pub r#latest_comment_item_id: Option<Option<str>> = .None,
+    pub r#is_unread: bool,
+}
+
+impl std.Json for ModelTaskActivityDto {
+    fn absent() -> ModelTaskActivityDto fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTaskActivityDto", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTaskActivityDto fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTaskActivityDto fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTaskActivityDto {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#task_id: json_required<Option<str>>(bytes, offsets, depth, "task_id", start)?,
+            r#task_title: json_required<str>(bytes, offsets, depth, "task_title", start)?,
+            r#channel_id: json_required<Option<str>>(bytes, offsets, depth, "channel_id", start)?,
+            r#channel_name: json_required<Option<str>>(bytes, offsets, depth, "channel_name", start)?,
+            r#activity_at: json_required<str>(bytes, offsets, depth, "activity_at", start)?,
+            r#activity_kind: json_required<ModelActivityKindEnum>(bytes, offsets, depth, "activity_kind", start)?,
+            r#snippet: json_required<str>(bytes, offsets, depth, "snippet", start)?,
+            r#latest_author: json_present<Option<ModelTaskUserBasicInfo>>(bytes, offsets, depth, "latest_author")?,
+            r#latest_message_id: json_present<Option<str>>(bytes, offsets, depth, "latest_message_id")?,
+            r#latest_comment_id: json_present<Option<str>>(bytes, offsets, depth, "latest_comment_id")?,
+            r#latest_comment_scope: json_present<Option<str>>(bytes, offsets, depth, "latest_comment_scope")?,
+            r#latest_comment_item_id: json_present<Option<str>>(bytes, offsets, depth, "latest_comment_item_id")?,
+            r#is_unread: json_required<bool>(bytes, offsets, depth, "is_unread", start)?,
+        }
+    }
+    fn to_json(v: ModelTaskActivityDto, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#task_id, "task_id", mut out, mut at, mut comma)
+        json_write(v.r#task_title, "task_title", mut out, mut at, mut comma)
+        json_write(v.r#channel_id, "channel_id", mut out, mut at, mut comma)
+        json_write(v.r#channel_name, "channel_name", mut out, mut at, mut comma)
+        json_write(v.r#activity_at, "activity_at", mut out, mut at, mut comma)
+        json_write(v.r#activity_kind, "activity_kind", mut out, mut at, mut comma)
+        json_write(v.r#snippet, "snippet", mut out, mut at, mut comma)
+        json_write_some(v.r#latest_author, "latest_author", mut out, mut at, mut comma)
+        json_write_some(v.r#latest_message_id, "latest_message_id", mut out, mut at, mut comma)
+        json_write_some(v.r#latest_comment_id, "latest_comment_id", mut out, mut at, mut comma)
+        json_write_some(v.r#latest_comment_scope, "latest_comment_scope", mut out, mut at, mut comma)
+        json_write_some(v.r#latest_comment_item_id, "latest_comment_item_id", mut out, mut at, mut comma)
+        json_write(v.r#is_unread, "is_unread", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelActivityKindEnum {
+    AwaitingInput,
+    Completed,
+    Mention,
+    ThreadReply,
+    OwnedItemComment,
+    Message,
+    Created,
+    Unknown(str),
+}
+
+pub fn ModelActivityKindEnum.wire(value: ModelActivityKindEnum) -> str {
+    match value {
+        .AwaitingInput => "awaiting_input",
+        .Completed => "completed",
+        .Mention => "mention",
+        .ThreadReply => "thread_reply",
+        .OwnedItemComment => "owned_item_comment",
+        .Message => "message",
+        .Created => "created",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelActivityKindEnum {
+    fn to_json(value: ModelActivityKindEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelActivityKindEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelActivityKindEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelActivityKindEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelActivityKindEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "awaiting_input" => .AwaitingInput,
+            "completed" => .Completed,
+            "mention" => .Mention,
+            "thread_reply" => .ThreadReply,
+            "owned_item_comment" => .OwnedItemComment,
+            "message" => .Message,
+            "created" => .Created,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelTaskUserBasicInfo {
+    pub r#id: i32,
+    pub r#uuid: str,
+    pub r#distinct_id: str,
+    pub r#first_name: str,
+    pub r#last_name: str,
+    pub r#email: str,
+    pub r#is_email_verified: Option<Option<bool>> = .None,
+    pub r#hedgehog_config: Option<Option<Map<str, std.json.Value>>> = .None,
+    pub r#role_at_organization: Option<Option<str>> = .None,
+}
+
+impl std.Json for ModelTaskUserBasicInfo {
+    fn absent() -> ModelTaskUserBasicInfo fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTaskUserBasicInfo", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTaskUserBasicInfo fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTaskUserBasicInfo fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTaskUserBasicInfo {
+            r#id: json_required<i32>(bytes, offsets, depth, "id", start)?,
+            r#uuid: json_required<str>(bytes, offsets, depth, "uuid", start)?,
+            r#distinct_id: json_required<str>(bytes, offsets, depth, "distinct_id", start)?,
+            r#first_name: json_required<str>(bytes, offsets, depth, "first_name", start)?,
+            r#last_name: json_required<str>(bytes, offsets, depth, "last_name", start)?,
+            r#email: json_required<str>(bytes, offsets, depth, "email", start)?,
+            r#is_email_verified: json_present<Option<bool>>(bytes, offsets, depth, "is_email_verified")?,
+            r#hedgehog_config: json_present<Option<Map<str, std.json.Value>>>(bytes, offsets, depth, "hedgehog_config")?,
+            r#role_at_organization: json_present<Option<str>>(bytes, offsets, depth, "role_at_organization")?,
+        }
+    }
+    fn to_json(v: ModelTaskUserBasicInfo, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#uuid, "uuid", mut out, mut at, mut comma)
+        json_write(v.r#distinct_id, "distinct_id", mut out, mut at, mut comma)
+        json_write(v.r#first_name, "first_name", mut out, mut at, mut comma)
+        json_write(v.r#last_name, "last_name", mut out, mut at, mut comma)
+        json_write(v.r#email, "email", mut out, mut at, mut comma)
+        json_write_some(v.r#is_email_verified, "is_email_verified", mut out, mut at, mut comma)
+        json_write_some(v.r#hedgehog_config, "hedgehog_config", mut out, mut at, mut comma)
+        json_write_some(v.r#role_at_organization, "role_at_organization", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTaskActivityReadMarker {
+    pub r#task_id: Option<Option<str>> = .None,
+    pub r#activity_id: Option<Option<str>> = .None,
+    pub r#seen_before: str,
+}
+
+impl std.Json for ModelTaskActivityReadMarker {
+    fn absent() -> ModelTaskActivityReadMarker fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTaskActivityReadMarker", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTaskActivityReadMarker fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTaskActivityReadMarker fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTaskActivityReadMarker {
+            r#task_id: json_present<Option<str>>(bytes, offsets, depth, "task_id")?,
+            r#activity_id: json_present<Option<str>>(bytes, offsets, depth, "activity_id")?,
+            r#seen_before: json_required<str>(bytes, offsets, depth, "seen_before", start)?,
+        }
+    }
+    fn to_json(v: ModelTaskActivityReadMarker, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#task_id, "task_id", mut out, mut at, mut comma)
+        json_write_some(v.r#activity_id, "activity_id", mut out, mut at, mut comma)
+        json_write(v.r#seen_before, "seen_before", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTaskActivityMarkReadResponse {
+    pub r#marked_read: i32,
+    pub r#unread_count: i32,
+}
+
+impl std.Json for ModelTaskActivityMarkReadResponse {
+    fn absent() -> ModelTaskActivityMarkReadResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTaskActivityMarkReadResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTaskActivityMarkReadResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTaskActivityMarkReadResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTaskActivityMarkReadResponse {
+            r#marked_read: json_required<i32>(bytes, offsets, depth, "marked_read", start)?,
+            r#unread_count: json_required<i32>(bytes, offsets, depth, "unread_count", start)?,
+        }
+    }
+    fn to_json(v: ModelTaskActivityMarkReadResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#marked_read, "marked_read", mut out, mut at, mut comma)
+        json_write(v.r#unread_count, "unread_count", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// GET /api/projects/{project_id}/task_activity/
+pub struct ListTaskActivityRequest {
+    pub r#project_id: str,
+    pub r#before: Option<str> = .None,
+    pub r#before_id: Option<str> = .None,
+    pub r#limit: Option<i32> = .None,
+}
+
+pub fn prepare_list_task_activity(input: ListTaskActivityRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/task_activity/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#before is .Some(v) { append_query_param(mut path, "before", v) }
+    if input.r#before_id is .Some(v) { append_query_param(mut path, "before_id", v) }
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListTaskActivityError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog task_activity.listTaskActivity (GET /api/projects/{project_id}/task_activity/)
+pub fn r#list_task_activity(client: Client, input: ListTaskActivityRequest) -> ModelTaskActivityPageDto
+    needs { Transport } fails { ListTaskActivityError } {
+    let req = match (try prepare_list_task_activity(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelTaskActivityPageDto>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/projects/{project_id}/task_activity/mark_read/
+pub struct TaskActivityMarkReadCreateRequest {
+    pub r#project_id: str,
+    pub r#activities: Vec<ModelTaskActivityReadMarker>,
+}
+
+pub fn prepare_task_activity_mark_read_create(input: TaskActivityMarkReadCreateRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/task_activity/mark_read/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = "{"
+    add_member(mut body, "activities", std.json.encode(input.r#activities))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum TaskActivityMarkReadCreateError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog task_activity.taskActivityMarkReadCreate (POST /api/projects/{project_id}/task_activity/mark_read/)
+pub fn r#task_activity_mark_read_create(client: Client, input: TaskActivityMarkReadCreateRequest) -> ModelTaskActivityMarkReadResponse
+    needs { Transport } fails { TaskActivityMarkReadCreateError } {
+    let req = match (try prepare_task_activity_mark_read_create(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelTaskActivityMarkReadResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

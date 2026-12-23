@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { Shapes } from "../src/decode.ts";
-import { render, writePackage } from "../src/generate.ts";
-import type { Member, Model, Operation } from "../src/model.ts";
-import { httpFiles, httpPackage } from "../src/native-http.ts";
-import { response } from "../src/response.ts";
-import { structRuntime } from "../src/struct.ts";
-import { cache } from "../src/upstream.ts";
+import { Shapes } from "../generator/decode.ts";
+import { render, writePackage } from "../generator/generate.ts";
+import type { Member, Model, Operation } from "../generator/model.ts";
+import { httpFiles, httpPackage } from "../generator/native-http.ts";
+import { response } from "../generator/response.ts";
+import { structRuntime } from "../generator/struct.ts";
+import { cache } from "../generator/upstream.ts";
 import { fixtures } from "./blood.ts";
 
 const blood = resolve(process.env.BLOOD_BIN ?? join(cache, "blood/blood"));
@@ -203,7 +203,7 @@ test "typed header and body parsing rejects malformed or ambiguous values" {
     const dir = mkdtempSync(join(cache, "native-http-response-test-"));
     try {
       for (const file of httpFiles)
-        copyFileSync(resolve(import.meta.dir, "../runtime", file), join(dir, file));
+        copyFileSync(resolve(import.meta.dir, "../packages/core", file), join(dir, file));
       writeFileSync(join(dir, "package.blood"), httpPackage());
       writeFileSync(
         join(dir, "response.blood"),

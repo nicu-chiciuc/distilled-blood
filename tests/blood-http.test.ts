@@ -10,10 +10,10 @@ import {
   rmSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
-import { blood, load, render, writePackage } from "../src/generate.ts";
-import { checkPackage } from "../src/check.ts";
-import { fetchHttp } from "../src/native-http.ts";
-import { cache, revision } from "../src/upstream.ts";
+import { blood, load, render, writePackage } from "../generator/generate.ts";
+import { checkPackage } from "../generator/check.ts";
+import { fetchHttp } from "../generator/native-http.ts";
+import { cache, revision } from "../generator/upstream.ts";
 
 const example = resolve(import.meta.dir, "../examples/blood-http");
 const haveModels =
@@ -59,7 +59,7 @@ test.skipIf(!haveModels || !existsSync(blood))(
       expect(
         readdirSync(sdk).filter((name) => name.endsWith(".c") || name.includes("curl")),
       ).toEqual([]);
-      copyFileSync(join(example, "../../runtime/package.lock"), join(workspace, "package.lock"));
+      copyFileSync(join(example, "../../packages/core/package.lock"), join(workspace, "package.lock"));
       const cwd = join(workspace, "app");
       fetchHttp(cwd, blood);
       const client = join(workspace, "client");

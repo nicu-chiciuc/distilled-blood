@@ -1,0 +1,1736 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace stackit.secrets_manager
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAcl {
+    pub r#cidr: str,
+    pub r#id: str,
+}
+
+impl std.Json for ModelAcl {
+    fn absent() -> ModelAcl fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAcl", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAcl fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAcl fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAcl {
+            r#cidr: json_required<str>(bytes, offsets, depth, "cidr", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+        }
+    }
+    fn to_json(v: ModelAcl, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#cidr, "cidr", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelApprole {
+    pub r#description: str,
+    pub r#role_id: str,
+    pub r#secret_id_num_uses: i32,
+    pub r#secret_id_ttl: str,
+    pub r#write: bool,
+}
+
+impl std.Json for ModelApprole {
+    fn absent() -> ModelApprole fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApprole", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApprole fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApprole fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelApprole {
+            r#description: json_required<str>(bytes, offsets, depth, "description", start)?,
+            r#role_id: json_required<str>(bytes, offsets, depth, "role_id", start)?,
+            r#secret_id_num_uses: json_required<i32>(bytes, offsets, depth, "secret_id_num_uses", start)?,
+            r#secret_id_ttl: json_required<str>(bytes, offsets, depth, "secret_id_ttl", start)?,
+            r#write: json_required<bool>(bytes, offsets, depth, "write", start)?,
+        }
+    }
+    fn to_json(v: ModelApprole, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#role_id, "role_id", mut out, mut at, mut comma)
+        json_write(v.r#secret_id_num_uses, "secret_id_num_uses", mut out, mut at, mut comma)
+        json_write(v.r#secret_id_ttl, "secret_id_ttl", mut out, mut at, mut comma)
+        json_write(v.r#write, "write", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelApproleSecret {
+    pub r#description: str,
+    pub r#num_uses: i32,
+    pub r#secret_id: Option<str> = .None,
+    pub r#ttl: str,
+    pub r#version: i32,
+}
+
+impl std.Json for ModelApproleSecret {
+    fn absent() -> ModelApproleSecret fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApproleSecret", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApproleSecret fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApproleSecret fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelApproleSecret {
+            r#description: json_required<str>(bytes, offsets, depth, "description", start)?,
+            r#num_uses: json_required<i32>(bytes, offsets, depth, "num_uses", start)?,
+            r#secret_id: json_optional<str>(bytes, offsets, depth, "secret_id")?,
+            r#ttl: json_required<str>(bytes, offsets, depth, "ttl", start)?,
+            r#version: json_required<i32>(bytes, offsets, depth, "version", start)?,
+        }
+    }
+    fn to_json(v: ModelApproleSecret, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#num_uses, "num_uses", mut out, mut at, mut comma)
+        json_write_some(v.r#secret_id, "secret_id", mut out, mut at, mut comma)
+        json_write(v.r#ttl, "ttl", mut out, mut at, mut comma)
+        json_write(v.r#version, "version", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelKmsKeyPayload {
+    pub r#key_id: str,
+    pub r#key_ring_id: str,
+    pub r#key_version: i32,
+    pub r#service_account_email: str,
+}
+
+impl std.Json for ModelKmsKeyPayload {
+    fn absent() -> ModelKmsKeyPayload fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelKmsKeyPayload", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelKmsKeyPayload fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelKmsKeyPayload fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelKmsKeyPayload {
+            r#key_id: json_required<str>(bytes, offsets, depth, "keyId", start)?,
+            r#key_ring_id: json_required<str>(bytes, offsets, depth, "keyRingId", start)?,
+            r#key_version: json_required<i32>(bytes, offsets, depth, "keyVersion", start)?,
+            r#service_account_email: json_required<str>(bytes, offsets, depth, "serviceAccountEmail", start)?,
+        }
+    }
+    fn to_json(v: ModelKmsKeyPayload, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#key_id, "keyId", mut out, mut at, mut comma)
+        json_write(v.r#key_ring_id, "keyRingId", mut out, mut at, mut comma)
+        json_write(v.r#key_version, "keyVersion", mut out, mut at, mut comma)
+        json_write(v.r#service_account_email, "serviceAccountEmail", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelInstance {
+    pub r#api_url: str,
+    pub r#creation_finished_date: Option<str> = .None,
+    pub r#creation_start_date: str,
+    pub r#id: str,
+    pub r#kms_key: Option<ModelKmsKeyPayload> = .None,
+    pub r#name: str,
+    pub r#secret_count: i32,
+    pub r#secrets_engine: str,
+    pub r#state: str,
+    pub r#update_finished_date: Option<str> = .None,
+    pub r#update_start_date: Option<str> = .None,
+}
+
+impl std.Json for ModelInstance {
+    fn absent() -> ModelInstance fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInstance", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInstance fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInstance fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelInstance {
+            r#api_url: json_required<str>(bytes, offsets, depth, "apiUrl", start)?,
+            r#creation_finished_date: json_optional<str>(bytes, offsets, depth, "creationFinishedDate")?,
+            r#creation_start_date: json_required<str>(bytes, offsets, depth, "creationStartDate", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#kms_key: json_optional<ModelKmsKeyPayload>(bytes, offsets, depth, "kmsKey")?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#secret_count: json_required<i32>(bytes, offsets, depth, "secretCount", start)?,
+            r#secrets_engine: json_required<str>(bytes, offsets, depth, "secretsEngine", start)?,
+            r#state: json_required<str>(bytes, offsets, depth, "state", start)?,
+            r#update_finished_date: json_optional<str>(bytes, offsets, depth, "updateFinishedDate")?,
+            r#update_start_date: json_optional<str>(bytes, offsets, depth, "updateStartDate")?,
+        }
+    }
+    fn to_json(v: ModelInstance, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#api_url, "apiUrl", mut out, mut at, mut comma)
+        json_write_some(v.r#creation_finished_date, "creationFinishedDate", mut out, mut at, mut comma)
+        json_write(v.r#creation_start_date, "creationStartDate", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#kms_key, "kmsKey", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#secret_count, "secretCount", mut out, mut at, mut comma)
+        json_write(v.r#secrets_engine, "secretsEngine", mut out, mut at, mut comma)
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        json_write_some(v.r#update_finished_date, "updateFinishedDate", mut out, mut at, mut comma)
+        json_write_some(v.r#update_start_date, "updateStartDate", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUser {
+    pub r#description: str,
+    pub r#id: str,
+    pub r#password: str,
+    pub r#username: str,
+    pub r#write: bool,
+}
+
+impl std.Json for ModelUser {
+    fn absent() -> ModelUser fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUser", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUser fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUser fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUser {
+            r#description: json_required<str>(bytes, offsets, depth, "description", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#password: json_required<str>(bytes, offsets, depth, "password", start)?,
+            r#username: json_required<str>(bytes, offsets, depth, "username", start)?,
+            r#write: json_required<bool>(bytes, offsets, depth, "write", start)?,
+        }
+    }
+    fn to_json(v: ModelUser, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#password, "password", mut out, mut at, mut comma)
+        json_write(v.r#username, "username", mut out, mut at, mut comma)
+        json_write(v.r#write, "write", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteAclResponse {
+}
+
+impl std.Json for ModelDeleteAclResponse {
+    fn absent() -> ModelDeleteAclResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteAclResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteAclResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteAclResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteAclResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteAclResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteApproleResponse {
+}
+
+impl std.Json for ModelDeleteApproleResponse {
+    fn absent() -> ModelDeleteApproleResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteApproleResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteApproleResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteApproleResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteApproleResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteApproleResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteApproleSecretIdResponse {
+}
+
+impl std.Json for ModelDeleteApproleSecretIdResponse {
+    fn absent() -> ModelDeleteApproleSecretIdResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteApproleSecretIdResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteApproleSecretIdResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteApproleSecretIdResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteApproleSecretIdResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteApproleSecretIdResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteInstanceResponse {
+}
+
+impl std.Json for ModelDeleteInstanceResponse {
+    fn absent() -> ModelDeleteInstanceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteInstanceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteInstanceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteInstanceResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteInstanceResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteInstanceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteUserResponse {
+}
+
+impl std.Json for ModelDeleteUserResponse {
+    fn absent() -> ModelDeleteUserResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteUserResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteUserResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteUserResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteUserResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteUserResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelApproleList {
+    pub r#approles: Vec<ModelApprole>,
+}
+
+impl std.Json for ModelApproleList {
+    fn absent() -> ModelApproleList fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApproleList", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApproleList fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApproleList fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelApproleList {
+            r#approles: json_required<Vec<ModelApprole>>(bytes, offsets, depth, "approles", start)?,
+        }
+    }
+    fn to_json(v: ModelApproleList, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#approles, "approles", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListAcLsResponse {
+    pub r#acls: Vec<ModelAcl>,
+}
+
+impl std.Json for ModelListAcLsResponse {
+    fn absent() -> ModelListAcLsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListAcLsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListAcLsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListAcLsResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListAcLsResponse {
+            r#acls: json_required<Vec<ModelAcl>>(bytes, offsets, depth, "acls", start)?,
+        }
+    }
+    fn to_json(v: ModelListAcLsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#acls, "acls", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelApproleSecretList {
+    pub r#secret_ids: Vec<ModelApproleSecret>,
+}
+
+impl std.Json for ModelApproleSecretList {
+    fn absent() -> ModelApproleSecretList fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApproleSecretList", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApproleSecretList fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApproleSecretList fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelApproleSecretList {
+            r#secret_ids: json_required<Vec<ModelApproleSecret>>(bytes, offsets, depth, "secretIds", start)?,
+        }
+    }
+    fn to_json(v: ModelApproleSecretList, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#secret_ids, "secretIds", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListInstancesResponse {
+    pub r#instances: Vec<ModelInstance>,
+}
+
+impl std.Json for ModelListInstancesResponse {
+    fn absent() -> ModelListInstancesResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListInstancesResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListInstancesResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListInstancesResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListInstancesResponse {
+            r#instances: json_required<Vec<ModelInstance>>(bytes, offsets, depth, "instances", start)?,
+        }
+    }
+    fn to_json(v: ModelListInstancesResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#instances, "instances", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListUsersResponse {
+    pub r#users: Vec<ModelUser>,
+}
+
+impl std.Json for ModelListUsersResponse {
+    fn absent() -> ModelListUsersResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListUsersResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListUsersResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListUsersResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListUsersResponse {
+            r#users: json_required<Vec<ModelUser>>(bytes, offsets, depth, "users", start)?,
+        }
+    }
+    fn to_json(v: ModelListUsersResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#users, "users", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateAclResponse {
+}
+
+impl std.Json for ModelUpdateAclResponse {
+    fn absent() -> ModelUpdateAclResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateAclResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateAclResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateAclResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateAclResponse {
+        }
+    }
+    fn to_json(v: ModelUpdateAclResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateAclPayload {
+    pub r#cidr: str,
+}
+
+impl std.Json for ModelUpdateAclPayload {
+    fn absent() -> ModelUpdateAclPayload fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateAclPayload", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateAclPayload fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateAclPayload fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateAclPayload {
+            r#cidr: json_required<str>(bytes, offsets, depth, "cidr", start)?,
+        }
+    }
+    fn to_json(v: ModelUpdateAclPayload, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#cidr, "cidr", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateAcLsResponse {
+}
+
+impl std.Json for ModelUpdateAcLsResponse {
+    fn absent() -> ModelUpdateAcLsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateAcLsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateAcLsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateAcLsResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateAcLsResponse {
+        }
+    }
+    fn to_json(v: ModelUpdateAcLsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateInstanceResponse {
+}
+
+impl std.Json for ModelUpdateInstanceResponse {
+    fn absent() -> ModelUpdateInstanceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateInstanceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateInstanceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateInstanceResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateInstanceResponse {
+        }
+    }
+    fn to_json(v: ModelUpdateInstanceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateUserResponse {
+}
+
+impl std.Json for ModelUpdateUserResponse {
+    fn absent() -> ModelUpdateUserResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateUserResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateUserResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateUserResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateUserResponse {
+        }
+    }
+    fn to_json(v: ModelUpdateUserResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /v1/projects/{projectId}/instances/{instanceId}/acls
+pub struct CreateAclRequest {
+    pub r#project_id: str,
+    pub r#instance_id: str,
+    pub r#cidr: str,
+}
+
+pub fn prepare_create_acl(input: CreateAclRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/instances/{instanceId}/acls"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#instance_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{instanceId}", escape(input.r#instance_id))
+    let body = "{"
+    add_member(mut body, "cidr", std.json.encode(input.r#cidr))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateAclError { BadRequest, NotFound, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit secrets_manager.createACL (POST /v1/projects/{projectId}/instances/{instanceId}/acls)
+pub fn r#create_acl(client: Client, input: CreateAclRequest) -> ModelAcl
+    needs { Transport } fails { CreateAclError } {
+    let req = match (try prepare_create_acl(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelAcl>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v1/projects/{projectId}/instances/{instanceId}/approles
+pub struct CreateApproleRequest {
+    pub r#project_id: str,
+    pub r#instance_id: str,
+    pub r#description: Option<str> = .None,
+    pub r#secret_id_num_uses: Option<i32> = .None,
+    pub r#secret_id_ttl: Option<str> = .None,
+    pub r#write: Option<bool> = .None,
+}
+
+pub fn prepare_create_approle(input: CreateApproleRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/instances/{instanceId}/approles"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#instance_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{instanceId}", escape(input.r#instance_id))
+    let body = "{"
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    if input.r#secret_id_num_uses is .Some(v) { add_member(mut body, "secret_id_num_uses", std.json.encode(v)) }
+    if input.r#secret_id_ttl is .Some(v) { add_member(mut body, "secret_id_ttl", std.json.encode(v)) }
+    if input.r#write is .Some(v) { add_member(mut body, "write", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateApproleError { BadRequest, NotFound, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit secrets_manager.createApprole (POST /v1/projects/{projectId}/instances/{instanceId}/approles)
+pub fn r#create_approle(client: Client, input: CreateApproleRequest) -> ModelApprole
+    needs { Transport } fails { CreateApproleError } {
+    let req = match (try prepare_create_approle(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelApprole>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v1/projects/{projectId}/instances/{instanceId}/approles/{roleId}/secretids
+pub struct CreateApproleSecretIdRequest {
+    pub r#project_id: str,
+    pub r#instance_id: str,
+    pub r#role_id: str,
+    pub r#description: Option<str> = .None,
+}
+
+pub fn prepare_create_approle_secret_id(input: CreateApproleSecretIdRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/instances/{instanceId}/approles/{roleId}/secretids"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#instance_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{instanceId}", escape(input.r#instance_id))
+    if input.r#role_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{roleId}", escape(input.r#role_id))
+    let body = "{"
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateApproleSecretIdError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit secrets_manager.createApproleSecretId (POST /v1/projects/{projectId}/instances/{instanceId}/approles/{roleId}/secretids)
+pub fn r#create_approle_secret_id(client: Client, input: CreateApproleSecretIdRequest) -> ModelApproleSecret
+    needs { Transport } fails { CreateApproleSecretIdError } {
+    let req = match (try prepare_create_approle_secret_id(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelApproleSecret>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v1/projects/{projectId}/instances
+pub struct CreateInstanceRequest {
+    pub r#project_id: str,
+    pub r#kms_key: Option<ModelKmsKeyPayload> = .None,
+    pub r#name: str,
+}
+
+pub fn prepare_create_instance(input: CreateInstanceRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/instances"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    let body = "{"
+    if input.r#kms_key is .Some(v) { add_member(mut body, "kmsKey", std.json.encode(v)) }
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateInstanceError { BadRequest, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit secrets_manager.createInstance (POST /v1/projects/{projectId}/instances)
+pub fn r#create_instance(client: Client, input: CreateInstanceRequest) -> ModelInstance
+    needs { Transport } fails { CreateInstanceError } {
+    let req = match (try prepare_create_instance(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelInstance>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v1/projects/{projectId}/instances/{instanceId}/users
+pub struct CreateUserRequest {
+    pub r#project_id: str,
+    pub r#instance_id: str,
+    pub r#description: str,
+    pub r#write: bool,
+}
+
+pub fn prepare_create_user(input: CreateUserRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/instances/{instanceId}/users"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#instance_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{instanceId}", escape(input.r#instance_id))
+    let body = "{"
+    add_member(mut body, "description", std.json.encode(input.r#description))
+    add_member(mut body, "write", std.json.encode(input.r#write))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateUserError { BadRequest, NotFound, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit secrets_manager.createUser (POST /v1/projects/{projectId}/instances/{instanceId}/users)
+pub fn r#create_user(client: Client, input: CreateUserRequest) -> ModelUser
+    needs { Transport } fails { CreateUserError } {
+    let req = match (try prepare_create_user(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelUser>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /v1/projects/{projectId}/instances/{instanceId}/acls/{aclId}
+pub struct DeleteAclRequest {
+    pub r#project_id: str,
+    pub r#instance_id: str,
+    pub r#acl_id: str,
+}
+
+pub fn prepare_delete_acl(input: DeleteAclRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/instances/{instanceId}/acls/{aclId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#instance_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{instanceId}", escape(input.r#instance_id))
+    if input.r#acl_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{aclId}", escape(input.r#acl_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteAclError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit secrets_manager.deleteACL (DELETE /v1/projects/{projectId}/instances/{instanceId}/acls/{aclId})
+pub fn r#delete_acl(client: Client, input: DeleteAclRequest) -> ModelDeleteAclResponse
+    needs { Transport } fails { DeleteAclError } {
+    let req = match (try prepare_delete_acl(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteAclResponse>("{}")? } else { std.json.decode<ModelDeleteAclResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /v1/projects/{projectId}/instances/{instanceId}/approles/{roleId}
+pub struct DeleteApproleRequest {
+    pub r#project_id: str,
+    pub r#instance_id: str,
+    pub r#role_id: str,
+}
+
+pub fn prepare_delete_approle(input: DeleteApproleRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/instances/{instanceId}/approles/{roleId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#instance_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{instanceId}", escape(input.r#instance_id))
+    if input.r#role_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{roleId}", escape(input.r#role_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteApproleError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit secrets_manager.deleteApprole (DELETE /v1/projects/{projectId}/instances/{instanceId}/approles/{roleId})
+pub fn r#delete_approle(client: Client, input: DeleteApproleRequest) -> ModelDeleteApproleResponse
+    needs { Transport } fails { DeleteApproleError } {
+    let req = match (try prepare_delete_approle(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteApproleResponse>("{}")? } else { std.json.decode<ModelDeleteApproleResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /v1/projects/{projectId}/instances/{instanceId}/approles/{roleId}/secretids/{secretIdVersion}
+pub struct DeleteApproleSecretIdRequest {
+    pub r#project_id: str,
+    pub r#instance_id: str,
+    pub r#role_id: str,
+    pub r#secret_id_version: i32,
+}
+
+pub fn prepare_delete_approle_secret_id(input: DeleteApproleSecretIdRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/instances/{instanceId}/approles/{roleId}/secretids/{secretIdVersion}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#instance_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{instanceId}", escape(input.r#instance_id))
+    if input.r#role_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{roleId}", escape(input.r#role_id))
+    path = path.replace("{secretIdVersion}", escape(std.json.encode(input.r#secret_id_version)))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteApproleSecretIdError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit secrets_manager.deleteApproleSecretId (DELETE /v1/projects/{projectId}/instances/{instanceId}/approles/{roleId}/secretids/{secretIdVersion})
+pub fn r#delete_approle_secret_id(client: Client, input: DeleteApproleSecretIdRequest) -> ModelDeleteApproleSecretIdResponse
+    needs { Transport } fails { DeleteApproleSecretIdError } {
+    let req = match (try prepare_delete_approle_secret_id(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteApproleSecretIdResponse>("{}")? } else { std.json.decode<ModelDeleteApproleSecretIdResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /v1/projects/{projectId}/instances/{instanceId}
+pub struct DeleteInstanceRequest {
+    pub r#project_id: str,
+    pub r#instance_id: str,
+}
+
+pub fn prepare_delete_instance(input: DeleteInstanceRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/instances/{instanceId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#instance_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{instanceId}", escape(input.r#instance_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteInstanceError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit secrets_manager.deleteInstance (DELETE /v1/projects/{projectId}/instances/{instanceId})
+pub fn r#delete_instance(client: Client, input: DeleteInstanceRequest) -> ModelDeleteInstanceResponse
+    needs { Transport } fails { DeleteInstanceError } {
+    let req = match (try prepare_delete_instance(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteInstanceResponse>("{}")? } else { std.json.decode<ModelDeleteInstanceResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /v1/projects/{projectId}/instances/{instanceId}/users/{userId}
+pub struct DeleteUserRequest {
+    pub r#project_id: str,
+    pub r#instance_id: str,
+    pub r#user_id: str,
+}
+
+pub fn prepare_delete_user(input: DeleteUserRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/instances/{instanceId}/users/{userId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#instance_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{instanceId}", escape(input.r#instance_id))
+    if input.r#user_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{userId}", escape(input.r#user_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteUserError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit secrets_manager.deleteUser (DELETE /v1/projects/{projectId}/instances/{instanceId}/users/{userId})
+pub fn r#delete_user(client: Client, input: DeleteUserRequest) -> ModelDeleteUserResponse
+    needs { Transport } fails { DeleteUserError } {
+    let req = match (try prepare_delete_user(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteUserResponse>("{}")? } else { std.json.decode<ModelDeleteUserResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/projects/{projectId}/instances/{instanceId}/acls/{aclId}
+pub struct GetAclRequest {
+    pub r#project_id: str,
+    pub r#instance_id: str,
+    pub r#acl_id: str,
+}
+
+pub fn prepare_get_acl(input: GetAclRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/instances/{instanceId}/acls/{aclId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#instance_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{instanceId}", escape(input.r#instance_id))
+    if input.r#acl_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{aclId}", escape(input.r#acl_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetAclError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit secrets_manager.getACL (GET /v1/projects/{projectId}/instances/{instanceId}/acls/{aclId})
+pub fn r#get_acl(client: Client, input: GetAclRequest) -> ModelAcl
+    needs { Transport } fails { GetAclError } {
+    let req = match (try prepare_get_acl(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelAcl>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/projects/{projectId}/instances/{instanceId}/approles/{roleId}
+pub struct GetApproleRequest {
+    pub r#project_id: str,
+    pub r#instance_id: str,
+    pub r#role_id: str,
+}
+
+pub fn prepare_get_approle(input: GetApproleRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/instances/{instanceId}/approles/{roleId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#instance_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{instanceId}", escape(input.r#instance_id))
+    if input.r#role_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{roleId}", escape(input.r#role_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetApproleError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit secrets_manager.getApprole (GET /v1/projects/{projectId}/instances/{instanceId}/approles/{roleId})
+pub fn r#get_approle(client: Client, input: GetApproleRequest) -> ModelApprole
+    needs { Transport } fails { GetApproleError } {
+    let req = match (try prepare_get_approle(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelApprole>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/projects/{projectId}/instances/{instanceId}/approles
+pub struct GetApprolesRequest {
+    pub r#project_id: str,
+    pub r#instance_id: str,
+}
+
+pub fn prepare_get_approles(input: GetApprolesRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/instances/{instanceId}/approles"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#instance_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{instanceId}", escape(input.r#instance_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetApprolesError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit secrets_manager.getApproles (GET /v1/projects/{projectId}/instances/{instanceId}/approles)
+pub fn r#get_approles(client: Client, input: GetApprolesRequest) -> ModelApproleList
+    needs { Transport } fails { GetApprolesError } {
+    let req = match (try prepare_get_approles(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelApproleList>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/projects/{projectId}/instances/{instanceId}/approles/{roleId}/secretids/{secretIdVersion}
+pub struct GetApproleSecretIdRequest {
+    pub r#project_id: str,
+    pub r#instance_id: str,
+    pub r#role_id: str,
+    pub r#secret_id_version: i32,
+}
+
+pub fn prepare_get_approle_secret_id(input: GetApproleSecretIdRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/instances/{instanceId}/approles/{roleId}/secretids/{secretIdVersion}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#instance_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{instanceId}", escape(input.r#instance_id))
+    if input.r#role_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{roleId}", escape(input.r#role_id))
+    path = path.replace("{secretIdVersion}", escape(std.json.encode(input.r#secret_id_version)))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetApproleSecretIdError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit secrets_manager.getApproleSecretId (GET /v1/projects/{projectId}/instances/{instanceId}/approles/{roleId}/secretids/{secretIdVersion})
+pub fn r#get_approle_secret_id(client: Client, input: GetApproleSecretIdRequest) -> ModelApproleSecret
+    needs { Transport } fails { GetApproleSecretIdError } {
+    let req = match (try prepare_get_approle_secret_id(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelApproleSecret>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/projects/{projectId}/instances/{instanceId}
+pub struct GetInstanceRequest {
+    pub r#project_id: str,
+    pub r#instance_id: str,
+}
+
+pub fn prepare_get_instance(input: GetInstanceRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/instances/{instanceId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#instance_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{instanceId}", escape(input.r#instance_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetInstanceError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit secrets_manager.getInstance (GET /v1/projects/{projectId}/instances/{instanceId})
+pub fn r#get_instance(client: Client, input: GetInstanceRequest) -> ModelInstance
+    needs { Transport } fails { GetInstanceError } {
+    let req = match (try prepare_get_instance(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelInstance>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/projects/{projectId}/instances/{instanceId}/users/{userId}
+pub struct GetUserRequest {
+    pub r#project_id: str,
+    pub r#instance_id: str,
+    pub r#user_id: str,
+}
+
+pub fn prepare_get_user(input: GetUserRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/instances/{instanceId}/users/{userId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#instance_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{instanceId}", escape(input.r#instance_id))
+    if input.r#user_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{userId}", escape(input.r#user_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetUserError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit secrets_manager.getUser (GET /v1/projects/{projectId}/instances/{instanceId}/users/{userId})
+pub fn r#get_user(client: Client, input: GetUserRequest) -> ModelUser
+    needs { Transport } fails { GetUserError } {
+    let req = match (try prepare_get_user(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelUser>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/projects/{projectId}/instances/{instanceId}/acls
+pub struct ListAcLsRequest {
+    pub r#project_id: str,
+    pub r#instance_id: str,
+}
+
+pub fn prepare_list_ac_ls(input: ListAcLsRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/instances/{instanceId}/acls"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#instance_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{instanceId}", escape(input.r#instance_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListAcLsError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit secrets_manager.listACLs (GET /v1/projects/{projectId}/instances/{instanceId}/acls)
+pub fn r#list_ac_ls(client: Client, input: ListAcLsRequest) -> ModelListAcLsResponse
+    needs { Transport } fails { ListAcLsError } {
+    let req = match (try prepare_list_ac_ls(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListAcLsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/projects/{projectId}/instances/{instanceId}/approles/{roleId}/secretids
+pub struct ListApproleSecretIdsRequest {
+    pub r#project_id: str,
+    pub r#instance_id: str,
+    pub r#role_id: str,
+}
+
+pub fn prepare_list_approle_secret_ids(input: ListApproleSecretIdsRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/instances/{instanceId}/approles/{roleId}/secretids"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#instance_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{instanceId}", escape(input.r#instance_id))
+    if input.r#role_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{roleId}", escape(input.r#role_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListApproleSecretIdsError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit secrets_manager.listApproleSecretIds (GET /v1/projects/{projectId}/instances/{instanceId}/approles/{roleId}/secretids)
+pub fn r#list_approle_secret_ids(client: Client, input: ListApproleSecretIdsRequest) -> ModelApproleSecretList
+    needs { Transport } fails { ListApproleSecretIdsError } {
+    let req = match (try prepare_list_approle_secret_ids(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelApproleSecretList>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/projects/{projectId}/instances
+pub struct ListInstancesRequest {
+    pub r#project_id: str,
+}
+
+pub fn prepare_list_instances(input: ListInstancesRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/instances"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListInstancesError { BadRequest, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit secrets_manager.listInstances (GET /v1/projects/{projectId}/instances)
+pub fn r#list_instances(client: Client, input: ListInstancesRequest) -> ModelListInstancesResponse
+    needs { Transport } fails { ListInstancesError } {
+    let req = match (try prepare_list_instances(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListInstancesResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/projects/{projectId}/instances/{instanceId}/users
+pub struct ListUsersRequest {
+    pub r#project_id: str,
+    pub r#instance_id: str,
+}
+
+pub fn prepare_list_users(input: ListUsersRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/instances/{instanceId}/users"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#instance_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{instanceId}", escape(input.r#instance_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListUsersError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit secrets_manager.listUsers (GET /v1/projects/{projectId}/instances/{instanceId}/users)
+pub fn r#list_users(client: Client, input: ListUsersRequest) -> ModelListUsersResponse
+    needs { Transport } fails { ListUsersError } {
+    let req = match (try prepare_list_users(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListUsersResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /v1/projects/{projectId}/instances/{instanceId}/acls/{aclId}
+pub struct UpdateAclRequest {
+    pub r#project_id: str,
+    pub r#instance_id: str,
+    pub r#acl_id: str,
+    pub r#cidr: str,
+}
+
+pub fn prepare_update_acl(input: UpdateAclRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/instances/{instanceId}/acls/{aclId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#instance_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{instanceId}", escape(input.r#instance_id))
+    if input.r#acl_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{aclId}", escape(input.r#acl_id))
+    let body = "{"
+    add_member(mut body, "cidr", std.json.encode(input.r#cidr))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateAclError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit secrets_manager.updateACL (PUT /v1/projects/{projectId}/instances/{instanceId}/acls/{aclId})
+pub fn r#update_acl(client: Client, input: UpdateAclRequest) -> ModelUpdateAclResponse
+    needs { Transport } fails { UpdateAclError } {
+    let req = match (try prepare_update_acl(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelUpdateAclResponse>("{}")? } else { std.json.decode<ModelUpdateAclResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /v1/projects/{projectId}/instances/{instanceId}/acls
+pub struct UpdateAcLsRequest {
+    pub r#project_id: str,
+    pub r#instance_id: str,
+    pub r#cidrs: Option<Vec<ModelUpdateAclPayload>> = .None,
+}
+
+pub fn prepare_update_ac_ls(input: UpdateAcLsRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/instances/{instanceId}/acls"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#instance_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{instanceId}", escape(input.r#instance_id))
+    let body = "{"
+    if input.r#cidrs is .Some(v) { add_member(mut body, "cidrs", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateAcLsError { BadRequest, NotFound, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit secrets_manager.updateACLs (PUT /v1/projects/{projectId}/instances/{instanceId}/acls)
+pub fn r#update_ac_ls(client: Client, input: UpdateAcLsRequest) -> ModelUpdateAcLsResponse
+    needs { Transport } fails { UpdateAcLsError } {
+    let req = match (try prepare_update_ac_ls(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelUpdateAcLsResponse>("{}")? } else { std.json.decode<ModelUpdateAcLsResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /v1/projects/{projectId}/instances/{instanceId}/approles/{roleId}
+pub struct UpdateApproleRequest {
+    pub r#project_id: str,
+    pub r#instance_id: str,
+    pub r#role_id: str,
+    pub r#description: Option<str> = .None,
+    pub r#secret_id_num_uses: Option<i32> = .None,
+    pub r#secret_id_ttl: Option<str> = .None,
+    pub r#write: Option<bool> = .None,
+}
+
+pub fn prepare_update_approle(input: UpdateApproleRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/instances/{instanceId}/approles/{roleId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#instance_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{instanceId}", escape(input.r#instance_id))
+    if input.r#role_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{roleId}", escape(input.r#role_id))
+    let body = "{"
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    if input.r#secret_id_num_uses is .Some(v) { add_member(mut body, "secret_id_num_uses", std.json.encode(v)) }
+    if input.r#secret_id_ttl is .Some(v) { add_member(mut body, "secret_id_ttl", std.json.encode(v)) }
+    if input.r#write is .Some(v) { add_member(mut body, "write", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateApproleError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit secrets_manager.updateApprole (PUT /v1/projects/{projectId}/instances/{instanceId}/approles/{roleId})
+pub fn r#update_approle(client: Client, input: UpdateApproleRequest) -> ModelApprole
+    needs { Transport } fails { UpdateApproleError } {
+    let req = match (try prepare_update_approle(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelApprole>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /v1/projects/{projectId}/instances/{instanceId}/approles/{roleId}/secretids/{secretIdVersion}
+pub struct UpdateApproleSecretIdRequest {
+    pub r#project_id: str,
+    pub r#instance_id: str,
+    pub r#role_id: str,
+    pub r#secret_id_version: i32,
+    pub r#description: Option<str> = .None,
+}
+
+pub fn prepare_update_approle_secret_id(input: UpdateApproleSecretIdRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/instances/{instanceId}/approles/{roleId}/secretids/{secretIdVersion}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#instance_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{instanceId}", escape(input.r#instance_id))
+    if input.r#role_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{roleId}", escape(input.r#role_id))
+    path = path.replace("{secretIdVersion}", escape(std.json.encode(input.r#secret_id_version)))
+    let body = "{"
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateApproleSecretIdError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit secrets_manager.updateApproleSecretId (PUT /v1/projects/{projectId}/instances/{instanceId}/approles/{roleId}/secretids/{secretIdVersion})
+pub fn r#update_approle_secret_id(client: Client, input: UpdateApproleSecretIdRequest) -> ModelApproleSecret
+    needs { Transport } fails { UpdateApproleSecretIdError } {
+    let req = match (try prepare_update_approle_secret_id(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelApproleSecret>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /v1/projects/{projectId}/instances/{instanceId}
+pub struct UpdateInstanceRequest {
+    pub r#project_id: str,
+    pub r#instance_id: str,
+    pub r#kms_key: Option<ModelKmsKeyPayload> = .None,
+    pub r#name: str,
+}
+
+pub fn prepare_update_instance(input: UpdateInstanceRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/instances/{instanceId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#instance_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{instanceId}", escape(input.r#instance_id))
+    let body = "{"
+    if input.r#kms_key is .Some(v) { add_member(mut body, "kmsKey", std.json.encode(v)) }
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateInstanceError { BadRequest, NotFound, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit secrets_manager.updateInstance (PUT /v1/projects/{projectId}/instances/{instanceId})
+pub fn r#update_instance(client: Client, input: UpdateInstanceRequest) -> ModelUpdateInstanceResponse
+    needs { Transport } fails { UpdateInstanceError } {
+    let req = match (try prepare_update_instance(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelUpdateInstanceResponse>("{}")? } else { std.json.decode<ModelUpdateInstanceResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /v1/projects/{projectId}/instances/{instanceId}/users/{userId}
+pub struct UpdateUserRequest {
+    pub r#project_id: str,
+    pub r#instance_id: str,
+    pub r#user_id: str,
+    pub r#description: Option<str> = .None,
+    pub r#write: Option<bool> = .None,
+}
+
+pub fn prepare_update_user(input: UpdateUserRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/instances/{instanceId}/users/{userId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#instance_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{instanceId}", escape(input.r#instance_id))
+    if input.r#user_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{userId}", escape(input.r#user_id))
+    let body = "{"
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    if input.r#write is .Some(v) { add_member(mut body, "write", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateUserError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit secrets_manager.updateUser (PUT /v1/projects/{projectId}/instances/{instanceId}/users/{userId})
+pub fn r#update_user(client: Client, input: UpdateUserRequest) -> ModelUpdateUserResponse
+    needs { Transport } fails { UpdateUserError } {
+    let req = match (try prepare_update_user(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelUpdateUserResponse>("{}")? } else { std.json.decode<ModelUpdateUserResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

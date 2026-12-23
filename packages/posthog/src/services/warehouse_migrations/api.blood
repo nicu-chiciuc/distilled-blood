@@ -1,0 +1,1298 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace posthog.warehouse_migrations
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelWarehouseMigrationProviderEnum {
+    Fivetran,
+    Unknown(str),
+}
+
+pub fn ModelWarehouseMigrationProviderEnum.wire(value: ModelWarehouseMigrationProviderEnum) -> str {
+    match value {
+        .Fivetran => "fivetran",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelWarehouseMigrationProviderEnum {
+    fn to_json(value: ModelWarehouseMigrationProviderEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWarehouseMigrationProviderEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelWarehouseMigrationProviderEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWarehouseMigrationProviderEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWarehouseMigrationProviderEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "fivetran" => .Fivetran,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelWarehouseMigration {
+    pub r#id: str,
+    pub r#provider: ModelWarehouseMigrationProviderEnum,
+    pub r#status: ModelWarehouseMigrationStatusEnum,
+    pub r#account_name: str,
+    pub r#crawled_at: Option<str>,
+    pub r#latest_error: str,
+    pub r#created_at: str,
+    pub r#item_counts: ModelWarehouseMigrationItemCounts,
+    pub r#has_vendor_key: bool,
+}
+
+impl std.Json for ModelWarehouseMigration {
+    fn absent() -> ModelWarehouseMigration fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWarehouseMigration", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWarehouseMigration fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWarehouseMigration fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWarehouseMigration {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#provider: json_required<ModelWarehouseMigrationProviderEnum>(bytes, offsets, depth, "provider", start)?,
+            r#status: json_required<ModelWarehouseMigrationStatusEnum>(bytes, offsets, depth, "status", start)?,
+            r#account_name: json_required<str>(bytes, offsets, depth, "account_name", start)?,
+            r#crawled_at: json_required<Option<str>>(bytes, offsets, depth, "crawled_at", start)?,
+            r#latest_error: json_required<str>(bytes, offsets, depth, "latest_error", start)?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "created_at", start)?,
+            r#item_counts: json_required<ModelWarehouseMigrationItemCounts>(bytes, offsets, depth, "item_counts", start)?,
+            r#has_vendor_key: json_required<bool>(bytes, offsets, depth, "has_vendor_key", start)?,
+        }
+    }
+    fn to_json(v: ModelWarehouseMigration, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#provider, "provider", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#account_name, "account_name", mut out, mut at, mut comma)
+        json_write(v.r#crawled_at, "crawled_at", mut out, mut at, mut comma)
+        json_write(v.r#latest_error, "latest_error", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        json_write(v.r#item_counts, "item_counts", mut out, mut at, mut comma)
+        json_write(v.r#has_vendor_key, "has_vendor_key", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelWarehouseMigrationStatusEnum {
+    Pending,
+    Crawling,
+    Ready,
+    Failed,
+    Unknown(str),
+}
+
+pub fn ModelWarehouseMigrationStatusEnum.wire(value: ModelWarehouseMigrationStatusEnum) -> str {
+    match value {
+        .Pending => "pending",
+        .Crawling => "crawling",
+        .Ready => "ready",
+        .Failed => "failed",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelWarehouseMigrationStatusEnum {
+    fn to_json(value: ModelWarehouseMigrationStatusEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWarehouseMigrationStatusEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelWarehouseMigrationStatusEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWarehouseMigrationStatusEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWarehouseMigrationStatusEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "pending" => .Pending,
+            "crawling" => .Crawling,
+            "ready" => .Ready,
+            "failed" => .Failed,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelWarehouseMigrationItemCounts {
+    pub r#as_is: i32,
+    pub r#caveats: i32,
+    pub r#unsupported: i32,
+    pub r#applied: i32,
+    pub r#skipped: i32,
+}
+
+impl std.Json for ModelWarehouseMigrationItemCounts {
+    fn absent() -> ModelWarehouseMigrationItemCounts fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWarehouseMigrationItemCounts", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWarehouseMigrationItemCounts fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWarehouseMigrationItemCounts fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWarehouseMigrationItemCounts {
+            r#as_is: json_required<i32>(bytes, offsets, depth, "as_is", start)?,
+            r#caveats: json_required<i32>(bytes, offsets, depth, "caveats", start)?,
+            r#unsupported: json_required<i32>(bytes, offsets, depth, "unsupported", start)?,
+            r#applied: json_required<i32>(bytes, offsets, depth, "applied", start)?,
+            r#skipped: json_required<i32>(bytes, offsets, depth, "skipped", start)?,
+        }
+    }
+    fn to_json(v: ModelWarehouseMigrationItemCounts, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#as_is, "as_is", mut out, mut at, mut comma)
+        json_write(v.r#caveats, "caveats", mut out, mut at, mut comma)
+        json_write(v.r#unsupported, "unsupported", mut out, mut at, mut comma)
+        json_write(v.r#applied, "applied", mut out, mut at, mut comma)
+        json_write(v.r#skipped, "skipped", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelWarehouseMigrationUploadedConnection {
+    pub r#connection: Map<str, std.json.Value>,
+    pub r#schema_config: Option<Option<Map<str, std.json.Value>>> = .None,
+}
+
+impl std.Json for ModelWarehouseMigrationUploadedConnection {
+    fn absent() -> ModelWarehouseMigrationUploadedConnection fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWarehouseMigrationUploadedConnection", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWarehouseMigrationUploadedConnection fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWarehouseMigrationUploadedConnection fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWarehouseMigrationUploadedConnection {
+            r#connection: json_required<Map<str, std.json.Value>>(bytes, offsets, depth, "connection", start)?,
+            r#schema_config: json_present<Option<Map<str, std.json.Value>>>(bytes, offsets, depth, "schema_config")?,
+        }
+    }
+    fn to_json(v: ModelWarehouseMigrationUploadedConnection, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#connection, "connection", mut out, mut at, mut comma)
+        json_write_some(v.r#schema_config, "schema_config", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelWarehouseMigrationUploadResponse {
+    pub r#items: Vec<ModelWarehouseMigrationItem>,
+}
+
+impl std.Json for ModelWarehouseMigrationUploadResponse {
+    fn absent() -> ModelWarehouseMigrationUploadResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWarehouseMigrationUploadResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWarehouseMigrationUploadResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWarehouseMigrationUploadResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWarehouseMigrationUploadResponse {
+            r#items: json_required<Vec<ModelWarehouseMigrationItem>>(bytes, offsets, depth, "items", start)?,
+        }
+    }
+    fn to_json(v: ModelWarehouseMigrationUploadResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#items, "items", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelWarehouseMigrationItem {
+    pub r#id: str,
+    pub r#vendor_connection_id: str,
+    pub r#vendor_service: str,
+    pub r#name: str,
+    pub r#verdict: ModelWarehouseMigrationItemVerdictEnum,
+    pub r#caveats: Vec<str>,
+    pub r#proposal: Option<ModelItemProposal>,
+    pub r#status: ModelWarehouseMigrationItemStatusEnum,
+    pub r#external_data_source_id: Option<str>,
+    pub r#error: str,
+    pub r#created_by: Option<ModelWarehouseMigrationCreator>,
+}
+
+impl std.Json for ModelWarehouseMigrationItem {
+    fn absent() -> ModelWarehouseMigrationItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWarehouseMigrationItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWarehouseMigrationItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWarehouseMigrationItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWarehouseMigrationItem {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#vendor_connection_id: json_required<str>(bytes, offsets, depth, "vendor_connection_id", start)?,
+            r#vendor_service: json_required<str>(bytes, offsets, depth, "vendor_service", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#verdict: json_required<ModelWarehouseMigrationItemVerdictEnum>(bytes, offsets, depth, "verdict", start)?,
+            r#caveats: json_required<Vec<str>>(bytes, offsets, depth, "caveats", start)?,
+            r#proposal: json_required<Option<ModelItemProposal>>(bytes, offsets, depth, "proposal", start)?,
+            r#status: json_required<ModelWarehouseMigrationItemStatusEnum>(bytes, offsets, depth, "status", start)?,
+            r#external_data_source_id: json_required<Option<str>>(bytes, offsets, depth, "external_data_source_id", start)?,
+            r#error: json_required<str>(bytes, offsets, depth, "error", start)?,
+            r#created_by: json_required<Option<ModelWarehouseMigrationCreator>>(bytes, offsets, depth, "created_by", start)?,
+        }
+    }
+    fn to_json(v: ModelWarehouseMigrationItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#vendor_connection_id, "vendor_connection_id", mut out, mut at, mut comma)
+        json_write(v.r#vendor_service, "vendor_service", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#verdict, "verdict", mut out, mut at, mut comma)
+        json_write(v.r#caveats, "caveats", mut out, mut at, mut comma)
+        json_write(v.r#proposal, "proposal", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#external_data_source_id, "external_data_source_id", mut out, mut at, mut comma)
+        json_write(v.r#error, "error", mut out, mut at, mut comma)
+        json_write(v.r#created_by, "created_by", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelWarehouseMigrationItemVerdictEnum {
+    AsIs,
+    Caveats,
+    Unsupported,
+    Unknown(str),
+}
+
+pub fn ModelWarehouseMigrationItemVerdictEnum.wire(value: ModelWarehouseMigrationItemVerdictEnum) -> str {
+    match value {
+        .AsIs => "as_is",
+        .Caveats => "caveats",
+        .Unsupported => "unsupported",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelWarehouseMigrationItemVerdictEnum {
+    fn to_json(value: ModelWarehouseMigrationItemVerdictEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWarehouseMigrationItemVerdictEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelWarehouseMigrationItemVerdictEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWarehouseMigrationItemVerdictEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWarehouseMigrationItemVerdictEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "as_is" => .AsIs,
+            "caveats" => .Caveats,
+            "unsupported" => .Unsupported,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelItemProposal {
+    pub r#source_type: str,
+    pub r#prefix: str,
+    pub r#prefill: Map<str, std.json.Value>,
+    pub r#schemas: Option<Vec<ModelProposedSchema>>,
+    pub r#sync_frequency: str,
+    pub r#sync_time_of_day: Option<str>,
+    pub r#destination: Option<ModelProposedDestination>,
+    pub r#start_paused: bool,
+    pub r#inferred_tables: Option<Vec<ModelTablePair>> = .None,
+    pub r#unmatched_tables: Option<Vec<str>> = .None,
+    pub r#unused_posthog_tables: Option<Vec<str>> = .None,
+}
+
+impl std.Json for ModelItemProposal {
+    fn absent() -> ModelItemProposal fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelItemProposal", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelItemProposal fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelItemProposal fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelItemProposal {
+            r#source_type: json_required<str>(bytes, offsets, depth, "source_type", start)?,
+            r#prefix: json_required<str>(bytes, offsets, depth, "prefix", start)?,
+            r#prefill: json_required<Map<str, std.json.Value>>(bytes, offsets, depth, "prefill", start)?,
+            r#schemas: json_required<Option<Vec<ModelProposedSchema>>>(bytes, offsets, depth, "schemas", start)?,
+            r#sync_frequency: json_required<str>(bytes, offsets, depth, "sync_frequency", start)?,
+            r#sync_time_of_day: json_required<Option<str>>(bytes, offsets, depth, "sync_time_of_day", start)?,
+            r#destination: json_required<Option<ModelProposedDestination>>(bytes, offsets, depth, "destination", start)?,
+            r#start_paused: json_required<bool>(bytes, offsets, depth, "start_paused", start)?,
+            r#inferred_tables: json_optional<Vec<ModelTablePair>>(bytes, offsets, depth, "inferred_tables")?,
+            r#unmatched_tables: json_optional<Vec<str>>(bytes, offsets, depth, "unmatched_tables")?,
+            r#unused_posthog_tables: json_optional<Vec<str>>(bytes, offsets, depth, "unused_posthog_tables")?,
+        }
+    }
+    fn to_json(v: ModelItemProposal, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#source_type, "source_type", mut out, mut at, mut comma)
+        json_write(v.r#prefix, "prefix", mut out, mut at, mut comma)
+        json_write(v.r#prefill, "prefill", mut out, mut at, mut comma)
+        json_write(v.r#schemas, "schemas", mut out, mut at, mut comma)
+        json_write(v.r#sync_frequency, "sync_frequency", mut out, mut at, mut comma)
+        json_write(v.r#sync_time_of_day, "sync_time_of_day", mut out, mut at, mut comma)
+        json_write(v.r#destination, "destination", mut out, mut at, mut comma)
+        json_write(v.r#start_paused, "start_paused", mut out, mut at, mut comma)
+        json_write_some(v.r#inferred_tables, "inferred_tables", mut out, mut at, mut comma)
+        json_write_some(v.r#unmatched_tables, "unmatched_tables", mut out, mut at, mut comma)
+        json_write_some(v.r#unused_posthog_tables, "unused_posthog_tables", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelProposedSchema {
+    pub r#name: str,
+    pub r#should_sync: bool,
+    pub r#sync_type: Option<str>,
+    pub r#disabled_columns: Vec<str>,
+    pub r#row_filters: Vec<ModelProposedRowFilter>,
+    pub r#alternative_names: Vec<str>,
+    pub r#vendor_table: Option<Option<str>> = .None,
+}
+
+impl std.Json for ModelProposedSchema {
+    fn absent() -> ModelProposedSchema fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelProposedSchema", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelProposedSchema fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelProposedSchema fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelProposedSchema {
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#should_sync: json_required<bool>(bytes, offsets, depth, "should_sync", start)?,
+            r#sync_type: json_required<Option<str>>(bytes, offsets, depth, "sync_type", start)?,
+            r#disabled_columns: json_required<Vec<str>>(bytes, offsets, depth, "disabled_columns", start)?,
+            r#row_filters: json_required<Vec<ModelProposedRowFilter>>(bytes, offsets, depth, "row_filters", start)?,
+            r#alternative_names: json_required<Vec<str>>(bytes, offsets, depth, "alternative_names", start)?,
+            r#vendor_table: json_present<Option<str>>(bytes, offsets, depth, "vendor_table")?,
+        }
+    }
+    fn to_json(v: ModelProposedSchema, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#should_sync, "should_sync", mut out, mut at, mut comma)
+        json_write(v.r#sync_type, "sync_type", mut out, mut at, mut comma)
+        json_write(v.r#disabled_columns, "disabled_columns", mut out, mut at, mut comma)
+        json_write(v.r#row_filters, "row_filters", mut out, mut at, mut comma)
+        json_write(v.r#alternative_names, "alternative_names", mut out, mut at, mut comma)
+        json_write_some(v.r#vendor_table, "vendor_table", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelProposedRowFilter {
+    pub r#operator: str,
+    pub r#column: str,
+    pub r#values: Vec<str>,
+}
+
+impl std.Json for ModelProposedRowFilter {
+    fn absent() -> ModelProposedRowFilter fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelProposedRowFilter", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelProposedRowFilter fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelProposedRowFilter fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelProposedRowFilter {
+            r#operator: json_required<str>(bytes, offsets, depth, "operator", start)?,
+            r#column: json_required<str>(bytes, offsets, depth, "column", start)?,
+            r#values: json_required<Vec<str>>(bytes, offsets, depth, "values", start)?,
+        }
+    }
+    fn to_json(v: ModelProposedRowFilter, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#operator, "operator", mut out, mut at, mut comma)
+        json_write(v.r#column, "column", mut out, mut at, mut comma)
+        json_write(v.r#values, "values", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelProposedDestination {
+    pub r#type: str,
+    pub r#config: Map<str, std.json.Value>,
+    pub r#vendor_schemas: Vec<str>,
+}
+
+impl std.Json for ModelProposedDestination {
+    fn absent() -> ModelProposedDestination fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelProposedDestination", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelProposedDestination fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelProposedDestination fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelProposedDestination {
+            r#type: json_required<str>(bytes, offsets, depth, "type", start)?,
+            r#config: json_required<Map<str, std.json.Value>>(bytes, offsets, depth, "config", start)?,
+            r#vendor_schemas: json_required<Vec<str>>(bytes, offsets, depth, "vendor_schemas", start)?,
+        }
+    }
+    fn to_json(v: ModelProposedDestination, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#config, "config", mut out, mut at, mut comma)
+        json_write(v.r#vendor_schemas, "vendor_schemas", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTablePair {
+    pub r#vendor_table: str,
+    pub r#posthog_table: str,
+}
+
+impl std.Json for ModelTablePair {
+    fn absent() -> ModelTablePair fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTablePair", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTablePair fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTablePair fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTablePair {
+            r#vendor_table: json_required<str>(bytes, offsets, depth, "vendor_table", start)?,
+            r#posthog_table: json_required<str>(bytes, offsets, depth, "posthog_table", start)?,
+        }
+    }
+    fn to_json(v: ModelTablePair, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#vendor_table, "vendor_table", mut out, mut at, mut comma)
+        json_write(v.r#posthog_table, "posthog_table", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelWarehouseMigrationItemStatusEnum {
+    Pending,
+    Applying,
+    Applied,
+    Skipped,
+    Failed,
+    Unknown(str),
+}
+
+pub fn ModelWarehouseMigrationItemStatusEnum.wire(value: ModelWarehouseMigrationItemStatusEnum) -> str {
+    match value {
+        .Pending => "pending",
+        .Applying => "applying",
+        .Applied => "applied",
+        .Skipped => "skipped",
+        .Failed => "failed",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelWarehouseMigrationItemStatusEnum {
+    fn to_json(value: ModelWarehouseMigrationItemStatusEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWarehouseMigrationItemStatusEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelWarehouseMigrationItemStatusEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWarehouseMigrationItemStatusEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWarehouseMigrationItemStatusEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "pending" => .Pending,
+            "applying" => .Applying,
+            "applied" => .Applied,
+            "skipped" => .Skipped,
+            "failed" => .Failed,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelWarehouseMigrationCreator {
+    pub r#first_name: str,
+    pub r#email: str,
+}
+
+impl std.Json for ModelWarehouseMigrationCreator {
+    fn absent() -> ModelWarehouseMigrationCreator fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWarehouseMigrationCreator", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWarehouseMigrationCreator fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWarehouseMigrationCreator fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWarehouseMigrationCreator {
+            r#first_name: json_required<str>(bytes, offsets, depth, "first_name", start)?,
+            r#email: json_required<str>(bytes, offsets, depth, "email", start)?,
+        }
+    }
+    fn to_json(v: ModelWarehouseMigrationCreator, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#first_name, "first_name", mut out, mut at, mut comma)
+        json_write(v.r#email, "email", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPaginatedWarehouseMigrationList {
+    pub r#count: i32,
+    pub r#next: Option<Option<str>> = .None,
+    pub r#previous: Option<Option<str>> = .None,
+    pub r#results: Vec<ModelWarehouseMigration>,
+}
+
+impl std.Json for ModelPaginatedWarehouseMigrationList {
+    fn absent() -> ModelPaginatedWarehouseMigrationList fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPaginatedWarehouseMigrationList", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPaginatedWarehouseMigrationList fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPaginatedWarehouseMigrationList fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPaginatedWarehouseMigrationList {
+            r#count: json_required<i32>(bytes, offsets, depth, "count", start)?,
+            r#next: json_present<Option<str>>(bytes, offsets, depth, "next")?,
+            r#previous: json_present<Option<str>>(bytes, offsets, depth, "previous")?,
+            r#results: json_required<Vec<ModelWarehouseMigration>>(bytes, offsets, depth, "results", start)?,
+        }
+    }
+    fn to_json(v: ModelPaginatedWarehouseMigrationList, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#count, "count", mut out, mut at, mut comma)
+        json_write_some(v.r#next, "next", mut out, mut at, mut comma)
+        json_write_some(v.r#previous, "previous", mut out, mut at, mut comma)
+        json_write(v.r#results, "results", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPaginatedWarehouseMigrationItemList {
+    pub r#count: i32,
+    pub r#next: Option<Option<str>> = .None,
+    pub r#previous: Option<Option<str>> = .None,
+    pub r#results: Vec<ModelWarehouseMigrationItem>,
+}
+
+impl std.Json for ModelPaginatedWarehouseMigrationItemList {
+    fn absent() -> ModelPaginatedWarehouseMigrationItemList fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPaginatedWarehouseMigrationItemList", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPaginatedWarehouseMigrationItemList fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPaginatedWarehouseMigrationItemList fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPaginatedWarehouseMigrationItemList {
+            r#count: json_required<i32>(bytes, offsets, depth, "count", start)?,
+            r#next: json_present<Option<str>>(bytes, offsets, depth, "next")?,
+            r#previous: json_present<Option<str>>(bytes, offsets, depth, "previous")?,
+            r#results: json_required<Vec<ModelWarehouseMigrationItem>>(bytes, offsets, depth, "results", start)?,
+        }
+    }
+    fn to_json(v: ModelPaginatedWarehouseMigrationItemList, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#count, "count", mut out, mut at, mut comma)
+        json_write_some(v.r#next, "next", mut out, mut at, mut comma)
+        json_write_some(v.r#previous, "previous", mut out, mut at, mut comma)
+        json_write(v.r#results, "results", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelWarehouseMigrationsConnectLinkRetrieveRequestProvider {
+    Fivetran,
+    Unknown(str),
+}
+
+pub fn ModelWarehouseMigrationsConnectLinkRetrieveRequestProvider.wire(value: ModelWarehouseMigrationsConnectLinkRetrieveRequestProvider) -> str {
+    match value {
+        .Fivetran => "fivetran",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelWarehouseMigrationsConnectLinkRetrieveRequestProvider {
+    fn to_json(value: ModelWarehouseMigrationsConnectLinkRetrieveRequestProvider, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWarehouseMigrationsConnectLinkRetrieveRequestProvider fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelWarehouseMigrationsConnectLinkRetrieveRequestProvider fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWarehouseMigrationsConnectLinkRetrieveRequestProvider", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWarehouseMigrationsConnectLinkRetrieveRequestProvider fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "fivetran" => .Fivetran,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelWarehouseMigrationConnectLink {
+    pub r#provider: ModelWarehouseMigrationProviderEnum,
+    pub r#connect_url: str,
+    pub r#instructions: str,
+}
+
+impl std.Json for ModelWarehouseMigrationConnectLink {
+    fn absent() -> ModelWarehouseMigrationConnectLink fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWarehouseMigrationConnectLink", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWarehouseMigrationConnectLink fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWarehouseMigrationConnectLink fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWarehouseMigrationConnectLink {
+            r#provider: json_required<ModelWarehouseMigrationProviderEnum>(bytes, offsets, depth, "provider", start)?,
+            r#connect_url: json_required<str>(bytes, offsets, depth, "connect_url", start)?,
+            r#instructions: json_required<str>(bytes, offsets, depth, "instructions", start)?,
+        }
+    }
+    fn to_json(v: ModelWarehouseMigrationConnectLink, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#provider, "provider", mut out, mut at, mut comma)
+        json_write(v.r#connect_url, "connect_url", mut out, mut at, mut comma)
+        json_write(v.r#instructions, "instructions", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelWarehouseMigrationsDestroyResponse {
+}
+
+impl std.Json for ModelWarehouseMigrationsDestroyResponse {
+    fn absent() -> ModelWarehouseMigrationsDestroyResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWarehouseMigrationsDestroyResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWarehouseMigrationsDestroyResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWarehouseMigrationsDestroyResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelWarehouseMigrationsDestroyResponse {
+        }
+    }
+    fn to_json(v: ModelWarehouseMigrationsDestroyResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelWarehouseMigrationSkipItemsResponse {
+    pub r#skipped_item_ids: Vec<str>,
+    pub r#not_skipped_item_ids: Vec<str>,
+}
+
+impl std.Json for ModelWarehouseMigrationSkipItemsResponse {
+    fn absent() -> ModelWarehouseMigrationSkipItemsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWarehouseMigrationSkipItemsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWarehouseMigrationSkipItemsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWarehouseMigrationSkipItemsResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWarehouseMigrationSkipItemsResponse {
+            r#skipped_item_ids: json_required<Vec<str>>(bytes, offsets, depth, "skipped_item_ids", start)?,
+            r#not_skipped_item_ids: json_required<Vec<str>>(bytes, offsets, depth, "not_skipped_item_ids", start)?,
+        }
+    }
+    fn to_json(v: ModelWarehouseMigrationSkipItemsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#skipped_item_ids, "skipped_item_ids", mut out, mut at, mut comma)
+        json_write(v.r#not_skipped_item_ids, "not_skipped_item_ids", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /api/projects/{project_id}/warehouse_migrations/
+pub struct CreateWarehouseMigrationRequest {
+    pub r#project_id: str,
+    pub r#provider: ModelWarehouseMigrationProviderEnum,
+    pub r#api_key: str,
+    pub r#api_secret: str,
+}
+
+pub fn prepare_create_warehouse_migration(input: CreateWarehouseMigrationRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/warehouse_migrations/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = "{"
+    add_member(mut body, "provider", std.json.encode(input.r#provider))
+    add_member(mut body, "api_key", std.json.encode(input.r#api_key))
+    add_member(mut body, "api_secret", std.json.encode(input.r#api_secret))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateWarehouseMigrationError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog warehouse_migrations.createWarehouseMigration (POST /api/projects/{project_id}/warehouse_migrations/)
+pub fn r#create_warehouse_migration(client: Client, input: CreateWarehouseMigrationRequest) -> ModelWarehouseMigration
+    needs { Transport } fails { CreateWarehouseMigrationError } {
+    let req = match (try prepare_create_warehouse_migration(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelWarehouseMigration>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/projects/{project_id}/warehouse_migrations/{id}/connections/
+pub struct CreateWarehouseMigrationsConnectionRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#account: Option<Option<Map<str, std.json.Value>>> = .None,
+    pub r#destinations: Option<Vec<Map<str, std.json.Value>>> = .None,
+    pub r#connections: Option<Vec<ModelWarehouseMigrationUploadedConnection>> = .None,
+}
+
+pub fn prepare_create_warehouse_migrations_connection(input: CreateWarehouseMigrationsConnectionRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/warehouse_migrations/{id}/connections/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = "{"
+    if input.r#account is .Some(v) { add_member(mut body, "account", std.json.encode(v)) }
+    if input.r#destinations is .Some(v) { add_member(mut body, "destinations", std.json.encode(v)) }
+    if input.r#connections is .Some(v) { add_member(mut body, "connections", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateWarehouseMigrationsConnectionError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog warehouse_migrations.createWarehouseMigrationsConnection (POST /api/projects/{project_id}/warehouse_migrations/{id}/connections/)
+pub fn r#create_warehouse_migrations_connection(client: Client, input: CreateWarehouseMigrationsConnectionRequest) -> ModelWarehouseMigrationUploadResponse
+    needs { Transport } fails { CreateWarehouseMigrationsConnectionError } {
+    let req = match (try prepare_create_warehouse_migrations_connection(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelWarehouseMigrationUploadResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/projects/{project_id}/warehouse_migrations/{id}/items/{item_id}/skip/
+pub struct CreateWarehouseMigrationsItemsSkipRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#item_id: str,
+}
+
+pub fn prepare_create_warehouse_migrations_items_skip(input: CreateWarehouseMigrationsItemsSkipRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/warehouse_migrations/{id}/items/{item_id}/skip/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    if input.r#item_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{item_id}", escape(input.r#item_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateWarehouseMigrationsItemsSkipError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog warehouse_migrations.createWarehouseMigrationsItemsSkip (POST /api/projects/{project_id}/warehouse_migrations/{id}/items/{item_id}/skip/)
+pub fn r#create_warehouse_migrations_items_skip(client: Client, input: CreateWarehouseMigrationsItemsSkipRequest) -> ModelWarehouseMigrationItem
+    needs { Transport } fails { CreateWarehouseMigrationsItemsSkipError } {
+    let req = match (try prepare_create_warehouse_migrations_items_skip(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelWarehouseMigrationItem>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/warehouse_migrations/{id}/
+pub struct GetWarehouseMigrationRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_get_warehouse_migration(input: GetWarehouseMigrationRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/warehouse_migrations/{id}/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetWarehouseMigrationError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog warehouse_migrations.getWarehouseMigration (GET /api/projects/{project_id}/warehouse_migrations/{id}/)
+pub fn r#get_warehouse_migration(client: Client, input: GetWarehouseMigrationRequest) -> ModelWarehouseMigration
+    needs { Transport } fails { GetWarehouseMigrationError } {
+    let req = match (try prepare_get_warehouse_migration(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelWarehouseMigration>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/warehouse_migrations/{id}/items/{item_id}/
+pub struct GetWarehouseMigrationsItemRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#item_id: str,
+}
+
+pub fn prepare_get_warehouse_migrations_item(input: GetWarehouseMigrationsItemRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/warehouse_migrations/{id}/items/{item_id}/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    if input.r#item_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{item_id}", escape(input.r#item_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetWarehouseMigrationsItemError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog warehouse_migrations.getWarehouseMigrationsItem (GET /api/projects/{project_id}/warehouse_migrations/{id}/items/{item_id}/)
+pub fn r#get_warehouse_migrations_item(client: Client, input: GetWarehouseMigrationsItemRequest) -> ModelWarehouseMigrationItem
+    needs { Transport } fails { GetWarehouseMigrationsItemError } {
+    let req = match (try prepare_get_warehouse_migrations_item(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelWarehouseMigrationItem>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/warehouse_migrations/
+pub struct ListWarehouseMigrationsRequest {
+    pub r#project_id: str,
+    pub r#limit: Option<i32> = .None,
+    pub r#offset: Option<i32> = .None,
+}
+
+pub fn prepare_list_warehouse_migrations(input: ListWarehouseMigrationsRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/warehouse_migrations/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    if input.r#offset is .Some(v) { append_query_param(mut path, "offset", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListWarehouseMigrationsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog warehouse_migrations.listWarehouseMigrations (GET /api/projects/{project_id}/warehouse_migrations/)
+pub fn r#list_warehouse_migrations(client: Client, input: ListWarehouseMigrationsRequest) -> ModelPaginatedWarehouseMigrationList
+    needs { Transport } fails { ListWarehouseMigrationsError } {
+    let req = match (try prepare_list_warehouse_migrations(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPaginatedWarehouseMigrationList>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/warehouse_migrations/{id}/items/
+pub struct ListWarehouseMigrationsItemsRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#limit: Option<i32> = .None,
+    pub r#offset: Option<i32> = .None,
+}
+
+pub fn prepare_list_warehouse_migrations_items(input: ListWarehouseMigrationsItemsRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/warehouse_migrations/{id}/items/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    if input.r#offset is .Some(v) { append_query_param(mut path, "offset", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListWarehouseMigrationsItemsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog warehouse_migrations.listWarehouseMigrationsItems (GET /api/projects/{project_id}/warehouse_migrations/{id}/items/)
+pub fn r#list_warehouse_migrations_items(client: Client, input: ListWarehouseMigrationsItemsRequest) -> ModelPaginatedWarehouseMigrationItemList
+    needs { Transport } fails { ListWarehouseMigrationsItemsError } {
+    let req = match (try prepare_list_warehouse_migrations_items(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPaginatedWarehouseMigrationItemList>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/warehouse_migrations/connect_link/
+pub struct WarehouseMigrationsConnectLinkRetrieveRequest {
+    pub r#project_id: str,
+    pub r#provider: ModelWarehouseMigrationsConnectLinkRetrieveRequestProvider,
+}
+
+pub fn prepare_warehouse_migrations_connect_link_retrieve(input: WarehouseMigrationsConnectLinkRetrieveRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/warehouse_migrations/connect_link/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    append_query_param(mut path, "provider", ModelWarehouseMigrationsConnectLinkRetrieveRequestProvider.wire(input.r#provider))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum WarehouseMigrationsConnectLinkRetrieveError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog warehouse_migrations.warehouseMigrationsConnectLinkRetrieve (GET /api/projects/{project_id}/warehouse_migrations/connect_link/)
+pub fn r#warehouse_migrations_connect_link_retrieve(client: Client, input: WarehouseMigrationsConnectLinkRetrieveRequest) -> ModelWarehouseMigrationConnectLink
+    needs { Transport } fails { WarehouseMigrationsConnectLinkRetrieveError } {
+    let req = match (try prepare_warehouse_migrations_connect_link_retrieve(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelWarehouseMigrationConnectLink>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /api/projects/{project_id}/warehouse_migrations/{id}/
+pub struct WarehouseMigrationsDestroyRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_warehouse_migrations_destroy(input: WarehouseMigrationsDestroyRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/warehouse_migrations/{id}/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum WarehouseMigrationsDestroyError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog warehouse_migrations.warehouseMigrationsDestroy (DELETE /api/projects/{project_id}/warehouse_migrations/{id}/)
+pub fn r#warehouse_migrations_destroy(client: Client, input: WarehouseMigrationsDestroyRequest) -> ModelWarehouseMigrationsDestroyResponse
+    needs { Transport } fails { WarehouseMigrationsDestroyError } {
+    let req = match (try prepare_warehouse_migrations_destroy(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelWarehouseMigrationsDestroyResponse>("{}")? } else { std.json.decode<ModelWarehouseMigrationsDestroyResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/projects/{project_id}/warehouse_migrations/{id}/items/skip/
+pub struct WarehouseMigrationsItemsBulkSkipCreateRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#item_ids: Option<Vec<str>> = .None,
+    pub r#keep_item_ids: Option<Vec<str>> = .None,
+}
+
+pub fn prepare_warehouse_migrations_items_bulk_skip_create(input: WarehouseMigrationsItemsBulkSkipCreateRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/warehouse_migrations/{id}/items/skip/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = "{"
+    if input.r#item_ids is .Some(v) { add_member(mut body, "item_ids", std.json.encode(v)) }
+    if input.r#keep_item_ids is .Some(v) { add_member(mut body, "keep_item_ids", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum WarehouseMigrationsItemsBulkSkipCreateError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog warehouse_migrations.warehouseMigrationsItemsBulkSkipCreate (POST /api/projects/{project_id}/warehouse_migrations/{id}/items/skip/)
+pub fn r#warehouse_migrations_items_bulk_skip_create(client: Client, input: WarehouseMigrationsItemsBulkSkipCreateRequest) -> ModelWarehouseMigrationSkipItemsResponse
+    needs { Transport } fails { WarehouseMigrationsItemsBulkSkipCreateError } {
+    let req = match (try prepare_warehouse_migrations_items_bulk_skip_create(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelWarehouseMigrationSkipItemsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/projects/{project_id}/warehouse_migrations/{id}/refresh/
+pub struct WarehouseMigrationsRefreshCreateRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_warehouse_migrations_refresh_create(input: WarehouseMigrationsRefreshCreateRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/warehouse_migrations/{id}/refresh/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum WarehouseMigrationsRefreshCreateError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog warehouse_migrations.warehouseMigrationsRefreshCreate (POST /api/projects/{project_id}/warehouse_migrations/{id}/refresh/)
+pub fn r#warehouse_migrations_refresh_create(client: Client, input: WarehouseMigrationsRefreshCreateRequest) -> ModelWarehouseMigration
+    needs { Transport } fails { WarehouseMigrationsRefreshCreateError } {
+    let req = match (try prepare_warehouse_migrations_refresh_create(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelWarehouseMigration>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/projects/{project_id}/warehouse_migrations/upload/
+pub struct WarehouseMigrationsUploadCreateRequest {
+    pub r#project_id: str,
+    pub r#provider: ModelWarehouseMigrationProviderEnum,
+}
+
+pub fn prepare_warehouse_migrations_upload_create(input: WarehouseMigrationsUploadCreateRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/warehouse_migrations/upload/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = "{"
+    add_member(mut body, "provider", std.json.encode(input.r#provider))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum WarehouseMigrationsUploadCreateError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog warehouse_migrations.warehouseMigrationsUploadCreate (POST /api/projects/{project_id}/warehouse_migrations/upload/)
+pub fn r#warehouse_migrations_upload_create(client: Client, input: WarehouseMigrationsUploadCreateRequest) -> ModelWarehouseMigration
+    needs { Transport } fails { WarehouseMigrationsUploadCreateError } {
+    let req = match (try prepare_warehouse_migrations_upload_create(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelWarehouseMigration>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

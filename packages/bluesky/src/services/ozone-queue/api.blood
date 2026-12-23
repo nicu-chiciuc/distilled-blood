@@ -1,0 +1,2663 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace bluesky.ozone_queue
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAssignmentView {
+    pub r#id: i32,
+    pub r#did: str,
+    pub r#moderator: Option<ModelTeamMember> = .None,
+    pub r#queue: ModelQueueView,
+    pub r#start_at: str,
+    pub r#end_at: Option<str> = .None,
+}
+
+impl std.Json for ModelAssignmentView {
+    fn absent() -> ModelAssignmentView fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAssignmentView", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAssignmentView fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAssignmentView fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAssignmentView {
+            r#id: json_required<i32>(bytes, offsets, depth, "id", start)?,
+            r#did: json_required<str>(bytes, offsets, depth, "did", start)?,
+            r#moderator: json_optional<ModelTeamMember>(bytes, offsets, depth, "moderator")?,
+            r#queue: json_required<ModelQueueView>(bytes, offsets, depth, "queue", start)?,
+            r#start_at: json_required<str>(bytes, offsets, depth, "startAt", start)?,
+            r#end_at: json_optional<str>(bytes, offsets, depth, "endAt")?,
+        }
+    }
+    fn to_json(v: ModelAssignmentView, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#did, "did", mut out, mut at, mut comma)
+        json_write_some(v.r#moderator, "moderator", mut out, mut at, mut comma)
+        json_write(v.r#queue, "queue", mut out, mut at, mut comma)
+        json_write(v.r#start_at, "startAt", mut out, mut at, mut comma)
+        json_write_some(v.r#end_at, "endAt", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTeamMember {
+    pub r#did: str,
+    pub r#disabled: Option<bool> = .None,
+    pub r#profile: Option<ModelBskyActorProfileViewDetailed> = .None,
+    pub r#created_at: Option<str> = .None,
+    pub r#updated_at: Option<str> = .None,
+    pub r#last_updated_by: Option<str> = .None,
+    pub r#role: str,
+}
+
+impl std.Json for ModelTeamMember {
+    fn absent() -> ModelTeamMember fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTeamMember", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTeamMember fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTeamMember fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTeamMember {
+            r#did: json_required<str>(bytes, offsets, depth, "did", start)?,
+            r#disabled: json_optional<bool>(bytes, offsets, depth, "disabled")?,
+            r#profile: json_optional<ModelBskyActorProfileViewDetailed>(bytes, offsets, depth, "profile")?,
+            r#created_at: json_optional<str>(bytes, offsets, depth, "createdAt")?,
+            r#updated_at: json_optional<str>(bytes, offsets, depth, "updatedAt")?,
+            r#last_updated_by: json_optional<str>(bytes, offsets, depth, "lastUpdatedBy")?,
+            r#role: json_required<str>(bytes, offsets, depth, "role", start)?,
+        }
+    }
+    fn to_json(v: ModelTeamMember, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#did, "did", mut out, mut at, mut comma)
+        json_write_some(v.r#disabled, "disabled", mut out, mut at, mut comma)
+        json_write_some(v.r#profile, "profile", mut out, mut at, mut comma)
+        json_write_some(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#updated_at, "updatedAt", mut out, mut at, mut comma)
+        json_write_some(v.r#last_updated_by, "lastUpdatedBy", mut out, mut at, mut comma)
+        json_write(v.r#role, "role", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBskyActorProfileViewDetailed {
+    pub r#did: str,
+    pub r#handle: str,
+    pub r#display_name: Option<str> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#pronouns: Option<str> = .None,
+    pub r#website: Option<str> = .None,
+    pub r#avatar: Option<str> = .None,
+    pub r#banner: Option<str> = .None,
+    pub r#followers_count: Option<i32> = .None,
+    pub r#follows_count: Option<i32> = .None,
+    pub r#posts_count: Option<i32> = .None,
+    pub r#associated: Option<ModelBskyActorProfileAssociated> = .None,
+    pub r#joined_via_starter_pack: Option<ModelBskyGraphStarterPackViewBasic> = .None,
+    pub r#indexed_at: Option<str> = .None,
+    pub r#created_at: Option<str> = .None,
+    pub r#viewer: Option<ModelBskyActorViewerState> = .None,
+    pub r#labels: Option<Vec<ModelAtprotoLabelLabel>> = .None,
+    pub r#pinned_post: Option<ModelAtprotoRepoStrongRef> = .None,
+    pub r#links: Option<Vec<ModelBskyActorProfileLinkView>> = .None,
+    pub r#verification: Option<ModelBskyActorVerificationState> = .None,
+    pub r#status: Option<ModelBskyActorStatusView> = .None,
+    pub r#debug: Option<std.json.Value> = .None,
+}
+
+impl std.Json for ModelBskyActorProfileViewDetailed {
+    fn absent() -> ModelBskyActorProfileViewDetailed fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyActorProfileViewDetailed", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyActorProfileViewDetailed fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyActorProfileViewDetailed fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyActorProfileViewDetailed {
+            r#did: json_required<str>(bytes, offsets, depth, "did", start)?,
+            r#handle: json_required<str>(bytes, offsets, depth, "handle", start)?,
+            r#display_name: json_optional<str>(bytes, offsets, depth, "displayName")?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#pronouns: json_optional<str>(bytes, offsets, depth, "pronouns")?,
+            r#website: json_optional<str>(bytes, offsets, depth, "website")?,
+            r#avatar: json_optional<str>(bytes, offsets, depth, "avatar")?,
+            r#banner: json_optional<str>(bytes, offsets, depth, "banner")?,
+            r#followers_count: json_optional<i32>(bytes, offsets, depth, "followersCount")?,
+            r#follows_count: json_optional<i32>(bytes, offsets, depth, "followsCount")?,
+            r#posts_count: json_optional<i32>(bytes, offsets, depth, "postsCount")?,
+            r#associated: json_optional<ModelBskyActorProfileAssociated>(bytes, offsets, depth, "associated")?,
+            r#joined_via_starter_pack: json_optional<ModelBskyGraphStarterPackViewBasic>(bytes, offsets, depth, "joinedViaStarterPack")?,
+            r#indexed_at: json_optional<str>(bytes, offsets, depth, "indexedAt")?,
+            r#created_at: json_optional<str>(bytes, offsets, depth, "createdAt")?,
+            r#viewer: json_optional<ModelBskyActorViewerState>(bytes, offsets, depth, "viewer")?,
+            r#labels: json_optional<Vec<ModelAtprotoLabelLabel>>(bytes, offsets, depth, "labels")?,
+            r#pinned_post: json_optional<ModelAtprotoRepoStrongRef>(bytes, offsets, depth, "pinnedPost")?,
+            r#links: json_optional<Vec<ModelBskyActorProfileLinkView>>(bytes, offsets, depth, "links")?,
+            r#verification: json_optional<ModelBskyActorVerificationState>(bytes, offsets, depth, "verification")?,
+            r#status: json_optional<ModelBskyActorStatusView>(bytes, offsets, depth, "status")?,
+            r#debug: json_present<std.json.Value>(bytes, offsets, depth, "debug")?,
+        }
+    }
+    fn to_json(v: ModelBskyActorProfileViewDetailed, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#did, "did", mut out, mut at, mut comma)
+        json_write(v.r#handle, "handle", mut out, mut at, mut comma)
+        json_write_some(v.r#display_name, "displayName", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write_some(v.r#pronouns, "pronouns", mut out, mut at, mut comma)
+        json_write_some(v.r#website, "website", mut out, mut at, mut comma)
+        json_write_some(v.r#avatar, "avatar", mut out, mut at, mut comma)
+        json_write_some(v.r#banner, "banner", mut out, mut at, mut comma)
+        json_write_some(v.r#followers_count, "followersCount", mut out, mut at, mut comma)
+        json_write_some(v.r#follows_count, "followsCount", mut out, mut at, mut comma)
+        json_write_some(v.r#posts_count, "postsCount", mut out, mut at, mut comma)
+        json_write_some(v.r#associated, "associated", mut out, mut at, mut comma)
+        json_write_some(v.r#joined_via_starter_pack, "joinedViaStarterPack", mut out, mut at, mut comma)
+        json_write_some(v.r#indexed_at, "indexedAt", mut out, mut at, mut comma)
+        json_write_some(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#viewer, "viewer", mut out, mut at, mut comma)
+        json_write_some(v.r#labels, "labels", mut out, mut at, mut comma)
+        json_write_some(v.r#pinned_post, "pinnedPost", mut out, mut at, mut comma)
+        json_write_some(v.r#links, "links", mut out, mut at, mut comma)
+        json_write_some(v.r#verification, "verification", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#debug, "debug", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBskyActorProfileAssociated {
+    pub r#lists: Option<i32> = .None,
+    pub r#feedgens: Option<i32> = .None,
+    pub r#starter_packs: Option<i32> = .None,
+    pub r#labeler: Option<bool> = .None,
+    pub r#chat: Option<ModelBskyActorProfileAssociatedChat> = .None,
+    pub r#activity_subscription: Option<ModelBskyActorProfileAssociatedActivitySubscription> = .None,
+    pub r#germ: Option<ModelBskyActorProfileAssociatedGerm> = .None,
+}
+
+impl std.Json for ModelBskyActorProfileAssociated {
+    fn absent() -> ModelBskyActorProfileAssociated fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyActorProfileAssociated", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyActorProfileAssociated fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyActorProfileAssociated fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyActorProfileAssociated {
+            r#lists: json_optional<i32>(bytes, offsets, depth, "lists")?,
+            r#feedgens: json_optional<i32>(bytes, offsets, depth, "feedgens")?,
+            r#starter_packs: json_optional<i32>(bytes, offsets, depth, "starterPacks")?,
+            r#labeler: json_optional<bool>(bytes, offsets, depth, "labeler")?,
+            r#chat: json_optional<ModelBskyActorProfileAssociatedChat>(bytes, offsets, depth, "chat")?,
+            r#activity_subscription: json_optional<ModelBskyActorProfileAssociatedActivitySubscription>(bytes, offsets, depth, "activitySubscription")?,
+            r#germ: json_optional<ModelBskyActorProfileAssociatedGerm>(bytes, offsets, depth, "germ")?,
+        }
+    }
+    fn to_json(v: ModelBskyActorProfileAssociated, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#lists, "lists", mut out, mut at, mut comma)
+        json_write_some(v.r#feedgens, "feedgens", mut out, mut at, mut comma)
+        json_write_some(v.r#starter_packs, "starterPacks", mut out, mut at, mut comma)
+        json_write_some(v.r#labeler, "labeler", mut out, mut at, mut comma)
+        json_write_some(v.r#chat, "chat", mut out, mut at, mut comma)
+        json_write_some(v.r#activity_subscription, "activitySubscription", mut out, mut at, mut comma)
+        json_write_some(v.r#germ, "germ", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBskyActorProfileAssociatedChat {
+    pub r#allow_incoming: str,
+    pub r#allow_group_invites: Option<str> = .None,
+}
+
+impl std.Json for ModelBskyActorProfileAssociatedChat {
+    fn absent() -> ModelBskyActorProfileAssociatedChat fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyActorProfileAssociatedChat", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyActorProfileAssociatedChat fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyActorProfileAssociatedChat fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyActorProfileAssociatedChat {
+            r#allow_incoming: json_required<str>(bytes, offsets, depth, "allowIncoming", start)?,
+            r#allow_group_invites: json_optional<str>(bytes, offsets, depth, "allowGroupInvites")?,
+        }
+    }
+    fn to_json(v: ModelBskyActorProfileAssociatedChat, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#allow_incoming, "allowIncoming", mut out, mut at, mut comma)
+        json_write_some(v.r#allow_group_invites, "allowGroupInvites", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBskyActorProfileAssociatedActivitySubscription {
+    pub r#allow_subscriptions: str,
+}
+
+impl std.Json for ModelBskyActorProfileAssociatedActivitySubscription {
+    fn absent() -> ModelBskyActorProfileAssociatedActivitySubscription fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyActorProfileAssociatedActivitySubscription", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyActorProfileAssociatedActivitySubscription fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyActorProfileAssociatedActivitySubscription fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyActorProfileAssociatedActivitySubscription {
+            r#allow_subscriptions: json_required<str>(bytes, offsets, depth, "allowSubscriptions", start)?,
+        }
+    }
+    fn to_json(v: ModelBskyActorProfileAssociatedActivitySubscription, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#allow_subscriptions, "allowSubscriptions", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBskyActorProfileAssociatedGerm {
+    pub r#message_me_url: str,
+    pub r#show_button_to: str,
+}
+
+impl std.Json for ModelBskyActorProfileAssociatedGerm {
+    fn absent() -> ModelBskyActorProfileAssociatedGerm fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyActorProfileAssociatedGerm", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyActorProfileAssociatedGerm fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyActorProfileAssociatedGerm fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyActorProfileAssociatedGerm {
+            r#message_me_url: json_required<str>(bytes, offsets, depth, "messageMeUrl", start)?,
+            r#show_button_to: json_required<str>(bytes, offsets, depth, "showButtonTo", start)?,
+        }
+    }
+    fn to_json(v: ModelBskyActorProfileAssociatedGerm, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#message_me_url, "messageMeUrl", mut out, mut at, mut comma)
+        json_write(v.r#show_button_to, "showButtonTo", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBskyGraphStarterPackViewBasic {
+    pub r#type: Option<ModelBskyGraphStarterPackViewBasicType> = .None,
+    pub r#uri: str,
+    pub r#cid: str,
+    pub r#record: std.json.Value,
+    pub r#creator: ModelBskyActorProfileViewBasic,
+    pub r#list_item_count: Option<i32> = .None,
+    pub r#joined_week_count: Option<i32> = .None,
+    pub r#joined_all_time_count: Option<i32> = .None,
+    pub r#labels: Option<Vec<ModelAtprotoLabelLabel>> = .None,
+    pub r#indexed_at: str,
+}
+
+impl std.Json for ModelBskyGraphStarterPackViewBasic {
+    fn absent() -> ModelBskyGraphStarterPackViewBasic fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyGraphStarterPackViewBasic", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyGraphStarterPackViewBasic fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyGraphStarterPackViewBasic fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyGraphStarterPackViewBasic {
+            r#type: json_optional<ModelBskyGraphStarterPackViewBasicType>(bytes, offsets, depth, "$$type")?,
+            r#uri: json_required<str>(bytes, offsets, depth, "uri", start)?,
+            r#cid: json_required<str>(bytes, offsets, depth, "cid", start)?,
+            r#record: json_required<std.json.Value>(bytes, offsets, depth, "record", start)?,
+            r#creator: json_required<ModelBskyActorProfileViewBasic>(bytes, offsets, depth, "creator", start)?,
+            r#list_item_count: json_optional<i32>(bytes, offsets, depth, "listItemCount")?,
+            r#joined_week_count: json_optional<i32>(bytes, offsets, depth, "joinedWeekCount")?,
+            r#joined_all_time_count: json_optional<i32>(bytes, offsets, depth, "joinedAllTimeCount")?,
+            r#labels: json_optional<Vec<ModelAtprotoLabelLabel>>(bytes, offsets, depth, "labels")?,
+            r#indexed_at: json_required<str>(bytes, offsets, depth, "indexedAt", start)?,
+        }
+    }
+    fn to_json(v: ModelBskyGraphStarterPackViewBasic, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#type, "$$type", mut out, mut at, mut comma)
+        json_write(v.r#uri, "uri", mut out, mut at, mut comma)
+        json_write(v.r#cid, "cid", mut out, mut at, mut comma)
+        json_write(v.r#record, "record", mut out, mut at, mut comma)
+        json_write(v.r#creator, "creator", mut out, mut at, mut comma)
+        json_write_some(v.r#list_item_count, "listItemCount", mut out, mut at, mut comma)
+        json_write_some(v.r#joined_week_count, "joinedWeekCount", mut out, mut at, mut comma)
+        json_write_some(v.r#joined_all_time_count, "joinedAllTimeCount", mut out, mut at, mut comma)
+        json_write_some(v.r#labels, "labels", mut out, mut at, mut comma)
+        json_write(v.r#indexed_at, "indexedAt", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelBskyGraphStarterPackViewBasicType {
+    AppBskyGraphDefsStarterpackviewbasic,
+    Unknown(str),
+}
+
+pub fn ModelBskyGraphStarterPackViewBasicType.wire(value: ModelBskyGraphStarterPackViewBasicType) -> str {
+    match value {
+        .AppBskyGraphDefsStarterpackviewbasic => "app.bsky.graph.defs#starterPackViewBasic",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelBskyGraphStarterPackViewBasicType {
+    fn to_json(value: ModelBskyGraphStarterPackViewBasicType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyGraphStarterPackViewBasicType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelBskyGraphStarterPackViewBasicType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyGraphStarterPackViewBasicType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyGraphStarterPackViewBasicType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "app.bsky.graph.defs#starterPackViewBasic" => .AppBskyGraphDefsStarterpackviewbasic,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelBskyActorProfileViewBasic {
+    pub r#type: Option<ModelBskyActorProfileViewBasicType> = .None,
+    pub r#did: str,
+    pub r#handle: str,
+    pub r#display_name: Option<str> = .None,
+    pub r#pronouns: Option<str> = .None,
+    pub r#avatar: Option<str> = .None,
+    pub r#associated: Option<ModelBskyActorProfileAssociated> = .None,
+    pub r#viewer: Option<ModelBskyActorViewerState> = .None,
+    pub r#labels: Option<Vec<ModelAtprotoLabelLabel>> = .None,
+    pub r#created_at: Option<str> = .None,
+    pub r#verification: Option<ModelBskyActorVerificationState> = .None,
+    pub r#status: Option<ModelBskyActorStatusView> = .None,
+    pub r#debug: Option<std.json.Value> = .None,
+}
+
+impl std.Json for ModelBskyActorProfileViewBasic {
+    fn absent() -> ModelBskyActorProfileViewBasic fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyActorProfileViewBasic", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyActorProfileViewBasic fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyActorProfileViewBasic fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyActorProfileViewBasic {
+            r#type: json_optional<ModelBskyActorProfileViewBasicType>(bytes, offsets, depth, "$$type")?,
+            r#did: json_required<str>(bytes, offsets, depth, "did", start)?,
+            r#handle: json_required<str>(bytes, offsets, depth, "handle", start)?,
+            r#display_name: json_optional<str>(bytes, offsets, depth, "displayName")?,
+            r#pronouns: json_optional<str>(bytes, offsets, depth, "pronouns")?,
+            r#avatar: json_optional<str>(bytes, offsets, depth, "avatar")?,
+            r#associated: json_optional<ModelBskyActorProfileAssociated>(bytes, offsets, depth, "associated")?,
+            r#viewer: json_optional<ModelBskyActorViewerState>(bytes, offsets, depth, "viewer")?,
+            r#labels: json_optional<Vec<ModelAtprotoLabelLabel>>(bytes, offsets, depth, "labels")?,
+            r#created_at: json_optional<str>(bytes, offsets, depth, "createdAt")?,
+            r#verification: json_optional<ModelBskyActorVerificationState>(bytes, offsets, depth, "verification")?,
+            r#status: json_optional<ModelBskyActorStatusView>(bytes, offsets, depth, "status")?,
+            r#debug: json_present<std.json.Value>(bytes, offsets, depth, "debug")?,
+        }
+    }
+    fn to_json(v: ModelBskyActorProfileViewBasic, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#type, "$$type", mut out, mut at, mut comma)
+        json_write(v.r#did, "did", mut out, mut at, mut comma)
+        json_write(v.r#handle, "handle", mut out, mut at, mut comma)
+        json_write_some(v.r#display_name, "displayName", mut out, mut at, mut comma)
+        json_write_some(v.r#pronouns, "pronouns", mut out, mut at, mut comma)
+        json_write_some(v.r#avatar, "avatar", mut out, mut at, mut comma)
+        json_write_some(v.r#associated, "associated", mut out, mut at, mut comma)
+        json_write_some(v.r#viewer, "viewer", mut out, mut at, mut comma)
+        json_write_some(v.r#labels, "labels", mut out, mut at, mut comma)
+        json_write_some(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#verification, "verification", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#debug, "debug", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelBskyActorProfileViewBasicType {
+    AppBskyActorDefsProfileviewbasic,
+    Unknown(str),
+}
+
+pub fn ModelBskyActorProfileViewBasicType.wire(value: ModelBskyActorProfileViewBasicType) -> str {
+    match value {
+        .AppBskyActorDefsProfileviewbasic => "app.bsky.actor.defs#profileViewBasic",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelBskyActorProfileViewBasicType {
+    fn to_json(value: ModelBskyActorProfileViewBasicType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyActorProfileViewBasicType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelBskyActorProfileViewBasicType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyActorProfileViewBasicType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyActorProfileViewBasicType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "app.bsky.actor.defs#profileViewBasic" => .AppBskyActorDefsProfileviewbasic,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelBskyActorViewerState {
+    pub r#muted: Option<bool> = .None,
+    pub r#muted_only_reposts: Option<bool> = .None,
+    pub r#muted_only_quoteposts: Option<bool> = .None,
+    pub r#muted_by_list: Option<ModelBskyGraphListViewBasic> = .None,
+    pub r#blocked_by: Option<bool> = .None,
+    pub r#blocking: Option<str> = .None,
+    pub r#blocking_by_list: Option<ModelBskyGraphListViewBasic> = .None,
+    pub r#following: Option<str> = .None,
+    pub r#followed_by: Option<str> = .None,
+    pub r#known_followers: Option<ModelBskyActorKnownFollowers> = .None,
+    pub r#activity_subscription: Option<ModelBskyNotificationActivitySubscription> = .None,
+}
+
+impl std.Json for ModelBskyActorViewerState {
+    fn absent() -> ModelBskyActorViewerState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyActorViewerState", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyActorViewerState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyActorViewerState fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyActorViewerState {
+            r#muted: json_optional<bool>(bytes, offsets, depth, "muted")?,
+            r#muted_only_reposts: json_optional<bool>(bytes, offsets, depth, "mutedOnlyReposts")?,
+            r#muted_only_quoteposts: json_optional<bool>(bytes, offsets, depth, "mutedOnlyQuoteposts")?,
+            r#muted_by_list: json_optional<ModelBskyGraphListViewBasic>(bytes, offsets, depth, "mutedByList")?,
+            r#blocked_by: json_optional<bool>(bytes, offsets, depth, "blockedBy")?,
+            r#blocking: json_optional<str>(bytes, offsets, depth, "blocking")?,
+            r#blocking_by_list: json_optional<ModelBskyGraphListViewBasic>(bytes, offsets, depth, "blockingByList")?,
+            r#following: json_optional<str>(bytes, offsets, depth, "following")?,
+            r#followed_by: json_optional<str>(bytes, offsets, depth, "followedBy")?,
+            r#known_followers: json_optional<ModelBskyActorKnownFollowers>(bytes, offsets, depth, "knownFollowers")?,
+            r#activity_subscription: json_optional<ModelBskyNotificationActivitySubscription>(bytes, offsets, depth, "activitySubscription")?,
+        }
+    }
+    fn to_json(v: ModelBskyActorViewerState, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#muted, "muted", mut out, mut at, mut comma)
+        json_write_some(v.r#muted_only_reposts, "mutedOnlyReposts", mut out, mut at, mut comma)
+        json_write_some(v.r#muted_only_quoteposts, "mutedOnlyQuoteposts", mut out, mut at, mut comma)
+        json_write_some(v.r#muted_by_list, "mutedByList", mut out, mut at, mut comma)
+        json_write_some(v.r#blocked_by, "blockedBy", mut out, mut at, mut comma)
+        json_write_some(v.r#blocking, "blocking", mut out, mut at, mut comma)
+        json_write_some(v.r#blocking_by_list, "blockingByList", mut out, mut at, mut comma)
+        json_write_some(v.r#following, "following", mut out, mut at, mut comma)
+        json_write_some(v.r#followed_by, "followedBy", mut out, mut at, mut comma)
+        json_write_some(v.r#known_followers, "knownFollowers", mut out, mut at, mut comma)
+        json_write_some(v.r#activity_subscription, "activitySubscription", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBskyGraphListViewBasic {
+    pub r#uri: str,
+    pub r#cid: str,
+    pub r#name: str,
+    pub r#purpose: str,
+    pub r#avatar: Option<str> = .None,
+    pub r#list_item_count: Option<i32> = .None,
+    pub r#labels: Option<Vec<ModelAtprotoLabelLabel>> = .None,
+    pub r#viewer: Option<ModelBskyGraphListViewerState> = .None,
+    pub r#indexed_at: Option<str> = .None,
+}
+
+impl std.Json for ModelBskyGraphListViewBasic {
+    fn absent() -> ModelBskyGraphListViewBasic fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyGraphListViewBasic", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyGraphListViewBasic fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyGraphListViewBasic fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyGraphListViewBasic {
+            r#uri: json_required<str>(bytes, offsets, depth, "uri", start)?,
+            r#cid: json_required<str>(bytes, offsets, depth, "cid", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#purpose: json_required<str>(bytes, offsets, depth, "purpose", start)?,
+            r#avatar: json_optional<str>(bytes, offsets, depth, "avatar")?,
+            r#list_item_count: json_optional<i32>(bytes, offsets, depth, "listItemCount")?,
+            r#labels: json_optional<Vec<ModelAtprotoLabelLabel>>(bytes, offsets, depth, "labels")?,
+            r#viewer: json_optional<ModelBskyGraphListViewerState>(bytes, offsets, depth, "viewer")?,
+            r#indexed_at: json_optional<str>(bytes, offsets, depth, "indexedAt")?,
+        }
+    }
+    fn to_json(v: ModelBskyGraphListViewBasic, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#uri, "uri", mut out, mut at, mut comma)
+        json_write(v.r#cid, "cid", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#purpose, "purpose", mut out, mut at, mut comma)
+        json_write_some(v.r#avatar, "avatar", mut out, mut at, mut comma)
+        json_write_some(v.r#list_item_count, "listItemCount", mut out, mut at, mut comma)
+        json_write_some(v.r#labels, "labels", mut out, mut at, mut comma)
+        json_write_some(v.r#viewer, "viewer", mut out, mut at, mut comma)
+        json_write_some(v.r#indexed_at, "indexedAt", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAtprotoLabelLabel {
+    pub r#ver: Option<i32> = .None,
+    pub r#src: str,
+    pub r#uri: str,
+    pub r#cid: Option<str> = .None,
+    pub r#val: str,
+    pub r#neg: Option<bool> = .None,
+    pub r#cts: str,
+    pub r#exp: Option<str> = .None,
+    pub r#sig: Option<ModelBytes> = .None,
+}
+
+impl std.Json for ModelAtprotoLabelLabel {
+    fn absent() -> ModelAtprotoLabelLabel fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAtprotoLabelLabel", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAtprotoLabelLabel fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAtprotoLabelLabel fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAtprotoLabelLabel {
+            r#ver: json_optional<i32>(bytes, offsets, depth, "ver")?,
+            r#src: json_required<str>(bytes, offsets, depth, "src", start)?,
+            r#uri: json_required<str>(bytes, offsets, depth, "uri", start)?,
+            r#cid: json_optional<str>(bytes, offsets, depth, "cid")?,
+            r#val: json_required<str>(bytes, offsets, depth, "val", start)?,
+            r#neg: json_optional<bool>(bytes, offsets, depth, "neg")?,
+            r#cts: json_required<str>(bytes, offsets, depth, "cts", start)?,
+            r#exp: json_optional<str>(bytes, offsets, depth, "exp")?,
+            r#sig: json_optional<ModelBytes>(bytes, offsets, depth, "sig")?,
+        }
+    }
+    fn to_json(v: ModelAtprotoLabelLabel, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#ver, "ver", mut out, mut at, mut comma)
+        json_write(v.r#src, "src", mut out, mut at, mut comma)
+        json_write(v.r#uri, "uri", mut out, mut at, mut comma)
+        json_write_some(v.r#cid, "cid", mut out, mut at, mut comma)
+        json_write(v.r#val, "val", mut out, mut at, mut comma)
+        json_write_some(v.r#neg, "neg", mut out, mut at, mut comma)
+        json_write(v.r#cts, "cts", mut out, mut at, mut comma)
+        json_write_some(v.r#exp, "exp", mut out, mut at, mut comma)
+        json_write_some(v.r#sig, "sig", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBytes {
+    pub r#bytes: str,
+}
+
+impl std.Json for ModelBytes {
+    fn absent() -> ModelBytes fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBytes", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBytes fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBytes fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBytes {
+            r#bytes: json_required<str>(bytes, offsets, depth, "$$bytes", start)?,
+        }
+    }
+    fn to_json(v: ModelBytes, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#bytes, "$$bytes", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBskyGraphListViewerState {
+    pub r#muted: Option<bool> = .None,
+    pub r#blocked: Option<str> = .None,
+    pub r#reference_list_opt_out: Option<str> = .None,
+}
+
+impl std.Json for ModelBskyGraphListViewerState {
+    fn absent() -> ModelBskyGraphListViewerState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyGraphListViewerState", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyGraphListViewerState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyGraphListViewerState fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyGraphListViewerState {
+            r#muted: json_optional<bool>(bytes, offsets, depth, "muted")?,
+            r#blocked: json_optional<str>(bytes, offsets, depth, "blocked")?,
+            r#reference_list_opt_out: json_optional<str>(bytes, offsets, depth, "referenceListOptOut")?,
+        }
+    }
+    fn to_json(v: ModelBskyGraphListViewerState, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#muted, "muted", mut out, mut at, mut comma)
+        json_write_some(v.r#blocked, "blocked", mut out, mut at, mut comma)
+        json_write_some(v.r#reference_list_opt_out, "referenceListOptOut", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBskyActorKnownFollowers {
+    pub r#count: i32,
+    pub r#followers: Vec<Nested<ModelBskyActorProfileViewBasic>>,
+}
+
+impl std.Json for ModelBskyActorKnownFollowers {
+    fn absent() -> ModelBskyActorKnownFollowers fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyActorKnownFollowers", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyActorKnownFollowers fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyActorKnownFollowers fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyActorKnownFollowers {
+            r#count: json_required<i32>(bytes, offsets, depth, "count", start)?,
+            r#followers: json_required<Vec<Nested<ModelBskyActorProfileViewBasic>>>(bytes, offsets, depth, "followers", start)?,
+        }
+    }
+    fn to_json(v: ModelBskyActorKnownFollowers, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#count, "count", mut out, mut at, mut comma)
+        json_write(v.r#followers, "followers", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBskyNotificationActivitySubscription {
+    pub r#post: bool,
+    pub r#reply: bool,
+}
+
+impl std.Json for ModelBskyNotificationActivitySubscription {
+    fn absent() -> ModelBskyNotificationActivitySubscription fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyNotificationActivitySubscription", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyNotificationActivitySubscription fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyNotificationActivitySubscription fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyNotificationActivitySubscription {
+            r#post: json_required<bool>(bytes, offsets, depth, "post", start)?,
+            r#reply: json_required<bool>(bytes, offsets, depth, "reply", start)?,
+        }
+    }
+    fn to_json(v: ModelBskyNotificationActivitySubscription, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#post, "post", mut out, mut at, mut comma)
+        json_write(v.r#reply, "reply", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBskyActorVerificationState {
+    pub r#verifications: Vec<ModelBskyActorVerificationView>,
+    pub r#verified_status: str,
+    pub r#trusted_verifier_status: str,
+}
+
+impl std.Json for ModelBskyActorVerificationState {
+    fn absent() -> ModelBskyActorVerificationState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyActorVerificationState", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyActorVerificationState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyActorVerificationState fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyActorVerificationState {
+            r#verifications: json_required<Vec<ModelBskyActorVerificationView>>(bytes, offsets, depth, "verifications", start)?,
+            r#verified_status: json_required<str>(bytes, offsets, depth, "verifiedStatus", start)?,
+            r#trusted_verifier_status: json_required<str>(bytes, offsets, depth, "trustedVerifierStatus", start)?,
+        }
+    }
+    fn to_json(v: ModelBskyActorVerificationState, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#verifications, "verifications", mut out, mut at, mut comma)
+        json_write(v.r#verified_status, "verifiedStatus", mut out, mut at, mut comma)
+        json_write(v.r#trusted_verifier_status, "trustedVerifierStatus", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBskyActorVerificationView {
+    pub r#issuer: str,
+    pub r#issuer_display_name: Option<str> = .None,
+    pub r#issuer_handle: Option<str> = .None,
+    pub r#uri: str,
+    pub r#is_valid: bool,
+    pub r#created_at: str,
+}
+
+impl std.Json for ModelBskyActorVerificationView {
+    fn absent() -> ModelBskyActorVerificationView fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyActorVerificationView", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyActorVerificationView fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyActorVerificationView fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyActorVerificationView {
+            r#issuer: json_required<str>(bytes, offsets, depth, "issuer", start)?,
+            r#issuer_display_name: json_optional<str>(bytes, offsets, depth, "issuerDisplayName")?,
+            r#issuer_handle: json_optional<str>(bytes, offsets, depth, "issuerHandle")?,
+            r#uri: json_required<str>(bytes, offsets, depth, "uri", start)?,
+            r#is_valid: json_required<bool>(bytes, offsets, depth, "isValid", start)?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "createdAt", start)?,
+        }
+    }
+    fn to_json(v: ModelBskyActorVerificationView, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#issuer, "issuer", mut out, mut at, mut comma)
+        json_write_some(v.r#issuer_display_name, "issuerDisplayName", mut out, mut at, mut comma)
+        json_write_some(v.r#issuer_handle, "issuerHandle", mut out, mut at, mut comma)
+        json_write(v.r#uri, "uri", mut out, mut at, mut comma)
+        json_write(v.r#is_valid, "isValid", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBskyActorStatusView {
+    pub r#uri: Option<str> = .None,
+    pub r#cid: Option<str> = .None,
+    pub r#status: str,
+    pub r#record: std.json.Value,
+    pub r#embed: Option<ModelBskyEmbedExternalView> = .None,
+    pub r#labels: Option<Vec<ModelAtprotoLabelLabel>> = .None,
+    pub r#expires_at: Option<str> = .None,
+    pub r#is_active: Option<bool> = .None,
+    pub r#is_disabled: Option<bool> = .None,
+}
+
+impl std.Json for ModelBskyActorStatusView {
+    fn absent() -> ModelBskyActorStatusView fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyActorStatusView", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyActorStatusView fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyActorStatusView fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyActorStatusView {
+            r#uri: json_optional<str>(bytes, offsets, depth, "uri")?,
+            r#cid: json_optional<str>(bytes, offsets, depth, "cid")?,
+            r#status: json_required<str>(bytes, offsets, depth, "status", start)?,
+            r#record: json_required<std.json.Value>(bytes, offsets, depth, "record", start)?,
+            r#embed: json_optional<ModelBskyEmbedExternalView>(bytes, offsets, depth, "embed")?,
+            r#labels: json_optional<Vec<ModelAtprotoLabelLabel>>(bytes, offsets, depth, "labels")?,
+            r#expires_at: json_optional<str>(bytes, offsets, depth, "expiresAt")?,
+            r#is_active: json_optional<bool>(bytes, offsets, depth, "isActive")?,
+            r#is_disabled: json_optional<bool>(bytes, offsets, depth, "isDisabled")?,
+        }
+    }
+    fn to_json(v: ModelBskyActorStatusView, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#uri, "uri", mut out, mut at, mut comma)
+        json_write_some(v.r#cid, "cid", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#record, "record", mut out, mut at, mut comma)
+        json_write_some(v.r#embed, "embed", mut out, mut at, mut comma)
+        json_write_some(v.r#labels, "labels", mut out, mut at, mut comma)
+        json_write_some(v.r#expires_at, "expiresAt", mut out, mut at, mut comma)
+        json_write_some(v.r#is_active, "isActive", mut out, mut at, mut comma)
+        json_write_some(v.r#is_disabled, "isDisabled", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBskyEmbedExternalView {
+    pub r#type: Option<ModelBskyEmbedExternalViewType> = .None,
+    pub r#external: ModelBskyEmbedExternalViewExternal,
+    pub r#data: Option<ModelBskyEmbedExternalViewData> = .None,
+}
+
+impl std.Json for ModelBskyEmbedExternalView {
+    fn absent() -> ModelBskyEmbedExternalView fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyEmbedExternalView", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyEmbedExternalView fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyEmbedExternalView fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyEmbedExternalView {
+            r#type: json_optional<ModelBskyEmbedExternalViewType>(bytes, offsets, depth, "$$type")?,
+            r#external: json_required<ModelBskyEmbedExternalViewExternal>(bytes, offsets, depth, "external", start)?,
+            r#data: json_optional<ModelBskyEmbedExternalViewData>(bytes, offsets, depth, "data")?,
+        }
+    }
+    fn to_json(v: ModelBskyEmbedExternalView, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#type, "$$type", mut out, mut at, mut comma)
+        json_write(v.r#external, "external", mut out, mut at, mut comma)
+        json_write_some(v.r#data, "data", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelBskyEmbedExternalViewType {
+    AppBskyEmbedExternalView,
+    Unknown(str),
+}
+
+pub fn ModelBskyEmbedExternalViewType.wire(value: ModelBskyEmbedExternalViewType) -> str {
+    match value {
+        .AppBskyEmbedExternalView => "app.bsky.embed.external#view",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelBskyEmbedExternalViewType {
+    fn to_json(value: ModelBskyEmbedExternalViewType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyEmbedExternalViewType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelBskyEmbedExternalViewType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyEmbedExternalViewType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyEmbedExternalViewType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "app.bsky.embed.external#view" => .AppBskyEmbedExternalView,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelBskyEmbedExternalViewExternal {
+    pub r#uri: str,
+    pub r#title: str,
+    pub r#description: str,
+    pub r#thumb: Option<str> = .None,
+    pub r#created_at: Option<str> = .None,
+    pub r#updated_at: Option<str> = .None,
+    pub r#reading_time: Option<i32> = .None,
+    pub r#labels: Option<Vec<ModelAtprotoLabelLabel>> = .None,
+    pub r#source: Option<ModelBskyEmbedExternalViewExternalSource> = .None,
+    pub r#associated_refs: Option<Vec<ModelAtprotoRepoStrongRef>> = .None,
+    pub r#associated_profiles: Option<Vec<Nested<ModelBskyActorProfileViewBasic>>> = .None,
+}
+
+impl std.Json for ModelBskyEmbedExternalViewExternal {
+    fn absent() -> ModelBskyEmbedExternalViewExternal fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyEmbedExternalViewExternal", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyEmbedExternalViewExternal fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyEmbedExternalViewExternal fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyEmbedExternalViewExternal {
+            r#uri: json_required<str>(bytes, offsets, depth, "uri", start)?,
+            r#title: json_required<str>(bytes, offsets, depth, "title", start)?,
+            r#description: json_required<str>(bytes, offsets, depth, "description", start)?,
+            r#thumb: json_optional<str>(bytes, offsets, depth, "thumb")?,
+            r#created_at: json_optional<str>(bytes, offsets, depth, "createdAt")?,
+            r#updated_at: json_optional<str>(bytes, offsets, depth, "updatedAt")?,
+            r#reading_time: json_optional<i32>(bytes, offsets, depth, "readingTime")?,
+            r#labels: json_optional<Vec<ModelAtprotoLabelLabel>>(bytes, offsets, depth, "labels")?,
+            r#source: json_optional<ModelBskyEmbedExternalViewExternalSource>(bytes, offsets, depth, "source")?,
+            r#associated_refs: json_optional<Vec<ModelAtprotoRepoStrongRef>>(bytes, offsets, depth, "associatedRefs")?,
+            r#associated_profiles: json_optional<Vec<Nested<ModelBskyActorProfileViewBasic>>>(bytes, offsets, depth, "associatedProfiles")?,
+        }
+    }
+    fn to_json(v: ModelBskyEmbedExternalViewExternal, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#uri, "uri", mut out, mut at, mut comma)
+        json_write(v.r#title, "title", mut out, mut at, mut comma)
+        json_write(v.r#description, "description", mut out, mut at, mut comma)
+        json_write_some(v.r#thumb, "thumb", mut out, mut at, mut comma)
+        json_write_some(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#updated_at, "updatedAt", mut out, mut at, mut comma)
+        json_write_some(v.r#reading_time, "readingTime", mut out, mut at, mut comma)
+        json_write_some(v.r#labels, "labels", mut out, mut at, mut comma)
+        json_write_some(v.r#source, "source", mut out, mut at, mut comma)
+        json_write_some(v.r#associated_refs, "associatedRefs", mut out, mut at, mut comma)
+        json_write_some(v.r#associated_profiles, "associatedProfiles", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBskyEmbedExternalViewExternalSource {
+    pub r#uri: str,
+    pub r#icon: Option<str> = .None,
+    pub r#title: str,
+    pub r#description: Option<str> = .None,
+    pub r#theme: Option<ModelBskyEmbedExternalViewExternalSourceTheme> = .None,
+}
+
+impl std.Json for ModelBskyEmbedExternalViewExternalSource {
+    fn absent() -> ModelBskyEmbedExternalViewExternalSource fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyEmbedExternalViewExternalSource", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyEmbedExternalViewExternalSource fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyEmbedExternalViewExternalSource fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyEmbedExternalViewExternalSource {
+            r#uri: json_required<str>(bytes, offsets, depth, "uri", start)?,
+            r#icon: json_optional<str>(bytes, offsets, depth, "icon")?,
+            r#title: json_required<str>(bytes, offsets, depth, "title", start)?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#theme: json_optional<ModelBskyEmbedExternalViewExternalSourceTheme>(bytes, offsets, depth, "theme")?,
+        }
+    }
+    fn to_json(v: ModelBskyEmbedExternalViewExternalSource, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#uri, "uri", mut out, mut at, mut comma)
+        json_write_some(v.r#icon, "icon", mut out, mut at, mut comma)
+        json_write(v.r#title, "title", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write_some(v.r#theme, "theme", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBskyEmbedExternalViewExternalSourceTheme {
+    pub r#background_rgb: Option<ModelBskyEmbedExternalColorRgb> = .None,
+    pub r#foreground_rgb: Option<ModelBskyEmbedExternalColorRgb> = .None,
+    pub r#accent_rgb: Option<ModelBskyEmbedExternalColorRgb> = .None,
+    pub r#accent_foreground_rgb: Option<ModelBskyEmbedExternalColorRgb> = .None,
+}
+
+impl std.Json for ModelBskyEmbedExternalViewExternalSourceTheme {
+    fn absent() -> ModelBskyEmbedExternalViewExternalSourceTheme fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyEmbedExternalViewExternalSourceTheme", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyEmbedExternalViewExternalSourceTheme fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyEmbedExternalViewExternalSourceTheme fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyEmbedExternalViewExternalSourceTheme {
+            r#background_rgb: json_optional<ModelBskyEmbedExternalColorRgb>(bytes, offsets, depth, "backgroundRGB")?,
+            r#foreground_rgb: json_optional<ModelBskyEmbedExternalColorRgb>(bytes, offsets, depth, "foregroundRGB")?,
+            r#accent_rgb: json_optional<ModelBskyEmbedExternalColorRgb>(bytes, offsets, depth, "accentRGB")?,
+            r#accent_foreground_rgb: json_optional<ModelBskyEmbedExternalColorRgb>(bytes, offsets, depth, "accentForegroundRGB")?,
+        }
+    }
+    fn to_json(v: ModelBskyEmbedExternalViewExternalSourceTheme, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#background_rgb, "backgroundRGB", mut out, mut at, mut comma)
+        json_write_some(v.r#foreground_rgb, "foregroundRGB", mut out, mut at, mut comma)
+        json_write_some(v.r#accent_rgb, "accentRGB", mut out, mut at, mut comma)
+        json_write_some(v.r#accent_foreground_rgb, "accentForegroundRGB", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBskyEmbedExternalColorRgb {
+    pub r#r: i32,
+    pub r#g: i32,
+    pub r#b: i32,
+}
+
+impl std.Json for ModelBskyEmbedExternalColorRgb {
+    fn absent() -> ModelBskyEmbedExternalColorRgb fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyEmbedExternalColorRgb", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyEmbedExternalColorRgb fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyEmbedExternalColorRgb fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyEmbedExternalColorRgb {
+            r#r: json_required<i32>(bytes, offsets, depth, "r", start)?,
+            r#g: json_required<i32>(bytes, offsets, depth, "g", start)?,
+            r#b: json_required<i32>(bytes, offsets, depth, "b", start)?,
+        }
+    }
+    fn to_json(v: ModelBskyEmbedExternalColorRgb, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#r, "r", mut out, mut at, mut comma)
+        json_write(v.r#g, "g", mut out, mut at, mut comma)
+        json_write(v.r#b, "b", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAtprotoRepoStrongRef {
+    pub r#type: Option<ModelAtprotoRepoStrongRefType> = .None,
+    pub r#uri: str,
+    pub r#cid: str,
+}
+
+impl std.Json for ModelAtprotoRepoStrongRef {
+    fn absent() -> ModelAtprotoRepoStrongRef fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAtprotoRepoStrongRef", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAtprotoRepoStrongRef fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAtprotoRepoStrongRef fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAtprotoRepoStrongRef {
+            r#type: json_optional<ModelAtprotoRepoStrongRefType>(bytes, offsets, depth, "$$type")?,
+            r#uri: json_required<str>(bytes, offsets, depth, "uri", start)?,
+            r#cid: json_required<str>(bytes, offsets, depth, "cid", start)?,
+        }
+    }
+    fn to_json(v: ModelAtprotoRepoStrongRef, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#type, "$$type", mut out, mut at, mut comma)
+        json_write(v.r#uri, "uri", mut out, mut at, mut comma)
+        json_write(v.r#cid, "cid", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelAtprotoRepoStrongRefType {
+    ComAtprotoRepoStrongref,
+    Unknown(str),
+}
+
+pub fn ModelAtprotoRepoStrongRefType.wire(value: ModelAtprotoRepoStrongRefType) -> str {
+    match value {
+        .ComAtprotoRepoStrongref => "com.atproto.repo.strongRef",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelAtprotoRepoStrongRefType {
+    fn to_json(value: ModelAtprotoRepoStrongRefType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAtprotoRepoStrongRefType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelAtprotoRepoStrongRefType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAtprotoRepoStrongRefType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAtprotoRepoStrongRefType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "com.atproto.repo.strongRef" => .ComAtprotoRepoStrongref,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelBskyEmbedExternalViewData {
+    BskyEmbedExternalViewArticle(ModelBskyEmbedExternalViewArticle),
+    BskyEmbedExternalViewArticlePublication(ModelBskyEmbedExternalViewArticlePublication),
+    BskyEmbedExternalViewGallery(ModelBskyEmbedExternalViewGallery),
+    BskyEmbedExternalViewLivestream(ModelBskyEmbedExternalViewLivestream),
+}
+
+impl std.Json for ModelBskyEmbedExternalViewData {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyEmbedExternalViewData", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .BskyEmbedExternalViewArticle(v) => std.Json.to_json(v, mut out, mut at),
+            .BskyEmbedExternalViewArticlePublication(v) => std.Json.to_json(v, mut out, mut at),
+            .BskyEmbedExternalViewGallery(v) => std.Json.to_json(v, mut out, mut at),
+            .BskyEmbedExternalViewLivestream(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelBskyEmbedExternalViewData>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let chosen_0: Option<ModelBskyEmbedExternalViewData> = .None
+            if (try c.decode<ModelBskyEmbedExternalViewArticle>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelBskyEmbedExternalViewData", found: .Other } }
+                chosen_0 = .Some(.BskyEmbedExternalViewArticle(move v))
+            }
+            if (try c.decode<ModelBskyEmbedExternalViewArticlePublication>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelBskyEmbedExternalViewData", found: .Other } }
+                chosen_0 = .Some(.BskyEmbedExternalViewArticlePublication(move v))
+            }
+            if (try c.decode<ModelBskyEmbedExternalViewGallery>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelBskyEmbedExternalViewData", found: .Other } }
+                chosen_0 = .Some(.BskyEmbedExternalViewGallery(move v))
+            }
+            if (try c.decode<ModelBskyEmbedExternalViewLivestream>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelBskyEmbedExternalViewData", found: .Other } }
+                chosen_0 = .Some(.BskyEmbedExternalViewLivestream(move v))
+            }
+            if move chosen_0 is .Some(v) { at = end; return move v }
+        }
+        fail std.json.Bad { at, expected: "ModelBskyEmbedExternalViewData", found: .Other }
+    }
+}
+
+pub struct ModelBskyEmbedExternalViewArticle {
+    pub r#type: Option<ModelBskyEmbedExternalViewArticleType> = .None,
+    pub r#provider_id: Option<str> = .None,
+    pub r#uri: str,
+    pub r#title: str,
+    pub r#description: str,
+    pub r#created_at: Option<str> = .None,
+    pub r#updated_at: Option<str> = .None,
+    pub r#labels: Option<Vec<ModelAtprotoLabelLabel>> = .None,
+    pub r#associated_refs: Option<Vec<ModelAtprotoRepoStrongRef>> = .None,
+    pub r#associated_profiles: Option<Vec<Nested<ModelBskyActorProfileViewBasic>>> = .None,
+    pub r#image: Option<str> = .None,
+    pub r#publisher: Option<ModelBskyEmbedExternalViewArticlePublication> = .None,
+    pub r#reading_time: Option<i32> = .None,
+    pub r#viewer: Option<ModelBskyEmbedExternalViewArticleViewerState> = .None,
+    pub r#like_count: Option<i32> = .None,
+    pub r#likers: Option<Vec<Nested<ModelBskyActorProfileViewBasic>>> = .None,
+}
+
+impl std.Json for ModelBskyEmbedExternalViewArticle {
+    fn absent() -> ModelBskyEmbedExternalViewArticle fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyEmbedExternalViewArticle", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyEmbedExternalViewArticle fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyEmbedExternalViewArticle fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyEmbedExternalViewArticle {
+            r#type: json_optional<ModelBskyEmbedExternalViewArticleType>(bytes, offsets, depth, "$$type")?,
+            r#provider_id: json_optional<str>(bytes, offsets, depth, "providerId")?,
+            r#uri: json_required<str>(bytes, offsets, depth, "uri", start)?,
+            r#title: json_required<str>(bytes, offsets, depth, "title", start)?,
+            r#description: json_required<str>(bytes, offsets, depth, "description", start)?,
+            r#created_at: json_optional<str>(bytes, offsets, depth, "createdAt")?,
+            r#updated_at: json_optional<str>(bytes, offsets, depth, "updatedAt")?,
+            r#labels: json_optional<Vec<ModelAtprotoLabelLabel>>(bytes, offsets, depth, "labels")?,
+            r#associated_refs: json_optional<Vec<ModelAtprotoRepoStrongRef>>(bytes, offsets, depth, "associatedRefs")?,
+            r#associated_profiles: json_optional<Vec<Nested<ModelBskyActorProfileViewBasic>>>(bytes, offsets, depth, "associatedProfiles")?,
+            r#image: json_optional<str>(bytes, offsets, depth, "image")?,
+            r#publisher: json_optional<ModelBskyEmbedExternalViewArticlePublication>(bytes, offsets, depth, "publisher")?,
+            r#reading_time: json_optional<i32>(bytes, offsets, depth, "readingTime")?,
+            r#viewer: json_optional<ModelBskyEmbedExternalViewArticleViewerState>(bytes, offsets, depth, "viewer")?,
+            r#like_count: json_optional<i32>(bytes, offsets, depth, "likeCount")?,
+            r#likers: json_optional<Vec<Nested<ModelBskyActorProfileViewBasic>>>(bytes, offsets, depth, "likers")?,
+        }
+    }
+    fn to_json(v: ModelBskyEmbedExternalViewArticle, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#type, "$$type", mut out, mut at, mut comma)
+        json_write_some(v.r#provider_id, "providerId", mut out, mut at, mut comma)
+        json_write(v.r#uri, "uri", mut out, mut at, mut comma)
+        json_write(v.r#title, "title", mut out, mut at, mut comma)
+        json_write(v.r#description, "description", mut out, mut at, mut comma)
+        json_write_some(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#updated_at, "updatedAt", mut out, mut at, mut comma)
+        json_write_some(v.r#labels, "labels", mut out, mut at, mut comma)
+        json_write_some(v.r#associated_refs, "associatedRefs", mut out, mut at, mut comma)
+        json_write_some(v.r#associated_profiles, "associatedProfiles", mut out, mut at, mut comma)
+        json_write_some(v.r#image, "image", mut out, mut at, mut comma)
+        json_write_some(v.r#publisher, "publisher", mut out, mut at, mut comma)
+        json_write_some(v.r#reading_time, "readingTime", mut out, mut at, mut comma)
+        json_write_some(v.r#viewer, "viewer", mut out, mut at, mut comma)
+        json_write_some(v.r#like_count, "likeCount", mut out, mut at, mut comma)
+        json_write_some(v.r#likers, "likers", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelBskyEmbedExternalViewArticleType {
+    AppBskyEmbedExternalViewarticle,
+}
+
+pub fn ModelBskyEmbedExternalViewArticleType.wire(value: ModelBskyEmbedExternalViewArticleType) -> str {
+    match value {
+        .AppBskyEmbedExternalViewarticle => "app.bsky.embed.external#viewArticle",
+    }
+}
+
+impl std.Json for ModelBskyEmbedExternalViewArticleType {
+    fn to_json(value: ModelBskyEmbedExternalViewArticleType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyEmbedExternalViewArticleType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelBskyEmbedExternalViewArticleType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyEmbedExternalViewArticleType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyEmbedExternalViewArticleType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "app.bsky.embed.external#viewArticle" => .AppBskyEmbedExternalViewarticle,
+            _ => fail std.json.Bad { at: start, expected: "ModelBskyEmbedExternalViewArticleType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelBskyEmbedExternalViewArticlePublication {
+    pub r#type: Option<ModelBskyEmbedExternalViewArticlePublicationType> = .None,
+    pub r#provider_id: Option<str> = .None,
+    pub r#uri: str,
+    pub r#title: str,
+    pub r#description: str,
+    pub r#created_at: Option<str> = .None,
+    pub r#updated_at: Option<str> = .None,
+    pub r#labels: Option<Vec<ModelAtprotoLabelLabel>> = .None,
+    pub r#associated_refs: Option<Vec<ModelAtprotoRepoStrongRef>> = .None,
+    pub r#associated_profiles: Option<Vec<Nested<ModelBskyActorProfileViewBasic>>> = .None,
+    pub r#logo: Option<str> = .None,
+    pub r#image: Option<str> = .None,
+    pub r#theme: Option<ModelBskyEmbedExternalViewArticlePublicationTheme> = .None,
+    pub r#viewer: Option<ModelBskyEmbedExternalViewArticlePublicationViewerState> = .None,
+    pub r#subscription_count: Option<i32> = .None,
+    pub r#subscribers: Option<Vec<Nested<ModelBskyActorProfileViewBasic>>> = .None,
+}
+
+impl std.Json for ModelBskyEmbedExternalViewArticlePublication {
+    fn absent() -> ModelBskyEmbedExternalViewArticlePublication fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyEmbedExternalViewArticlePublication", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyEmbedExternalViewArticlePublication fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyEmbedExternalViewArticlePublication fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyEmbedExternalViewArticlePublication {
+            r#type: json_optional<ModelBskyEmbedExternalViewArticlePublicationType>(bytes, offsets, depth, "$$type")?,
+            r#provider_id: json_optional<str>(bytes, offsets, depth, "providerId")?,
+            r#uri: json_required<str>(bytes, offsets, depth, "uri", start)?,
+            r#title: json_required<str>(bytes, offsets, depth, "title", start)?,
+            r#description: json_required<str>(bytes, offsets, depth, "description", start)?,
+            r#created_at: json_optional<str>(bytes, offsets, depth, "createdAt")?,
+            r#updated_at: json_optional<str>(bytes, offsets, depth, "updatedAt")?,
+            r#labels: json_optional<Vec<ModelAtprotoLabelLabel>>(bytes, offsets, depth, "labels")?,
+            r#associated_refs: json_optional<Vec<ModelAtprotoRepoStrongRef>>(bytes, offsets, depth, "associatedRefs")?,
+            r#associated_profiles: json_optional<Vec<Nested<ModelBskyActorProfileViewBasic>>>(bytes, offsets, depth, "associatedProfiles")?,
+            r#logo: json_optional<str>(bytes, offsets, depth, "logo")?,
+            r#image: json_optional<str>(bytes, offsets, depth, "image")?,
+            r#theme: json_optional<ModelBskyEmbedExternalViewArticlePublicationTheme>(bytes, offsets, depth, "theme")?,
+            r#viewer: json_optional<ModelBskyEmbedExternalViewArticlePublicationViewerState>(bytes, offsets, depth, "viewer")?,
+            r#subscription_count: json_optional<i32>(bytes, offsets, depth, "subscriptionCount")?,
+            r#subscribers: json_optional<Vec<Nested<ModelBskyActorProfileViewBasic>>>(bytes, offsets, depth, "subscribers")?,
+        }
+    }
+    fn to_json(v: ModelBskyEmbedExternalViewArticlePublication, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#type, "$$type", mut out, mut at, mut comma)
+        json_write_some(v.r#provider_id, "providerId", mut out, mut at, mut comma)
+        json_write(v.r#uri, "uri", mut out, mut at, mut comma)
+        json_write(v.r#title, "title", mut out, mut at, mut comma)
+        json_write(v.r#description, "description", mut out, mut at, mut comma)
+        json_write_some(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#updated_at, "updatedAt", mut out, mut at, mut comma)
+        json_write_some(v.r#labels, "labels", mut out, mut at, mut comma)
+        json_write_some(v.r#associated_refs, "associatedRefs", mut out, mut at, mut comma)
+        json_write_some(v.r#associated_profiles, "associatedProfiles", mut out, mut at, mut comma)
+        json_write_some(v.r#logo, "logo", mut out, mut at, mut comma)
+        json_write_some(v.r#image, "image", mut out, mut at, mut comma)
+        json_write_some(v.r#theme, "theme", mut out, mut at, mut comma)
+        json_write_some(v.r#viewer, "viewer", mut out, mut at, mut comma)
+        json_write_some(v.r#subscription_count, "subscriptionCount", mut out, mut at, mut comma)
+        json_write_some(v.r#subscribers, "subscribers", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelBskyEmbedExternalViewArticlePublicationType {
+    AppBskyEmbedExternalViewarticlepublication,
+}
+
+pub fn ModelBskyEmbedExternalViewArticlePublicationType.wire(value: ModelBskyEmbedExternalViewArticlePublicationType) -> str {
+    match value {
+        .AppBskyEmbedExternalViewarticlepublication => "app.bsky.embed.external#viewArticlePublication",
+    }
+}
+
+impl std.Json for ModelBskyEmbedExternalViewArticlePublicationType {
+    fn to_json(value: ModelBskyEmbedExternalViewArticlePublicationType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyEmbedExternalViewArticlePublicationType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelBskyEmbedExternalViewArticlePublicationType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyEmbedExternalViewArticlePublicationType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyEmbedExternalViewArticlePublicationType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "app.bsky.embed.external#viewArticlePublication" => .AppBskyEmbedExternalViewarticlepublication,
+            _ => fail std.json.Bad { at: start, expected: "ModelBskyEmbedExternalViewArticlePublicationType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelBskyEmbedExternalViewArticlePublicationTheme {
+    pub r#background: Option<str> = .None,
+    pub r#foreground: Option<str> = .None,
+    pub r#accent: Option<str> = .None,
+    pub r#accent_foreground: Option<str> = .None,
+}
+
+impl std.Json for ModelBskyEmbedExternalViewArticlePublicationTheme {
+    fn absent() -> ModelBskyEmbedExternalViewArticlePublicationTheme fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyEmbedExternalViewArticlePublicationTheme", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyEmbedExternalViewArticlePublicationTheme fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyEmbedExternalViewArticlePublicationTheme fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyEmbedExternalViewArticlePublicationTheme {
+            r#background: json_optional<str>(bytes, offsets, depth, "background")?,
+            r#foreground: json_optional<str>(bytes, offsets, depth, "foreground")?,
+            r#accent: json_optional<str>(bytes, offsets, depth, "accent")?,
+            r#accent_foreground: json_optional<str>(bytes, offsets, depth, "accentForeground")?,
+        }
+    }
+    fn to_json(v: ModelBskyEmbedExternalViewArticlePublicationTheme, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#background, "background", mut out, mut at, mut comma)
+        json_write_some(v.r#foreground, "foreground", mut out, mut at, mut comma)
+        json_write_some(v.r#accent, "accent", mut out, mut at, mut comma)
+        json_write_some(v.r#accent_foreground, "accentForeground", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBskyEmbedExternalViewArticlePublicationViewerState {
+    pub r#subscription: Option<str> = .None,
+    pub r#known_subscribers: Option<Vec<Nested<ModelBskyActorProfileViewBasic>>> = .None,
+    pub r#known_subscriber_count: Option<i32> = .None,
+}
+
+impl std.Json for ModelBskyEmbedExternalViewArticlePublicationViewerState {
+    fn absent() -> ModelBskyEmbedExternalViewArticlePublicationViewerState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyEmbedExternalViewArticlePublicationViewerState", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyEmbedExternalViewArticlePublicationViewerState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyEmbedExternalViewArticlePublicationViewerState fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyEmbedExternalViewArticlePublicationViewerState {
+            r#subscription: json_optional<str>(bytes, offsets, depth, "subscription")?,
+            r#known_subscribers: json_optional<Vec<Nested<ModelBskyActorProfileViewBasic>>>(bytes, offsets, depth, "knownSubscribers")?,
+            r#known_subscriber_count: json_optional<i32>(bytes, offsets, depth, "knownSubscriberCount")?,
+        }
+    }
+    fn to_json(v: ModelBskyEmbedExternalViewArticlePublicationViewerState, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#subscription, "subscription", mut out, mut at, mut comma)
+        json_write_some(v.r#known_subscribers, "knownSubscribers", mut out, mut at, mut comma)
+        json_write_some(v.r#known_subscriber_count, "knownSubscriberCount", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBskyEmbedExternalViewArticleViewerState {
+    pub r#like: Option<str> = .None,
+    pub r#known_likers: Option<Vec<Nested<ModelBskyActorProfileViewBasic>>> = .None,
+    pub r#known_liker_count: Option<i32> = .None,
+}
+
+impl std.Json for ModelBskyEmbedExternalViewArticleViewerState {
+    fn absent() -> ModelBskyEmbedExternalViewArticleViewerState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyEmbedExternalViewArticleViewerState", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyEmbedExternalViewArticleViewerState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyEmbedExternalViewArticleViewerState fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyEmbedExternalViewArticleViewerState {
+            r#like: json_optional<str>(bytes, offsets, depth, "like")?,
+            r#known_likers: json_optional<Vec<Nested<ModelBskyActorProfileViewBasic>>>(bytes, offsets, depth, "knownLikers")?,
+            r#known_liker_count: json_optional<i32>(bytes, offsets, depth, "knownLikerCount")?,
+        }
+    }
+    fn to_json(v: ModelBskyEmbedExternalViewArticleViewerState, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#like, "like", mut out, mut at, mut comma)
+        json_write_some(v.r#known_likers, "knownLikers", mut out, mut at, mut comma)
+        json_write_some(v.r#known_liker_count, "knownLikerCount", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBskyEmbedExternalViewGallery {
+    pub r#type: Option<ModelBskyEmbedExternalViewGalleryType> = .None,
+    pub r#provider_id: Option<str> = .None,
+    pub r#uri: str,
+    pub r#title: str,
+    pub r#description: str,
+    pub r#created_at: Option<str> = .None,
+    pub r#updated_at: Option<str> = .None,
+    pub r#labels: Option<Vec<ModelAtprotoLabelLabel>> = .None,
+    pub r#associated_refs: Option<Vec<ModelAtprotoRepoStrongRef>> = .None,
+    pub r#associated_profiles: Option<Vec<Nested<ModelBskyActorProfileViewBasic>>> = .None,
+    pub r#items: Vec<ModelBskyEmbedExternalViewGalleryImage>,
+    pub r#photo_count: Option<i32> = .None,
+    pub r#viewer: Option<ModelBskyEmbedExternalViewGalleryViewerState> = .None,
+    pub r#like_count: Option<i32> = .None,
+    pub r#likers: Option<Vec<Nested<ModelBskyActorProfileViewBasic>>> = .None,
+}
+
+impl std.Json for ModelBskyEmbedExternalViewGallery {
+    fn absent() -> ModelBskyEmbedExternalViewGallery fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyEmbedExternalViewGallery", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyEmbedExternalViewGallery fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyEmbedExternalViewGallery fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyEmbedExternalViewGallery {
+            r#type: json_optional<ModelBskyEmbedExternalViewGalleryType>(bytes, offsets, depth, "$$type")?,
+            r#provider_id: json_optional<str>(bytes, offsets, depth, "providerId")?,
+            r#uri: json_required<str>(bytes, offsets, depth, "uri", start)?,
+            r#title: json_required<str>(bytes, offsets, depth, "title", start)?,
+            r#description: json_required<str>(bytes, offsets, depth, "description", start)?,
+            r#created_at: json_optional<str>(bytes, offsets, depth, "createdAt")?,
+            r#updated_at: json_optional<str>(bytes, offsets, depth, "updatedAt")?,
+            r#labels: json_optional<Vec<ModelAtprotoLabelLabel>>(bytes, offsets, depth, "labels")?,
+            r#associated_refs: json_optional<Vec<ModelAtprotoRepoStrongRef>>(bytes, offsets, depth, "associatedRefs")?,
+            r#associated_profiles: json_optional<Vec<Nested<ModelBskyActorProfileViewBasic>>>(bytes, offsets, depth, "associatedProfiles")?,
+            r#items: json_required<Vec<ModelBskyEmbedExternalViewGalleryImage>>(bytes, offsets, depth, "items", start)?,
+            r#photo_count: json_optional<i32>(bytes, offsets, depth, "photoCount")?,
+            r#viewer: json_optional<ModelBskyEmbedExternalViewGalleryViewerState>(bytes, offsets, depth, "viewer")?,
+            r#like_count: json_optional<i32>(bytes, offsets, depth, "likeCount")?,
+            r#likers: json_optional<Vec<Nested<ModelBskyActorProfileViewBasic>>>(bytes, offsets, depth, "likers")?,
+        }
+    }
+    fn to_json(v: ModelBskyEmbedExternalViewGallery, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#type, "$$type", mut out, mut at, mut comma)
+        json_write_some(v.r#provider_id, "providerId", mut out, mut at, mut comma)
+        json_write(v.r#uri, "uri", mut out, mut at, mut comma)
+        json_write(v.r#title, "title", mut out, mut at, mut comma)
+        json_write(v.r#description, "description", mut out, mut at, mut comma)
+        json_write_some(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#updated_at, "updatedAt", mut out, mut at, mut comma)
+        json_write_some(v.r#labels, "labels", mut out, mut at, mut comma)
+        json_write_some(v.r#associated_refs, "associatedRefs", mut out, mut at, mut comma)
+        json_write_some(v.r#associated_profiles, "associatedProfiles", mut out, mut at, mut comma)
+        json_write(v.r#items, "items", mut out, mut at, mut comma)
+        json_write_some(v.r#photo_count, "photoCount", mut out, mut at, mut comma)
+        json_write_some(v.r#viewer, "viewer", mut out, mut at, mut comma)
+        json_write_some(v.r#like_count, "likeCount", mut out, mut at, mut comma)
+        json_write_some(v.r#likers, "likers", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelBskyEmbedExternalViewGalleryType {
+    AppBskyEmbedExternalViewgallery,
+}
+
+pub fn ModelBskyEmbedExternalViewGalleryType.wire(value: ModelBskyEmbedExternalViewGalleryType) -> str {
+    match value {
+        .AppBskyEmbedExternalViewgallery => "app.bsky.embed.external#viewGallery",
+    }
+}
+
+impl std.Json for ModelBskyEmbedExternalViewGalleryType {
+    fn to_json(value: ModelBskyEmbedExternalViewGalleryType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyEmbedExternalViewGalleryType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelBskyEmbedExternalViewGalleryType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyEmbedExternalViewGalleryType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyEmbedExternalViewGalleryType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "app.bsky.embed.external#viewGallery" => .AppBskyEmbedExternalViewgallery,
+            _ => fail std.json.Bad { at: start, expected: "ModelBskyEmbedExternalViewGalleryType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelBskyEmbedExternalViewGalleryImage {
+    pub r#type: Option<ModelBskyEmbedExternalViewGalleryImageType> = .None,
+    pub r#thumbnail: str,
+    pub r#fullsize: str,
+    pub r#alt: Option<str> = .None,
+    pub r#aspect_ratio: Option<ModelBskyEmbedAspectRatio> = .None,
+}
+
+impl std.Json for ModelBskyEmbedExternalViewGalleryImage {
+    fn absent() -> ModelBskyEmbedExternalViewGalleryImage fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyEmbedExternalViewGalleryImage", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyEmbedExternalViewGalleryImage fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyEmbedExternalViewGalleryImage fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyEmbedExternalViewGalleryImage {
+            r#type: json_optional<ModelBskyEmbedExternalViewGalleryImageType>(bytes, offsets, depth, "$$type")?,
+            r#thumbnail: json_required<str>(bytes, offsets, depth, "thumbnail", start)?,
+            r#fullsize: json_required<str>(bytes, offsets, depth, "fullsize", start)?,
+            r#alt: json_optional<str>(bytes, offsets, depth, "alt")?,
+            r#aspect_ratio: json_optional<ModelBskyEmbedAspectRatio>(bytes, offsets, depth, "aspectRatio")?,
+        }
+    }
+    fn to_json(v: ModelBskyEmbedExternalViewGalleryImage, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#type, "$$type", mut out, mut at, mut comma)
+        json_write(v.r#thumbnail, "thumbnail", mut out, mut at, mut comma)
+        json_write(v.r#fullsize, "fullsize", mut out, mut at, mut comma)
+        json_write_some(v.r#alt, "alt", mut out, mut at, mut comma)
+        json_write_some(v.r#aspect_ratio, "aspectRatio", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelBskyEmbedExternalViewGalleryImageType {
+    AppBskyEmbedExternalViewgalleryimage,
+    Unknown(str),
+}
+
+pub fn ModelBskyEmbedExternalViewGalleryImageType.wire(value: ModelBskyEmbedExternalViewGalleryImageType) -> str {
+    match value {
+        .AppBskyEmbedExternalViewgalleryimage => "app.bsky.embed.external#viewGalleryImage",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelBskyEmbedExternalViewGalleryImageType {
+    fn to_json(value: ModelBskyEmbedExternalViewGalleryImageType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyEmbedExternalViewGalleryImageType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelBskyEmbedExternalViewGalleryImageType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyEmbedExternalViewGalleryImageType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyEmbedExternalViewGalleryImageType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "app.bsky.embed.external#viewGalleryImage" => .AppBskyEmbedExternalViewgalleryimage,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelBskyEmbedAspectRatio {
+    pub r#width: i32,
+    pub r#height: i32,
+}
+
+impl std.Json for ModelBskyEmbedAspectRatio {
+    fn absent() -> ModelBskyEmbedAspectRatio fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyEmbedAspectRatio", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyEmbedAspectRatio fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyEmbedAspectRatio fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyEmbedAspectRatio {
+            r#width: json_required<i32>(bytes, offsets, depth, "width", start)?,
+            r#height: json_required<i32>(bytes, offsets, depth, "height", start)?,
+        }
+    }
+    fn to_json(v: ModelBskyEmbedAspectRatio, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#width, "width", mut out, mut at, mut comma)
+        json_write(v.r#height, "height", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBskyEmbedExternalViewGalleryViewerState {
+    pub r#like: Option<str> = .None,
+    pub r#known_likers: Option<Vec<Nested<ModelBskyActorProfileViewBasic>>> = .None,
+    pub r#known_liker_count: Option<i32> = .None,
+}
+
+impl std.Json for ModelBskyEmbedExternalViewGalleryViewerState {
+    fn absent() -> ModelBskyEmbedExternalViewGalleryViewerState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyEmbedExternalViewGalleryViewerState", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyEmbedExternalViewGalleryViewerState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyEmbedExternalViewGalleryViewerState fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyEmbedExternalViewGalleryViewerState {
+            r#like: json_optional<str>(bytes, offsets, depth, "like")?,
+            r#known_likers: json_optional<Vec<Nested<ModelBskyActorProfileViewBasic>>>(bytes, offsets, depth, "knownLikers")?,
+            r#known_liker_count: json_optional<i32>(bytes, offsets, depth, "knownLikerCount")?,
+        }
+    }
+    fn to_json(v: ModelBskyEmbedExternalViewGalleryViewerState, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#like, "like", mut out, mut at, mut comma)
+        json_write_some(v.r#known_likers, "knownLikers", mut out, mut at, mut comma)
+        json_write_some(v.r#known_liker_count, "knownLikerCount", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBskyEmbedExternalViewLivestream {
+    pub r#type: Option<ModelBskyEmbedExternalViewLivestreamType> = .None,
+    pub r#provider_id: Option<str> = .None,
+    pub r#uri: str,
+    pub r#title: str,
+    pub r#description: str,
+    pub r#created_at: Option<str> = .None,
+    pub r#updated_at: Option<str> = .None,
+    pub r#labels: Option<Vec<ModelAtprotoLabelLabel>> = .None,
+    pub r#associated_refs: Option<Vec<ModelAtprotoRepoStrongRef>> = .None,
+    pub r#associated_profiles: Option<Vec<Nested<ModelBskyActorProfileViewBasic>>> = .None,
+    pub r#image: Option<str> = .None,
+    pub r#active: bool,
+    pub r#started_at: Option<str> = .None,
+    pub r#ended_at: Option<str> = .None,
+    pub r#last_seen_at: Option<str> = .None,
+}
+
+impl std.Json for ModelBskyEmbedExternalViewLivestream {
+    fn absent() -> ModelBskyEmbedExternalViewLivestream fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyEmbedExternalViewLivestream", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyEmbedExternalViewLivestream fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyEmbedExternalViewLivestream fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyEmbedExternalViewLivestream {
+            r#type: json_optional<ModelBskyEmbedExternalViewLivestreamType>(bytes, offsets, depth, "$$type")?,
+            r#provider_id: json_optional<str>(bytes, offsets, depth, "providerId")?,
+            r#uri: json_required<str>(bytes, offsets, depth, "uri", start)?,
+            r#title: json_required<str>(bytes, offsets, depth, "title", start)?,
+            r#description: json_required<str>(bytes, offsets, depth, "description", start)?,
+            r#created_at: json_optional<str>(bytes, offsets, depth, "createdAt")?,
+            r#updated_at: json_optional<str>(bytes, offsets, depth, "updatedAt")?,
+            r#labels: json_optional<Vec<ModelAtprotoLabelLabel>>(bytes, offsets, depth, "labels")?,
+            r#associated_refs: json_optional<Vec<ModelAtprotoRepoStrongRef>>(bytes, offsets, depth, "associatedRefs")?,
+            r#associated_profiles: json_optional<Vec<Nested<ModelBskyActorProfileViewBasic>>>(bytes, offsets, depth, "associatedProfiles")?,
+            r#image: json_optional<str>(bytes, offsets, depth, "image")?,
+            r#active: json_required<bool>(bytes, offsets, depth, "active", start)?,
+            r#started_at: json_optional<str>(bytes, offsets, depth, "startedAt")?,
+            r#ended_at: json_optional<str>(bytes, offsets, depth, "endedAt")?,
+            r#last_seen_at: json_optional<str>(bytes, offsets, depth, "lastSeenAt")?,
+        }
+    }
+    fn to_json(v: ModelBskyEmbedExternalViewLivestream, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#type, "$$type", mut out, mut at, mut comma)
+        json_write_some(v.r#provider_id, "providerId", mut out, mut at, mut comma)
+        json_write(v.r#uri, "uri", mut out, mut at, mut comma)
+        json_write(v.r#title, "title", mut out, mut at, mut comma)
+        json_write(v.r#description, "description", mut out, mut at, mut comma)
+        json_write_some(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#updated_at, "updatedAt", mut out, mut at, mut comma)
+        json_write_some(v.r#labels, "labels", mut out, mut at, mut comma)
+        json_write_some(v.r#associated_refs, "associatedRefs", mut out, mut at, mut comma)
+        json_write_some(v.r#associated_profiles, "associatedProfiles", mut out, mut at, mut comma)
+        json_write_some(v.r#image, "image", mut out, mut at, mut comma)
+        json_write(v.r#active, "active", mut out, mut at, mut comma)
+        json_write_some(v.r#started_at, "startedAt", mut out, mut at, mut comma)
+        json_write_some(v.r#ended_at, "endedAt", mut out, mut at, mut comma)
+        json_write_some(v.r#last_seen_at, "lastSeenAt", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelBskyEmbedExternalViewLivestreamType {
+    AppBskyEmbedExternalViewlivestream,
+}
+
+pub fn ModelBskyEmbedExternalViewLivestreamType.wire(value: ModelBskyEmbedExternalViewLivestreamType) -> str {
+    match value {
+        .AppBskyEmbedExternalViewlivestream => "app.bsky.embed.external#viewLivestream",
+    }
+}
+
+impl std.Json for ModelBskyEmbedExternalViewLivestreamType {
+    fn to_json(value: ModelBskyEmbedExternalViewLivestreamType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyEmbedExternalViewLivestreamType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelBskyEmbedExternalViewLivestreamType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyEmbedExternalViewLivestreamType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyEmbedExternalViewLivestreamType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "app.bsky.embed.external#viewLivestream" => .AppBskyEmbedExternalViewlivestream,
+            _ => fail std.json.Bad { at: start, expected: "ModelBskyEmbedExternalViewLivestreamType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelBskyActorProfileLinkView {
+    pub r#uri: str,
+    pub r#cid: str,
+    pub r#url: str,
+    pub r#title: Option<str> = .None,
+    pub r#icon: Option<str> = .None,
+    pub r#labels: Option<Vec<ModelAtprotoLabelLabel>> = .None,
+}
+
+impl std.Json for ModelBskyActorProfileLinkView {
+    fn absent() -> ModelBskyActorProfileLinkView fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBskyActorProfileLinkView", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBskyActorProfileLinkView fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBskyActorProfileLinkView fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBskyActorProfileLinkView {
+            r#uri: json_required<str>(bytes, offsets, depth, "uri", start)?,
+            r#cid: json_required<str>(bytes, offsets, depth, "cid", start)?,
+            r#url: json_required<str>(bytes, offsets, depth, "url", start)?,
+            r#title: json_optional<str>(bytes, offsets, depth, "title")?,
+            r#icon: json_optional<str>(bytes, offsets, depth, "icon")?,
+            r#labels: json_optional<Vec<ModelAtprotoLabelLabel>>(bytes, offsets, depth, "labels")?,
+        }
+    }
+    fn to_json(v: ModelBskyActorProfileLinkView, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#uri, "uri", mut out, mut at, mut comma)
+        json_write(v.r#cid, "cid", mut out, mut at, mut comma)
+        json_write(v.r#url, "url", mut out, mut at, mut comma)
+        json_write_some(v.r#title, "title", mut out, mut at, mut comma)
+        json_write_some(v.r#icon, "icon", mut out, mut at, mut comma)
+        json_write_some(v.r#labels, "labels", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelQueueView {
+    pub r#id: i32,
+    pub r#name: str,
+    pub r#subject_types: Option<Vec<str>> = .None,
+    pub r#collection: Option<str> = .None,
+    pub r#report_types: Option<Vec<str>> = .None,
+    pub r#reporter_tags: Option<Vec<str>> = .None,
+    pub r#account_tags: Option<Vec<str>> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#recommended_policies: Option<Vec<str>> = .None,
+    pub r#recommended_labels: Option<Vec<str>> = .None,
+    pub r#created_by: str,
+    pub r#created_at: str,
+    pub r#updated_at: str,
+    pub r#enabled: bool,
+    pub r#deleted_at: Option<str> = .None,
+    pub r#stats: ModelQueueStats,
+    pub r#strict_access: Option<bool> = .None,
+}
+
+impl std.Json for ModelQueueView {
+    fn absent() -> ModelQueueView fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelQueueView", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelQueueView fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelQueueView fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelQueueView {
+            r#id: json_required<i32>(bytes, offsets, depth, "id", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#subject_types: json_optional<Vec<str>>(bytes, offsets, depth, "subjectTypes")?,
+            r#collection: json_optional<str>(bytes, offsets, depth, "collection")?,
+            r#report_types: json_optional<Vec<str>>(bytes, offsets, depth, "reportTypes")?,
+            r#reporter_tags: json_optional<Vec<str>>(bytes, offsets, depth, "reporterTags")?,
+            r#account_tags: json_optional<Vec<str>>(bytes, offsets, depth, "accountTags")?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#recommended_policies: json_optional<Vec<str>>(bytes, offsets, depth, "recommendedPolicies")?,
+            r#recommended_labels: json_optional<Vec<str>>(bytes, offsets, depth, "recommendedLabels")?,
+            r#created_by: json_required<str>(bytes, offsets, depth, "createdBy", start)?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "createdAt", start)?,
+            r#updated_at: json_required<str>(bytes, offsets, depth, "updatedAt", start)?,
+            r#enabled: json_required<bool>(bytes, offsets, depth, "enabled", start)?,
+            r#deleted_at: json_optional<str>(bytes, offsets, depth, "deletedAt")?,
+            r#stats: json_required<ModelQueueStats>(bytes, offsets, depth, "stats", start)?,
+            r#strict_access: json_optional<bool>(bytes, offsets, depth, "strictAccess")?,
+        }
+    }
+    fn to_json(v: ModelQueueView, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#subject_types, "subjectTypes", mut out, mut at, mut comma)
+        json_write_some(v.r#collection, "collection", mut out, mut at, mut comma)
+        json_write_some(v.r#report_types, "reportTypes", mut out, mut at, mut comma)
+        json_write_some(v.r#reporter_tags, "reporterTags", mut out, mut at, mut comma)
+        json_write_some(v.r#account_tags, "accountTags", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write_some(v.r#recommended_policies, "recommendedPolicies", mut out, mut at, mut comma)
+        json_write_some(v.r#recommended_labels, "recommendedLabels", mut out, mut at, mut comma)
+        json_write(v.r#created_by, "createdBy", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write(v.r#updated_at, "updatedAt", mut out, mut at, mut comma)
+        json_write(v.r#enabled, "enabled", mut out, mut at, mut comma)
+        json_write_some(v.r#deleted_at, "deletedAt", mut out, mut at, mut comma)
+        json_write(v.r#stats, "stats", mut out, mut at, mut comma)
+        json_write_some(v.r#strict_access, "strictAccess", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelQueueStats {
+    pub r#pending_count: Option<i32> = .None,
+    pub r#closure_target_overdue_count: Option<i32> = .None,
+    pub r#closure_target_met_count: Option<i32> = .None,
+    pub r#closure_target_missed_count: Option<i32> = .None,
+    pub r#closure_target_met_rate: Option<i32> = .None,
+    pub r#closed_count: Option<i32> = .None,
+    pub r#actioned_count: Option<i32> = .None,
+    pub r#acknowledged_count: Option<i32> = .None,
+    pub r#escalated_count: Option<i32> = .None,
+    pub r#inbound_count: Option<i32> = .None,
+    pub r#label_action_count: Option<i32> = .None,
+    pub r#tag_action_count: Option<i32> = .None,
+    pub r#takedown_action_count: Option<i32> = .None,
+    pub r#aht_duration_sec: Option<i32> = .None,
+    pub r#aht_sample_count: Option<i32> = .None,
+    pub r#resolution_duration_sec: Option<i32> = .None,
+    pub r#resolution_sample_count: Option<i32> = .None,
+    pub r#action_rate: Option<i32> = .None,
+    pub r#avg_handling_time_sec: Option<i32> = .None,
+    pub r#avg_resolution_time_sec: Option<i32> = .None,
+    pub r#last_updated: Option<str> = .None,
+}
+
+impl std.Json for ModelQueueStats {
+    fn absent() -> ModelQueueStats fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelQueueStats", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelQueueStats fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelQueueStats fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelQueueStats {
+            r#pending_count: json_optional<i32>(bytes, offsets, depth, "pendingCount")?,
+            r#closure_target_overdue_count: json_optional<i32>(bytes, offsets, depth, "closureTargetOverdueCount")?,
+            r#closure_target_met_count: json_optional<i32>(bytes, offsets, depth, "closureTargetMetCount")?,
+            r#closure_target_missed_count: json_optional<i32>(bytes, offsets, depth, "closureTargetMissedCount")?,
+            r#closure_target_met_rate: json_optional<i32>(bytes, offsets, depth, "closureTargetMetRate")?,
+            r#closed_count: json_optional<i32>(bytes, offsets, depth, "closedCount")?,
+            r#actioned_count: json_optional<i32>(bytes, offsets, depth, "actionedCount")?,
+            r#acknowledged_count: json_optional<i32>(bytes, offsets, depth, "acknowledgedCount")?,
+            r#escalated_count: json_optional<i32>(bytes, offsets, depth, "escalatedCount")?,
+            r#inbound_count: json_optional<i32>(bytes, offsets, depth, "inboundCount")?,
+            r#label_action_count: json_optional<i32>(bytes, offsets, depth, "labelActionCount")?,
+            r#tag_action_count: json_optional<i32>(bytes, offsets, depth, "tagActionCount")?,
+            r#takedown_action_count: json_optional<i32>(bytes, offsets, depth, "takedownActionCount")?,
+            r#aht_duration_sec: json_optional<i32>(bytes, offsets, depth, "ahtDurationSec")?,
+            r#aht_sample_count: json_optional<i32>(bytes, offsets, depth, "ahtSampleCount")?,
+            r#resolution_duration_sec: json_optional<i32>(bytes, offsets, depth, "resolutionDurationSec")?,
+            r#resolution_sample_count: json_optional<i32>(bytes, offsets, depth, "resolutionSampleCount")?,
+            r#action_rate: json_optional<i32>(bytes, offsets, depth, "actionRate")?,
+            r#avg_handling_time_sec: json_optional<i32>(bytes, offsets, depth, "avgHandlingTimeSec")?,
+            r#avg_resolution_time_sec: json_optional<i32>(bytes, offsets, depth, "avgResolutionTimeSec")?,
+            r#last_updated: json_optional<str>(bytes, offsets, depth, "lastUpdated")?,
+        }
+    }
+    fn to_json(v: ModelQueueStats, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#pending_count, "pendingCount", mut out, mut at, mut comma)
+        json_write_some(v.r#closure_target_overdue_count, "closureTargetOverdueCount", mut out, mut at, mut comma)
+        json_write_some(v.r#closure_target_met_count, "closureTargetMetCount", mut out, mut at, mut comma)
+        json_write_some(v.r#closure_target_missed_count, "closureTargetMissedCount", mut out, mut at, mut comma)
+        json_write_some(v.r#closure_target_met_rate, "closureTargetMetRate", mut out, mut at, mut comma)
+        json_write_some(v.r#closed_count, "closedCount", mut out, mut at, mut comma)
+        json_write_some(v.r#actioned_count, "actionedCount", mut out, mut at, mut comma)
+        json_write_some(v.r#acknowledged_count, "acknowledgedCount", mut out, mut at, mut comma)
+        json_write_some(v.r#escalated_count, "escalatedCount", mut out, mut at, mut comma)
+        json_write_some(v.r#inbound_count, "inboundCount", mut out, mut at, mut comma)
+        json_write_some(v.r#label_action_count, "labelActionCount", mut out, mut at, mut comma)
+        json_write_some(v.r#tag_action_count, "tagActionCount", mut out, mut at, mut comma)
+        json_write_some(v.r#takedown_action_count, "takedownActionCount", mut out, mut at, mut comma)
+        json_write_some(v.r#aht_duration_sec, "ahtDurationSec", mut out, mut at, mut comma)
+        json_write_some(v.r#aht_sample_count, "ahtSampleCount", mut out, mut at, mut comma)
+        json_write_some(v.r#resolution_duration_sec, "resolutionDurationSec", mut out, mut at, mut comma)
+        json_write_some(v.r#resolution_sample_count, "resolutionSampleCount", mut out, mut at, mut comma)
+        json_write_some(v.r#action_rate, "actionRate", mut out, mut at, mut comma)
+        json_write_some(v.r#avg_handling_time_sec, "avgHandlingTimeSec", mut out, mut at, mut comma)
+        json_write_some(v.r#avg_resolution_time_sec, "avgResolutionTimeSec", mut out, mut at, mut comma)
+        json_write_some(v.r#last_updated, "lastUpdated", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCreateQueueResponse {
+    pub r#queue: ModelQueueView,
+}
+
+impl std.Json for ModelCreateQueueResponse {
+    fn absent() -> ModelCreateQueueResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateQueueResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateQueueResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateQueueResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateQueueResponse {
+            r#queue: json_required<ModelQueueView>(bytes, offsets, depth, "queue", start)?,
+        }
+    }
+    fn to_json(v: ModelCreateQueueResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#queue, "queue", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteQueueResponse {
+    pub r#deleted: bool,
+    pub r#reports_migrated: Option<i32> = .None,
+}
+
+impl std.Json for ModelDeleteQueueResponse {
+    fn absent() -> ModelDeleteQueueResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteQueueResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteQueueResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteQueueResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteQueueResponse {
+            r#deleted: json_required<bool>(bytes, offsets, depth, "deleted", start)?,
+            r#reports_migrated: json_optional<i32>(bytes, offsets, depth, "reportsMigrated")?,
+        }
+    }
+    fn to_json(v: ModelDeleteQueueResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#deleted, "deleted", mut out, mut at, mut comma)
+        json_write_some(v.r#reports_migrated, "reportsMigrated", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetAssignmentsResponse {
+    pub r#cursor: Option<str> = .None,
+    pub r#assignments: Vec<ModelAssignmentView>,
+}
+
+impl std.Json for ModelGetAssignmentsResponse {
+    fn absent() -> ModelGetAssignmentsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetAssignmentsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetAssignmentsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetAssignmentsResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetAssignmentsResponse {
+            r#cursor: json_optional<str>(bytes, offsets, depth, "cursor")?,
+            r#assignments: json_required<Vec<ModelAssignmentView>>(bytes, offsets, depth, "assignments", start)?,
+        }
+    }
+    fn to_json(v: ModelGetAssignmentsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#cursor, "cursor", mut out, mut at, mut comma)
+        json_write(v.r#assignments, "assignments", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListQueuesResponse {
+    pub r#cursor: Option<str> = .None,
+    pub r#queues: Vec<ModelQueueView>,
+}
+
+impl std.Json for ModelListQueuesResponse {
+    fn absent() -> ModelListQueuesResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListQueuesResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListQueuesResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListQueuesResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListQueuesResponse {
+            r#cursor: json_optional<str>(bytes, offsets, depth, "cursor")?,
+            r#queues: json_required<Vec<ModelQueueView>>(bytes, offsets, depth, "queues", start)?,
+        }
+    }
+    fn to_json(v: ModelListQueuesResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#cursor, "cursor", mut out, mut at, mut comma)
+        json_write(v.r#queues, "queues", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelRouteReportsResponse {
+    pub r#assigned: i32,
+    pub r#unmatched: i32,
+}
+
+impl std.Json for ModelRouteReportsResponse {
+    fn absent() -> ModelRouteReportsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRouteReportsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRouteReportsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRouteReportsResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelRouteReportsResponse {
+            r#assigned: json_required<i32>(bytes, offsets, depth, "assigned", start)?,
+            r#unmatched: json_required<i32>(bytes, offsets, depth, "unmatched", start)?,
+        }
+    }
+    fn to_json(v: ModelRouteReportsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#assigned, "assigned", mut out, mut at, mut comma)
+        json_write(v.r#unmatched, "unmatched", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUnassignModeratorResponse {
+}
+
+impl std.Json for ModelUnassignModeratorResponse {
+    fn absent() -> ModelUnassignModeratorResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUnassignModeratorResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUnassignModeratorResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUnassignModeratorResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelUnassignModeratorResponse {
+        }
+    }
+    fn to_json(v: ModelUnassignModeratorResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateQueueResponse {
+    pub r#queue: ModelQueueView,
+}
+
+impl std.Json for ModelUpdateQueueResponse {
+    fn absent() -> ModelUpdateQueueResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateQueueResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateQueueResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateQueueResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateQueueResponse {
+            r#queue: json_required<ModelQueueView>(bytes, offsets, depth, "queue", start)?,
+        }
+    }
+    fn to_json(v: ModelUpdateQueueResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#queue, "queue", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /xrpc/tools.ozone.queue.assignModerator
+pub struct AssignModeratorRequest {
+    pub r#atproto_proxy: Option<str> = .None,
+    pub r#queue_id: i32,
+    pub r#did: str,
+}
+
+pub fn prepare_assign_moderator(input: AssignModeratorRequest) -> Request {
+    let path = "/xrpc/tools.ozone.queue.assignModerator"
+    let headers: Vec<Header> = []
+    if input.r#atproto_proxy is .Some(v) { headers.push(Header { name: "atproto-proxy", value: v.clone() }) }
+    let body = "{"
+    add_member(mut body, "queueId", std.json.encode(input.r#queue_id))
+    add_member(mut body, "did", std.json.encode(input.r#did))
+    body.push("}")
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum AssignModeratorError { InvalidAssignment, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// bluesky ozone-queue.assignModerator (POST /xrpc/tools.ozone.queue.assignModerator)
+pub fn r#assign_moderator(client: Client, input: AssignModeratorRequest) -> ModelAssignmentView
+    needs { Transport } fails { AssignModeratorError } {
+    let req = prepare_assign_moderator(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if fault_matches(fault_text(details, ["/error"]), "InvalidAssignment", false) { fail .InvalidAssignment }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelAssignmentView>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /xrpc/tools.ozone.queue.createQueue
+pub struct CreateQueueRequest {
+    pub r#atproto_proxy: Option<str> = .None,
+    pub r#name: str,
+    pub r#subject_types: Option<Vec<str>> = .None,
+    pub r#collection: Option<str> = .None,
+    pub r#report_types: Option<Vec<str>> = .None,
+    pub r#reporter_tags: Option<Vec<str>> = .None,
+    pub r#account_tags: Option<Vec<str>> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#recommended_policies: Option<Vec<str>> = .None,
+    pub r#recommended_labels: Option<Vec<str>> = .None,
+    pub r#strict_access: Option<bool> = .None,
+}
+
+pub fn prepare_create_queue(input: CreateQueueRequest) -> Request {
+    let path = "/xrpc/tools.ozone.queue.createQueue"
+    let headers: Vec<Header> = []
+    if input.r#atproto_proxy is .Some(v) { headers.push(Header { name: "atproto-proxy", value: v.clone() }) }
+    let body = "{"
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    if input.r#subject_types is .Some(v) { add_member(mut body, "subjectTypes", std.json.encode(v)) }
+    if input.r#collection is .Some(v) { add_member(mut body, "collection", std.json.encode(v)) }
+    if input.r#report_types is .Some(v) { add_member(mut body, "reportTypes", std.json.encode(v)) }
+    if input.r#reporter_tags is .Some(v) { add_member(mut body, "reporterTags", std.json.encode(v)) }
+    if input.r#account_tags is .Some(v) { add_member(mut body, "accountTags", std.json.encode(v)) }
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    if input.r#recommended_policies is .Some(v) { add_member(mut body, "recommendedPolicies", std.json.encode(v)) }
+    if input.r#recommended_labels is .Some(v) { add_member(mut body, "recommendedLabels", std.json.encode(v)) }
+    if input.r#strict_access is .Some(v) { add_member(mut body, "strictAccess", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum CreateQueueError { InvalidRecommendedPolicies, ConflictingQueue, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// bluesky ozone-queue.createQueue (POST /xrpc/tools.ozone.queue.createQueue)
+pub fn r#create_queue(client: Client, input: CreateQueueRequest) -> ModelCreateQueueResponse
+    needs { Transport } fails { CreateQueueError } {
+    let req = prepare_create_queue(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if fault_matches(fault_text(details, ["/error"]), "InvalidRecommendedPolicies", false) { fail .InvalidRecommendedPolicies }
+            if fault_matches(fault_text(details, ["/error"]), "ConflictingQueue", false) { fail .ConflictingQueue }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCreateQueueResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /xrpc/tools.ozone.queue.deleteQueue
+pub struct DeleteQueueRequest {
+    pub r#atproto_proxy: Option<str> = .None,
+    pub r#queue_id: i32,
+    pub r#migrate_to_queue_id: Option<i32> = .None,
+}
+
+pub fn prepare_delete_queue(input: DeleteQueueRequest) -> Request {
+    let path = "/xrpc/tools.ozone.queue.deleteQueue"
+    let headers: Vec<Header> = []
+    if input.r#atproto_proxy is .Some(v) { headers.push(Header { name: "atproto-proxy", value: v.clone() }) }
+    let body = "{"
+    add_member(mut body, "queueId", std.json.encode(input.r#queue_id))
+    if input.r#migrate_to_queue_id is .Some(v) { add_member(mut body, "migrateToQueueId", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum DeleteQueueError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// bluesky ozone-queue.deleteQueue (POST /xrpc/tools.ozone.queue.deleteQueue)
+pub fn r#delete_queue(client: Client, input: DeleteQueueRequest) -> ModelDeleteQueueResponse
+    needs { Transport } fails { DeleteQueueError } {
+    let req = prepare_delete_queue(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelDeleteQueueResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /xrpc/tools.ozone.queue.getAssignments
+pub struct GetAssignmentsRequest {
+    pub r#only_active: Option<bool> = .None,
+    pub r#queue_ids: Option<Vec<i32>> = .None,
+    pub r#dids: Option<Vec<str>> = .None,
+    pub r#limit: Option<i32> = .None,
+    pub r#cursor: Option<str> = .None,
+    pub r#atproto_proxy: Option<str> = .None,
+}
+
+pub fn prepare_get_assignments(input: GetAssignmentsRequest) -> Request {
+    let path = "/xrpc/tools.ozone.queue.getAssignments"
+    if input.r#only_active is .Some(v) { append_query_param(mut path, "onlyActive", std.json.encode(v)) }
+    if input.r#queue_ids is .Some(v) { for item in v { append_query_param(mut path, "queueIds", std.json.encode(item)) } }
+    if input.r#dids is .Some(v) { for item in v { append_query_param(mut path, "dids", item) } }
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    if input.r#cursor is .Some(v) { append_query_param(mut path, "cursor", v) }
+    let headers: Vec<Header> = []
+    if input.r#atproto_proxy is .Some(v) { headers.push(Header { name: "atproto-proxy", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum GetAssignmentsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// bluesky ozone-queue.getAssignments (GET /xrpc/tools.ozone.queue.getAssignments)
+pub fn r#get_assignments(client: Client, input: GetAssignmentsRequest) -> ModelGetAssignmentsResponse
+    needs { Transport } fails { GetAssignmentsError } {
+    let req = prepare_get_assignments(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetAssignmentsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /xrpc/tools.ozone.queue.listQueues
+pub struct ListQueuesRequest {
+    pub r#enabled: Option<bool> = .None,
+    pub r#subject_type: Option<str> = .None,
+    pub r#collection: Option<str> = .None,
+    pub r#report_types: Option<Vec<str>> = .None,
+    pub r#limit: Option<i32> = .None,
+    pub r#cursor: Option<str> = .None,
+    pub r#atproto_proxy: Option<str> = .None,
+}
+
+pub fn prepare_list_queues(input: ListQueuesRequest) -> Request {
+    let path = "/xrpc/tools.ozone.queue.listQueues"
+    if input.r#enabled is .Some(v) { append_query_param(mut path, "enabled", std.json.encode(v)) }
+    if input.r#subject_type is .Some(v) { append_query_param(mut path, "subjectType", v) }
+    if input.r#collection is .Some(v) { append_query_param(mut path, "collection", v) }
+    if input.r#report_types is .Some(v) { for item in v { append_query_param(mut path, "reportTypes", item) } }
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    if input.r#cursor is .Some(v) { append_query_param(mut path, "cursor", v) }
+    let headers: Vec<Header> = []
+    if input.r#atproto_proxy is .Some(v) { headers.push(Header { name: "atproto-proxy", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum ListQueuesError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// bluesky ozone-queue.listQueues (GET /xrpc/tools.ozone.queue.listQueues)
+pub fn r#list_queues(client: Client, input: ListQueuesRequest) -> ModelListQueuesResponse
+    needs { Transport } fails { ListQueuesError } {
+    let req = prepare_list_queues(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListQueuesResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /xrpc/tools.ozone.queue.routeReports
+pub struct RouteReportsRequest {
+    pub r#atproto_proxy: Option<str> = .None,
+    pub r#start_report_id: i32,
+    pub r#end_report_id: i32,
+}
+
+pub fn prepare_route_reports(input: RouteReportsRequest) -> Request {
+    let path = "/xrpc/tools.ozone.queue.routeReports"
+    let headers: Vec<Header> = []
+    if input.r#atproto_proxy is .Some(v) { headers.push(Header { name: "atproto-proxy", value: v.clone() }) }
+    let body = "{"
+    add_member(mut body, "startReportId", std.json.encode(input.r#start_report_id))
+    add_member(mut body, "endReportId", std.json.encode(input.r#end_report_id))
+    body.push("}")
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum RouteReportsError { OutOfRange, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// bluesky ozone-queue.routeReports (POST /xrpc/tools.ozone.queue.routeReports)
+pub fn r#route_reports(client: Client, input: RouteReportsRequest) -> ModelRouteReportsResponse
+    needs { Transport } fails { RouteReportsError } {
+    let req = prepare_route_reports(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if fault_matches(fault_text(details, ["/error"]), "OutOfRange", false) { fail .OutOfRange }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelRouteReportsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /xrpc/tools.ozone.queue.unassignModerator
+pub struct UnassignModeratorRequest {
+    pub r#atproto_proxy: Option<str> = .None,
+    pub r#queue_id: i32,
+    pub r#did: str,
+}
+
+pub fn prepare_unassign_moderator(input: UnassignModeratorRequest) -> Request {
+    let path = "/xrpc/tools.ozone.queue.unassignModerator"
+    let headers: Vec<Header> = []
+    if input.r#atproto_proxy is .Some(v) { headers.push(Header { name: "atproto-proxy", value: v.clone() }) }
+    let body = "{"
+    add_member(mut body, "queueId", std.json.encode(input.r#queue_id))
+    add_member(mut body, "did", std.json.encode(input.r#did))
+    body.push("}")
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum UnassignModeratorError { InvalidAssignment, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// bluesky ozone-queue.unassignModerator (POST /xrpc/tools.ozone.queue.unassignModerator)
+pub fn r#unassign_moderator(client: Client, input: UnassignModeratorRequest) -> ModelUnassignModeratorResponse
+    needs { Transport } fails { UnassignModeratorError } {
+    let req = prepare_unassign_moderator(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if fault_matches(fault_text(details, ["/error"]), "InvalidAssignment", false) { fail .InvalidAssignment }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelUnassignModeratorResponse>("{}")? } else { std.json.decode<ModelUnassignModeratorResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /xrpc/tools.ozone.queue.updateQueue
+pub struct UpdateQueueRequest {
+    pub r#atproto_proxy: Option<str> = .None,
+    pub r#queue_id: i32,
+    pub r#name: Option<str> = .None,
+    pub r#enabled: Option<bool> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#recommended_policies: Option<Vec<str>> = .None,
+    pub r#recommended_labels: Option<Vec<str>> = .None,
+    pub r#strict_access: Option<bool> = .None,
+}
+
+pub fn prepare_update_queue(input: UpdateQueueRequest) -> Request {
+    let path = "/xrpc/tools.ozone.queue.updateQueue"
+    let headers: Vec<Header> = []
+    if input.r#atproto_proxy is .Some(v) { headers.push(Header { name: "atproto-proxy", value: v.clone() }) }
+    let body = "{"
+    add_member(mut body, "queueId", std.json.encode(input.r#queue_id))
+    if input.r#name is .Some(v) { add_member(mut body, "name", std.json.encode(v)) }
+    if input.r#enabled is .Some(v) { add_member(mut body, "enabled", std.json.encode(v)) }
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    if input.r#recommended_policies is .Some(v) { add_member(mut body, "recommendedPolicies", std.json.encode(v)) }
+    if input.r#recommended_labels is .Some(v) { add_member(mut body, "recommendedLabels", std.json.encode(v)) }
+    if input.r#strict_access is .Some(v) { add_member(mut body, "strictAccess", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum UpdateQueueError { InvalidRecommendedPolicies, ConflictingQueue, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// bluesky ozone-queue.updateQueue (POST /xrpc/tools.ozone.queue.updateQueue)
+pub fn r#update_queue(client: Client, input: UpdateQueueRequest) -> ModelUpdateQueueResponse
+    needs { Transport } fails { UpdateQueueError } {
+    let req = prepare_update_queue(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if fault_matches(fault_text(details, ["/error"]), "InvalidRecommendedPolicies", false) { fail .InvalidRecommendedPolicies }
+            if fault_matches(fault_text(details, ["/error"]), "ConflictingQueue", false) { fail .ConflictingQueue }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelUpdateQueueResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

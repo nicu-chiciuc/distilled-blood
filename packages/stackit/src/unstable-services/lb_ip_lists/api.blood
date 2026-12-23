@@ -1,0 +1,474 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace stackit.unstable.lb_ip_lists
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetIpListResponse {
+    pub r#content_hash: Option<str> = .None,
+    pub r#labels: Option<Map<str, str>> = .None,
+    pub r#name: str,
+    pub r#number_of_ips: Option<i32> = .None,
+    pub r#usage: Option<ModelIpListUsage> = .None,
+}
+
+impl std.Json for ModelGetIpListResponse {
+    fn absent() -> ModelGetIpListResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetIpListResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetIpListResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetIpListResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetIpListResponse {
+            r#content_hash: json_optional<str>(bytes, offsets, depth, "contentHash")?,
+            r#labels: json_optional<Map<str, str>>(bytes, offsets, depth, "labels")?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#number_of_ips: json_optional<i32>(bytes, offsets, depth, "numberOfIps")?,
+            r#usage: json_optional<ModelIpListUsage>(bytes, offsets, depth, "usage")?,
+        }
+    }
+    fn to_json(v: ModelGetIpListResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#content_hash, "contentHash", mut out, mut at, mut comma)
+        json_write_some(v.r#labels, "labels", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#number_of_ips, "numberOfIps", mut out, mut at, mut comma)
+        json_write_some(v.r#usage, "usage", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelIpListUsage {
+    pub r#count: Option<i32> = .None,
+    pub r#items: Option<Vec<str>> = .None,
+}
+
+impl std.Json for ModelIpListUsage {
+    fn absent() -> ModelIpListUsage fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelIpListUsage", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelIpListUsage fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelIpListUsage fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelIpListUsage {
+            r#count: json_optional<i32>(bytes, offsets, depth, "count")?,
+            r#items: json_optional<Vec<str>>(bytes, offsets, depth, "items")?,
+        }
+    }
+    fn to_json(v: ModelIpListUsage, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#count, "count", mut out, mut at, mut comma)
+        json_write_some(v.r#items, "items", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetQuotaResponse {
+    pub r#project_id: Option<str> = .None,
+    pub r#quotas: Option<ModelQuotas> = .None,
+    pub r#region: Option<str> = .None,
+}
+
+impl std.Json for ModelGetQuotaResponse {
+    fn absent() -> ModelGetQuotaResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetQuotaResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetQuotaResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetQuotaResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetQuotaResponse {
+            r#project_id: json_optional<str>(bytes, offsets, depth, "projectId")?,
+            r#quotas: json_optional<ModelQuotas>(bytes, offsets, depth, "quotas")?,
+            r#region: json_optional<str>(bytes, offsets, depth, "region")?,
+        }
+    }
+    fn to_json(v: ModelGetQuotaResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#project_id, "projectId", mut out, mut at, mut comma)
+        json_write_some(v.r#quotas, "quotas", mut out, mut at, mut comma)
+        json_write_some(v.r#region, "region", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelQuotas {
+    pub r#ip_lists: Option<ModelIpListsQuota> = .None,
+}
+
+impl std.Json for ModelQuotas {
+    fn absent() -> ModelQuotas fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelQuotas", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelQuotas fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelQuotas fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelQuotas {
+            r#ip_lists: json_optional<ModelIpListsQuota>(bytes, offsets, depth, "ipLists")?,
+        }
+    }
+    fn to_json(v: ModelQuotas, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#ip_lists, "ipLists", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelIpListsQuota {
+    pub r#limit: Option<i32> = .None,
+    pub r#usage: Option<i32> = .None,
+}
+
+impl std.Json for ModelIpListsQuota {
+    fn absent() -> ModelIpListsQuota fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelIpListsQuota", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelIpListsQuota fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelIpListsQuota fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelIpListsQuota {
+            r#limit: json_optional<i32>(bytes, offsets, depth, "limit")?,
+            r#usage: json_optional<i32>(bytes, offsets, depth, "usage")?,
+        }
+    }
+    fn to_json(v: ModelIpListsQuota, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#limit, "limit", mut out, mut at, mut comma)
+        json_write_some(v.r#usage, "usage", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListIpListsResponse {
+    pub r#items: Option<Vec<ModelGetIpListResponse>> = .None,
+}
+
+impl std.Json for ModelListIpListsResponse {
+    fn absent() -> ModelListIpListsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListIpListsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListIpListsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListIpListsResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListIpListsResponse {
+            r#items: json_optional<Vec<ModelGetIpListResponse>>(bytes, offsets, depth, "items")?,
+        }
+    }
+    fn to_json(v: ModelListIpListsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#items, "items", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// DELETE /v1alpha/projects/{projectId}/regions/{region}/ip-lists/{name}
+pub struct DeleteIpListRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#name: str,
+}
+
+pub fn prepare_delete_ip_list(input: DeleteIpListRequest) -> Request fails { TransportError } {
+    let path = "/v1alpha/projects/{projectId}/regions/{region}/ip-lists/{name}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#name.is_empty() { fail .InvalidRequest }
+    path = path.replace("{name}", escape(input.r#name))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteIpListError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit lb_ip_lists.deleteIPList (DELETE /v1alpha/projects/{projectId}/regions/{region}/ip-lists/{name})
+pub fn r#delete_ip_list(client: Client, input: DeleteIpListRequest) -> std.json.Value
+    needs { Transport } fails { DeleteIpListError } {
+    let req = match (try prepare_delete_ip_list(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1alpha/projects/{projectId}/regions/{region}/ip-lists/{name}
+pub struct GetIpListRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#name: str,
+}
+
+pub fn prepare_get_ip_list(input: GetIpListRequest) -> Request fails { TransportError } {
+    let path = "/v1alpha/projects/{projectId}/regions/{region}/ip-lists/{name}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#name.is_empty() { fail .InvalidRequest }
+    path = path.replace("{name}", escape(input.r#name))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetIpListError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit lb_ip_lists.getIPList (GET /v1alpha/projects/{projectId}/regions/{region}/ip-lists/{name})
+pub fn r#get_ip_list(client: Client, input: GetIpListRequest) -> ModelGetIpListResponse
+    needs { Transport } fails { GetIpListError } {
+    let req = match (try prepare_get_ip_list(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetIpListResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1alpha/projects/{projectId}/regions/{region}/quotas
+pub struct GetQuotaRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+}
+
+pub fn prepare_get_quota(input: GetQuotaRequest) -> Request fails { TransportError } {
+    let path = "/v1alpha/projects/{projectId}/regions/{region}/quotas"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetQuotaError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit lb_ip_lists.getQuota (GET /v1alpha/projects/{projectId}/regions/{region}/quotas)
+pub fn r#get_quota(client: Client, input: GetQuotaRequest) -> ModelGetQuotaResponse
+    needs { Transport } fails { GetQuotaError } {
+    let req = match (try prepare_get_quota(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetQuotaResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1alpha/projects/{projectId}/regions/{region}/ip-lists
+pub struct ListIpListsRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+}
+
+pub fn prepare_list_ip_lists(input: ListIpListsRequest) -> Request fails { TransportError } {
+    let path = "/v1alpha/projects/{projectId}/regions/{region}/ip-lists"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListIpListsError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit lb_ip_lists.listIPLists (GET /v1alpha/projects/{projectId}/regions/{region}/ip-lists)
+pub fn r#list_ip_lists(client: Client, input: ListIpListsRequest) -> ModelListIpListsResponse
+    needs { Transport } fails { ListIpListsError } {
+    let req = match (try prepare_list_ip_lists(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListIpListsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /v1alpha/projects/{projectId}/regions/{region}/ip-lists/{name}
+pub struct UploadIpListRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#name: str,
+    pub r#file_content: str,
+    pub r#labels: Option<Map<str, str>> = .None,
+}
+
+pub fn prepare_upload_ip_list(input: UploadIpListRequest) -> Request fails { TransportError } {
+    let path = "/v1alpha/projects/{projectId}/regions/{region}/ip-lists/{name}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#name.is_empty() { fail .InvalidRequest }
+    path = path.replace("{name}", escape(input.r#name))
+    let body = "{"
+    add_member(mut body, "fileContent", std.json.encode(input.r#file_content))
+    if input.r#labels is .Some(v) { add_member(mut body, "labels", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UploadIpListError { BadRequest, Forbidden, UnprocessableEntity, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit lb_ip_lists.uploadIPList (PUT /v1alpha/projects/{projectId}/regions/{region}/ip-lists/{name})
+pub fn r#upload_ip_list(client: Client, input: UploadIpListRequest) -> ModelGetIpListResponse
+    needs { Transport } fails { UploadIpListError } {
+    let req = match (try prepare_upload_ip_list(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 422 { fail .UnprocessableEntity }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetIpListResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

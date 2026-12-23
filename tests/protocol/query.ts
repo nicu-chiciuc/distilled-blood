@@ -5,12 +5,12 @@ import { deepStrictEqual, equal, ok } from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { blood, render, writePackage } from "../../src/generate.ts";
-import { kindOf } from "../../src/decode.ts";
-import { type Model, type Shape, type Member } from "../../src/model.ts";
-import { fetchHttp } from "../../src/native-http.ts";
-import { git, revision } from "../../src/upstream.ts";
-import { repository } from "../../src/snapshot.ts";
+import { blood, render, writePackage } from "../../generator/generate.ts";
+import { kindOf } from "../../generator/decode.ts";
+import { type Model, type Shape, type Member } from "../../generator/model.ts";
+import { fetchHttp } from "../../generator/native-http.ts";
+import { git, revision } from "../../generator/upstream.ts";
+import { repository } from "../../generator/snapshot.ts";
 
 interface Vector {
   id: string;

@@ -1,0 +1,741 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace whop.reviews
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteReviewResponse {
+    pub r#deleted: bool,
+    pub r#id: str,
+}
+
+impl std.Json for ModelDeleteReviewResponse {
+    fn absent() -> ModelDeleteReviewResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteReviewResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteReviewResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteReviewResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteReviewResponse {
+            r#deleted: json_required<bool>(bytes, offsets, depth, "deleted", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+        }
+    }
+    fn to_json(v: ModelDeleteReviewResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#deleted, "deleted", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelReview {
+    pub r#account: ModelReviewAccount,
+    pub r#attachments: Vec<ModelReviewAttachment>,
+    pub r#created_at: str,
+    pub r#description: Option<str>,
+    pub r#id: str,
+    pub r#joined_at: Option<str>,
+    pub r#paid_for_product: Option<bool>,
+    pub r#pinned: bool,
+    pub r#product: ModelReviewProduct,
+    pub r#published_at: Option<str>,
+    pub r#stars: i32,
+    pub r#status: ModelReviewStatus,
+    pub r#title: Option<str>,
+    pub r#updated_at: str,
+    pub r#user: ModelReviewUser,
+}
+
+impl std.Json for ModelReview {
+    fn absent() -> ModelReview fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelReview", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelReview fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelReview fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelReview {
+            r#account: json_required<ModelReviewAccount>(bytes, offsets, depth, "account", start)?,
+            r#attachments: json_required<Vec<ModelReviewAttachment>>(bytes, offsets, depth, "attachments", start)?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "created_at", start)?,
+            r#description: json_required<Option<str>>(bytes, offsets, depth, "description", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#joined_at: json_required<Option<str>>(bytes, offsets, depth, "joined_at", start)?,
+            r#paid_for_product: json_required<Option<bool>>(bytes, offsets, depth, "paid_for_product", start)?,
+            r#pinned: json_required<bool>(bytes, offsets, depth, "pinned", start)?,
+            r#product: json_required<ModelReviewProduct>(bytes, offsets, depth, "product", start)?,
+            r#published_at: json_required<Option<str>>(bytes, offsets, depth, "published_at", start)?,
+            r#stars: json_required<i32>(bytes, offsets, depth, "stars", start)?,
+            r#status: json_required<ModelReviewStatus>(bytes, offsets, depth, "status", start)?,
+            r#title: json_required<Option<str>>(bytes, offsets, depth, "title", start)?,
+            r#updated_at: json_required<str>(bytes, offsets, depth, "updated_at", start)?,
+            r#user: json_required<ModelReviewUser>(bytes, offsets, depth, "user", start)?,
+        }
+    }
+    fn to_json(v: ModelReview, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#account, "account", mut out, mut at, mut comma)
+        json_write(v.r#attachments, "attachments", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        json_write(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#joined_at, "joined_at", mut out, mut at, mut comma)
+        json_write(v.r#paid_for_product, "paid_for_product", mut out, mut at, mut comma)
+        json_write(v.r#pinned, "pinned", mut out, mut at, mut comma)
+        json_write(v.r#product, "product", mut out, mut at, mut comma)
+        json_write(v.r#published_at, "published_at", mut out, mut at, mut comma)
+        json_write(v.r#stars, "stars", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#title, "title", mut out, mut at, mut comma)
+        json_write(v.r#updated_at, "updated_at", mut out, mut at, mut comma)
+        json_write(v.r#user, "user", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelReviewAccount {
+    pub r#id: str,
+    pub r#route: str,
+    pub r#title: str,
+}
+
+impl std.Json for ModelReviewAccount {
+    fn absent() -> ModelReviewAccount fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelReviewAccount", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelReviewAccount fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelReviewAccount fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelReviewAccount {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#route: json_required<str>(bytes, offsets, depth, "route", start)?,
+            r#title: json_required<str>(bytes, offsets, depth, "title", start)?,
+        }
+    }
+    fn to_json(v: ModelReviewAccount, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#route, "route", mut out, mut at, mut comma)
+        json_write(v.r#title, "title", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelReviewAttachment {
+    pub r#content_type: Option<str>,
+    pub r#filename: Option<str>,
+    pub r#id: str,
+    pub r#url: Option<str>,
+}
+
+impl std.Json for ModelReviewAttachment {
+    fn absent() -> ModelReviewAttachment fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelReviewAttachment", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelReviewAttachment fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelReviewAttachment fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelReviewAttachment {
+            r#content_type: json_required<Option<str>>(bytes, offsets, depth, "content_type", start)?,
+            r#filename: json_required<Option<str>>(bytes, offsets, depth, "filename", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#url: json_required<Option<str>>(bytes, offsets, depth, "url", start)?,
+        }
+    }
+    fn to_json(v: ModelReviewAttachment, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#content_type, "content_type", mut out, mut at, mut comma)
+        json_write(v.r#filename, "filename", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#url, "url", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelReviewProduct {
+    pub r#id: str,
+    pub r#title: str,
+}
+
+impl std.Json for ModelReviewProduct {
+    fn absent() -> ModelReviewProduct fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelReviewProduct", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelReviewProduct fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelReviewProduct fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelReviewProduct {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#title: json_required<str>(bytes, offsets, depth, "title", start)?,
+        }
+    }
+    fn to_json(v: ModelReviewProduct, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#title, "title", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelReviewStatus {
+    Published,
+    Unknown(str),
+}
+
+pub fn ModelReviewStatus.wire(value: ModelReviewStatus) -> str {
+    match value {
+        .Published => "published",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelReviewStatus {
+    fn to_json(value: ModelReviewStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelReviewStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelReviewStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelReviewStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelReviewStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "published" => .Published,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelReviewUser {
+    pub r#id: str,
+    pub r#name: Option<str>,
+    pub r#profile_picture: ModelUserProfilePicture,
+    pub r#username: str,
+}
+
+impl std.Json for ModelReviewUser {
+    fn absent() -> ModelReviewUser fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelReviewUser", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelReviewUser fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelReviewUser fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelReviewUser {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#name: json_required<Option<str>>(bytes, offsets, depth, "name", start)?,
+            r#profile_picture: json_required<ModelUserProfilePicture>(bytes, offsets, depth, "profile_picture", start)?,
+            r#username: json_required<str>(bytes, offsets, depth, "username", start)?,
+        }
+    }
+    fn to_json(v: ModelReviewUser, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#profile_picture, "profile_picture", mut out, mut at, mut comma)
+        json_write(v.r#username, "username", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUserProfilePicture {
+    pub r#url: str,
+}
+
+impl std.Json for ModelUserProfilePicture {
+    fn absent() -> ModelUserProfilePicture fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUserProfilePicture", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUserProfilePicture fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUserProfilePicture fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUserProfilePicture {
+            r#url: json_required<str>(bytes, offsets, depth, "url", start)?,
+        }
+    }
+    fn to_json(v: ModelUserProfilePicture, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#url, "url", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelListReviewRequestOrder {
+    CreatedAt,
+    Stars,
+    Unknown(str),
+}
+
+pub fn ModelListReviewRequestOrder.wire(value: ModelListReviewRequestOrder) -> str {
+    match value {
+        .CreatedAt => "created_at",
+        .Stars => "stars",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelListReviewRequestOrder {
+    fn to_json(value: ModelListReviewRequestOrder, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListReviewRequestOrder fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelListReviewRequestOrder fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListReviewRequestOrder", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListReviewRequestOrder fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "created_at" => .CreatedAt,
+            "stars" => .Stars,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelListReviewRequestDirection {
+    Asc,
+    Desc,
+    Unknown(str),
+}
+
+pub fn ModelListReviewRequestDirection.wire(value: ModelListReviewRequestDirection) -> str {
+    match value {
+        .Asc => "asc",
+        .Desc => "desc",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelListReviewRequestDirection {
+    fn to_json(value: ModelListReviewRequestDirection, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListReviewRequestDirection fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelListReviewRequestDirection fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListReviewRequestDirection", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListReviewRequestDirection fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "asc" => .Asc,
+            "desc" => .Desc,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelListReviewResponse {
+    pub r#data: Vec<ModelReviewListItem>,
+    pub r#page_info: ModelListReviewResponsePageInfo,
+}
+
+impl std.Json for ModelListReviewResponse {
+    fn absent() -> ModelListReviewResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListReviewResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListReviewResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListReviewResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListReviewResponse {
+            r#data: json_required<Vec<ModelReviewListItem>>(bytes, offsets, depth, "data", start)?,
+            r#page_info: json_required<ModelListReviewResponsePageInfo>(bytes, offsets, depth, "page_info", start)?,
+        }
+    }
+    fn to_json(v: ModelListReviewResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#data, "data", mut out, mut at, mut comma)
+        json_write(v.r#page_info, "page_info", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelReviewListItem {
+    pub r#attachments: Vec<ModelReviewAttachment>,
+    pub r#created_at: str,
+    pub r#description: Option<str>,
+    pub r#id: str,
+    pub r#joined_at: Option<str>,
+    pub r#paid_for_product: Option<bool>,
+    pub r#pinned: bool,
+    pub r#published_at: Option<str>,
+    pub r#stars: i32,
+    pub r#status: ModelReviewListItemStatus,
+    pub r#title: Option<str>,
+    pub r#updated_at: str,
+    pub r#user: ModelReviewUser,
+}
+
+impl std.Json for ModelReviewListItem {
+    fn absent() -> ModelReviewListItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelReviewListItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelReviewListItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelReviewListItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelReviewListItem {
+            r#attachments: json_required<Vec<ModelReviewAttachment>>(bytes, offsets, depth, "attachments", start)?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "created_at", start)?,
+            r#description: json_required<Option<str>>(bytes, offsets, depth, "description", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#joined_at: json_required<Option<str>>(bytes, offsets, depth, "joined_at", start)?,
+            r#paid_for_product: json_required<Option<bool>>(bytes, offsets, depth, "paid_for_product", start)?,
+            r#pinned: json_required<bool>(bytes, offsets, depth, "pinned", start)?,
+            r#published_at: json_required<Option<str>>(bytes, offsets, depth, "published_at", start)?,
+            r#stars: json_required<i32>(bytes, offsets, depth, "stars", start)?,
+            r#status: json_required<ModelReviewListItemStatus>(bytes, offsets, depth, "status", start)?,
+            r#title: json_required<Option<str>>(bytes, offsets, depth, "title", start)?,
+            r#updated_at: json_required<str>(bytes, offsets, depth, "updated_at", start)?,
+            r#user: json_required<ModelReviewUser>(bytes, offsets, depth, "user", start)?,
+        }
+    }
+    fn to_json(v: ModelReviewListItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#attachments, "attachments", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        json_write(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#joined_at, "joined_at", mut out, mut at, mut comma)
+        json_write(v.r#paid_for_product, "paid_for_product", mut out, mut at, mut comma)
+        json_write(v.r#pinned, "pinned", mut out, mut at, mut comma)
+        json_write(v.r#published_at, "published_at", mut out, mut at, mut comma)
+        json_write(v.r#stars, "stars", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#title, "title", mut out, mut at, mut comma)
+        json_write(v.r#updated_at, "updated_at", mut out, mut at, mut comma)
+        json_write(v.r#user, "user", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelReviewListItemStatus {
+    Published,
+    Unknown(str),
+}
+
+pub fn ModelReviewListItemStatus.wire(value: ModelReviewListItemStatus) -> str {
+    match value {
+        .Published => "published",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelReviewListItemStatus {
+    fn to_json(value: ModelReviewListItemStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelReviewListItemStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelReviewListItemStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelReviewListItemStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelReviewListItemStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "published" => .Published,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelListReviewResponsePageInfo {
+    pub r#end_cursor: Option<str>,
+    pub r#has_next_page: bool,
+    pub r#has_previous_page: bool,
+    pub r#start_cursor: Option<str>,
+    pub r#total_count: Option<i32>,
+    pub r#total_count_capped: bool,
+}
+
+impl std.Json for ModelListReviewResponsePageInfo {
+    fn absent() -> ModelListReviewResponsePageInfo fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListReviewResponsePageInfo", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListReviewResponsePageInfo fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListReviewResponsePageInfo fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListReviewResponsePageInfo {
+            r#end_cursor: json_required<Option<str>>(bytes, offsets, depth, "end_cursor", start)?,
+            r#has_next_page: json_required<bool>(bytes, offsets, depth, "has_next_page", start)?,
+            r#has_previous_page: json_required<bool>(bytes, offsets, depth, "has_previous_page", start)?,
+            r#start_cursor: json_required<Option<str>>(bytes, offsets, depth, "start_cursor", start)?,
+            r#total_count: json_required<Option<i32>>(bytes, offsets, depth, "total_count", start)?,
+            r#total_count_capped: json_required<bool>(bytes, offsets, depth, "total_count_capped", start)?,
+        }
+    }
+    fn to_json(v: ModelListReviewResponsePageInfo, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#end_cursor, "end_cursor", mut out, mut at, mut comma)
+        json_write(v.r#has_next_page, "has_next_page", mut out, mut at, mut comma)
+        json_write(v.r#has_previous_page, "has_previous_page", mut out, mut at, mut comma)
+        json_write(v.r#start_cursor, "start_cursor", mut out, mut at, mut comma)
+        json_write(v.r#total_count, "total_count", mut out, mut at, mut comma)
+        json_write(v.r#total_count_capped, "total_count_capped", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// DELETE /reviews/{id}
+pub struct DeleteReviewRequest {
+    pub r#id: str,
+}
+
+pub fn prepare_delete_review(input: DeleteReviewRequest) -> Request fails { TransportError } {
+    let path = "/reviews/{id}"
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteReviewError { Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// whop reviews.deleteReview (DELETE /reviews/{id})
+pub fn r#delete_review(client: Client, input: DeleteReviewRequest) -> ModelDeleteReviewResponse
+    needs { Transport } fails { DeleteReviewError } {
+    let req = match (try prepare_delete_review(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelDeleteReviewResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /reviews/{id}
+pub struct GetReviewRequest {
+    pub r#id: str,
+}
+
+pub fn prepare_get_review(input: GetReviewRequest) -> Request fails { TransportError } {
+    let path = "/reviews/{id}"
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetReviewError { NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// whop reviews.getReview (GET /reviews/{id})
+pub fn r#get_review(client: Client, input: GetReviewRequest) -> ModelReview
+    needs { Transport } fails { GetReviewError } {
+    let req = match (try prepare_get_review(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelReview>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /reviews
+pub struct ListReviewRequest {
+    pub r#account_id: Option<str> = .None,
+    pub r#product_id: Option<str> = .None,
+    pub r#min_stars: Option<i32> = .None,
+    pub r#pinned: Option<bool> = .None,
+    pub r#max_stars: Option<i32> = .None,
+    pub r#created_before: Option<str> = .None,
+    pub r#created_after: Option<str> = .None,
+    pub r#order: Option<ModelListReviewRequestOrder> = .None,
+    pub r#direction: Option<ModelListReviewRequestDirection> = .None,
+    pub r#written_first: Option<bool> = .None,
+    pub r#first: Option<i32> = .None,
+    pub r#after: Option<str> = .None,
+    pub r#last: Option<i32> = .None,
+    pub r#before: Option<str> = .None,
+    pub r#include_total_count: Option<bool> = .None,
+}
+
+pub fn prepare_list_review(input: ListReviewRequest) -> Request {
+    let path = "/reviews"
+    if input.r#account_id is .Some(v) { append_query_param(mut path, "account_id", v) }
+    if input.r#product_id is .Some(v) { append_query_param(mut path, "product_id", v) }
+    if input.r#min_stars is .Some(v) { append_query_param(mut path, "min_stars", std.json.encode(v)) }
+    if input.r#pinned is .Some(v) { append_query_param(mut path, "pinned", std.json.encode(v)) }
+    if input.r#max_stars is .Some(v) { append_query_param(mut path, "max_stars", std.json.encode(v)) }
+    if input.r#created_before is .Some(v) { append_query_param(mut path, "created_before", v) }
+    if input.r#created_after is .Some(v) { append_query_param(mut path, "created_after", v) }
+    if input.r#order is .Some(v) { append_query_param(mut path, "order", ModelListReviewRequestOrder.wire(v)) }
+    if input.r#direction is .Some(v) { append_query_param(mut path, "direction", ModelListReviewRequestDirection.wire(v)) }
+    if input.r#written_first is .Some(v) { append_query_param(mut path, "written_first", std.json.encode(v)) }
+    if input.r#first is .Some(v) { append_query_param(mut path, "first", std.json.encode(v)) }
+    if input.r#after is .Some(v) { append_query_param(mut path, "after", v) }
+    if input.r#last is .Some(v) { append_query_param(mut path, "last", std.json.encode(v)) }
+    if input.r#before is .Some(v) { append_query_param(mut path, "before", v) }
+    if input.r#include_total_count is .Some(v) { append_query_param(mut path, "include_total_count", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListReviewError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// whop reviews.listReview (GET /reviews)
+pub fn r#list_review(client: Client, input: ListReviewRequest) -> ModelListReviewResponse
+    needs { Transport } fails { ListReviewError } {
+    let req = prepare_list_review(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListReviewResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

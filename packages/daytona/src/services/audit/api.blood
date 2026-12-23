@@ -1,0 +1,815 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace daytona.audit
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAuditScenarios {
+    pub r#targets: Vec<ModelAuditTargetScenario>,
+}
+
+impl std.Json for ModelAuditScenarios {
+    fn absent() -> ModelAuditScenarios fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAuditScenarios", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAuditScenarios fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAuditScenarios fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAuditScenarios {
+            r#targets: json_required<Vec<ModelAuditTargetScenario>>(bytes, offsets, depth, "targets", start)?,
+        }
+    }
+    fn to_json(v: ModelAuditScenarios, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#targets, "targets", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAuditTargetScenario {
+    pub r#target_type: ModelAuditTargetScenarioTargetType,
+    pub r#actions: Vec<ModelAuditTargetScenarioActionsItem>,
+}
+
+impl std.Json for ModelAuditTargetScenario {
+    fn absent() -> ModelAuditTargetScenario fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAuditTargetScenario", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAuditTargetScenario fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAuditTargetScenario fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAuditTargetScenario {
+            r#target_type: json_required<ModelAuditTargetScenarioTargetType>(bytes, offsets, depth, "targetType", start)?,
+            r#actions: json_required<Vec<ModelAuditTargetScenarioActionsItem>>(bytes, offsets, depth, "actions", start)?,
+        }
+    }
+    fn to_json(v: ModelAuditTargetScenario, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#target_type, "targetType", mut out, mut at, mut comma)
+        json_write(v.r#actions, "actions", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelAuditTargetScenarioTargetType {
+    ApiKey,
+    Organization,
+    OrganizationInvitation,
+    OrganizationRole,
+    OrganizationUser,
+    DockerRegistry,
+    Runner,
+    Sandbox,
+    Snapshot,
+    User,
+    Volume,
+    WarmPool,
+    Region,
+    Secret,
+    Other,
+    IdentityProvider,
+    Unknown(str),
+}
+
+pub fn ModelAuditTargetScenarioTargetType.wire(value: ModelAuditTargetScenarioTargetType) -> str {
+    match value {
+        .ApiKey => "api_key",
+        .Organization => "organization",
+        .OrganizationInvitation => "organization_invitation",
+        .OrganizationRole => "organization_role",
+        .OrganizationUser => "organization_user",
+        .DockerRegistry => "docker_registry",
+        .Runner => "runner",
+        .Sandbox => "sandbox",
+        .Snapshot => "snapshot",
+        .User => "user",
+        .Volume => "volume",
+        .WarmPool => "warm_pool",
+        .Region => "region",
+        .Secret => "secret",
+        .Other => "other",
+        .IdentityProvider => "identity_provider",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelAuditTargetScenarioTargetType {
+    fn to_json(value: ModelAuditTargetScenarioTargetType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAuditTargetScenarioTargetType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelAuditTargetScenarioTargetType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAuditTargetScenarioTargetType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAuditTargetScenarioTargetType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "api_key" => .ApiKey,
+            "organization" => .Organization,
+            "organization_invitation" => .OrganizationInvitation,
+            "organization_role" => .OrganizationRole,
+            "organization_user" => .OrganizationUser,
+            "docker_registry" => .DockerRegistry,
+            "runner" => .Runner,
+            "sandbox" => .Sandbox,
+            "snapshot" => .Snapshot,
+            "user" => .User,
+            "volume" => .Volume,
+            "warm_pool" => .WarmPool,
+            "region" => .Region,
+            "secret" => .Secret,
+            "other" => .Other,
+            "identity_provider" => .IdentityProvider,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelAuditTargetScenarioActionsItem {
+    Create,
+    Read,
+    Update,
+    Delete,
+    Login,
+    Register,
+    ChangePassword,
+    SetDefault,
+    UpdateAccess,
+    UpdateQuota,
+    CreateRegionQuota,
+    UpdateRegionQuota,
+    DeleteRegionQuota,
+    Suspend,
+    Unsuspend,
+    Accept,
+    Decline,
+    LinkAccount,
+    UnlinkAccount,
+    AcceptPrivacyPolicies,
+    LeaveOrganization,
+    RegenerateKeyPair,
+    UpdateScheduling,
+    UpdateDraining,
+    Start,
+    Stop,
+    Resize,
+    AddNodes,
+    RemoveNodes,
+    ReplaceNode,
+    ReplaceLabels,
+    CreateBackup,
+    UpdatePublicStatus,
+    RotateSigningKey,
+    SetAutoStopInterval,
+    SetAutoPauseInterval,
+    SetTtl,
+    SetAutoArchiveInterval,
+    SetAutoDeleteInterval,
+    Archive,
+    Snapshot,
+    Fork,
+    Pause,
+    GetPortPreviewUrl,
+    SetGeneralStatus,
+    Activate,
+    Deactivate,
+    UpdateNetworkSettings,
+    ReapplyOutboundProxy,
+    UpdateSecrets,
+    SendWebhookMessage,
+    InitializeWebhooks,
+    UpdateSandboxDefaultLimitedNetworkEgress,
+    UpdatePreviewWarning,
+    UpdateSsoEnabled,
+    GenerateWorkosAdminPortalLink,
+    UpdateScimEnabled,
+    MirrorFromWorkos,
+    UpdateOtelConfig,
+    DeleteOtelConfig,
+    UpdateDefaultQueueTimeout,
+    CreateSshAccess,
+    RevokeSshAccess,
+    Recover,
+    CreateRegistryPushAccess,
+    RegenerateProxyApiKey,
+    RegenerateSshGatewayApiKey,
+    RegenerateSnapshotManagerCredentials,
+    RotateRunnerApiKey,
+    CommitRunnerApiKeyRotation,
+    AbortRunnerApiKeyRotation,
+    RollbackRunnerApiKeyRotation,
+    RevokeRunnerPreviousApiKey,
+    ExpireRunnerPreviousApiKey,
+    AutoStop,
+    AutoArchive,
+    AutoDelete,
+    TtlExpire,
+    QueueTimeoutExpire,
+    SpotEvict,
+    Unknown(str),
+}
+
+pub fn ModelAuditTargetScenarioActionsItem.wire(value: ModelAuditTargetScenarioActionsItem) -> str {
+    match value {
+        .Create => "create",
+        .Read => "read",
+        .Update => "update",
+        .Delete => "delete",
+        .Login => "login",
+        .Register => "register",
+        .ChangePassword => "change_password",
+        .SetDefault => "set_default",
+        .UpdateAccess => "update_access",
+        .UpdateQuota => "update_quota",
+        .CreateRegionQuota => "create_region_quota",
+        .UpdateRegionQuota => "update_region_quota",
+        .DeleteRegionQuota => "delete_region_quota",
+        .Suspend => "suspend",
+        .Unsuspend => "unsuspend",
+        .Accept => "accept",
+        .Decline => "decline",
+        .LinkAccount => "link_account",
+        .UnlinkAccount => "unlink_account",
+        .AcceptPrivacyPolicies => "accept_privacy_policies",
+        .LeaveOrganization => "leave_organization",
+        .RegenerateKeyPair => "regenerate_key_pair",
+        .UpdateScheduling => "update_scheduling",
+        .UpdateDraining => "update_draining",
+        .Start => "start",
+        .Stop => "stop",
+        .Resize => "resize",
+        .AddNodes => "add_nodes",
+        .RemoveNodes => "remove_nodes",
+        .ReplaceNode => "replace_node",
+        .ReplaceLabels => "replace_labels",
+        .CreateBackup => "create_backup",
+        .UpdatePublicStatus => "update_public_status",
+        .RotateSigningKey => "rotate_signing_key",
+        .SetAutoStopInterval => "set_auto_stop_interval",
+        .SetAutoPauseInterval => "set_auto_pause_interval",
+        .SetTtl => "set_ttl",
+        .SetAutoArchiveInterval => "set_auto_archive_interval",
+        .SetAutoDeleteInterval => "set_auto_delete_interval",
+        .Archive => "archive",
+        .Snapshot => "snapshot",
+        .Fork => "fork",
+        .Pause => "pause",
+        .GetPortPreviewUrl => "get_port_preview_url",
+        .SetGeneralStatus => "set_general_status",
+        .Activate => "activate",
+        .Deactivate => "deactivate",
+        .UpdateNetworkSettings => "update_network_settings",
+        .ReapplyOutboundProxy => "reapply_outbound_proxy",
+        .UpdateSecrets => "update_secrets",
+        .SendWebhookMessage => "send_webhook_message",
+        .InitializeWebhooks => "initialize_webhooks",
+        .UpdateSandboxDefaultLimitedNetworkEgress => "update_sandbox_default_limited_network_egress",
+        .UpdatePreviewWarning => "update_preview_warning",
+        .UpdateSsoEnabled => "update_sso_enabled",
+        .GenerateWorkosAdminPortalLink => "generate_workos_admin_portal_link",
+        .UpdateScimEnabled => "update_scim_enabled",
+        .MirrorFromWorkos => "mirror_from_workos",
+        .UpdateOtelConfig => "update_otel_config",
+        .DeleteOtelConfig => "delete_otel_config",
+        .UpdateDefaultQueueTimeout => "update_default_queue_timeout",
+        .CreateSshAccess => "create_ssh_access",
+        .RevokeSshAccess => "revoke_ssh_access",
+        .Recover => "recover",
+        .CreateRegistryPushAccess => "create_registry_push_access",
+        .RegenerateProxyApiKey => "regenerate_proxy_api_key",
+        .RegenerateSshGatewayApiKey => "regenerate_ssh_gateway_api_key",
+        .RegenerateSnapshotManagerCredentials => "regenerate_snapshot_manager_credentials",
+        .RotateRunnerApiKey => "rotate_runner_api_key",
+        .CommitRunnerApiKeyRotation => "commit_runner_api_key_rotation",
+        .AbortRunnerApiKeyRotation => "abort_runner_api_key_rotation",
+        .RollbackRunnerApiKeyRotation => "rollback_runner_api_key_rotation",
+        .RevokeRunnerPreviousApiKey => "revoke_runner_previous_api_key",
+        .ExpireRunnerPreviousApiKey => "expire_runner_previous_api_key",
+        .AutoStop => "auto_stop",
+        .AutoArchive => "auto_archive",
+        .AutoDelete => "auto_delete",
+        .TtlExpire => "ttl_expire",
+        .QueueTimeoutExpire => "queue_timeout_expire",
+        .SpotEvict => "spot_evict",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelAuditTargetScenarioActionsItem {
+    fn to_json(value: ModelAuditTargetScenarioActionsItem, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAuditTargetScenarioActionsItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelAuditTargetScenarioActionsItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAuditTargetScenarioActionsItem", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAuditTargetScenarioActionsItem fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "create" => .Create,
+            "read" => .Read,
+            "update" => .Update,
+            "delete" => .Delete,
+            "login" => .Login,
+            "register" => .Register,
+            "change_password" => .ChangePassword,
+            "set_default" => .SetDefault,
+            "update_access" => .UpdateAccess,
+            "update_quota" => .UpdateQuota,
+            "create_region_quota" => .CreateRegionQuota,
+            "update_region_quota" => .UpdateRegionQuota,
+            "delete_region_quota" => .DeleteRegionQuota,
+            "suspend" => .Suspend,
+            "unsuspend" => .Unsuspend,
+            "accept" => .Accept,
+            "decline" => .Decline,
+            "link_account" => .LinkAccount,
+            "unlink_account" => .UnlinkAccount,
+            "accept_privacy_policies" => .AcceptPrivacyPolicies,
+            "leave_organization" => .LeaveOrganization,
+            "regenerate_key_pair" => .RegenerateKeyPair,
+            "update_scheduling" => .UpdateScheduling,
+            "update_draining" => .UpdateDraining,
+            "start" => .Start,
+            "stop" => .Stop,
+            "resize" => .Resize,
+            "add_nodes" => .AddNodes,
+            "remove_nodes" => .RemoveNodes,
+            "replace_node" => .ReplaceNode,
+            "replace_labels" => .ReplaceLabels,
+            "create_backup" => .CreateBackup,
+            "update_public_status" => .UpdatePublicStatus,
+            "rotate_signing_key" => .RotateSigningKey,
+            "set_auto_stop_interval" => .SetAutoStopInterval,
+            "set_auto_pause_interval" => .SetAutoPauseInterval,
+            "set_ttl" => .SetTtl,
+            "set_auto_archive_interval" => .SetAutoArchiveInterval,
+            "set_auto_delete_interval" => .SetAutoDeleteInterval,
+            "archive" => .Archive,
+            "snapshot" => .Snapshot,
+            "fork" => .Fork,
+            "pause" => .Pause,
+            "get_port_preview_url" => .GetPortPreviewUrl,
+            "set_general_status" => .SetGeneralStatus,
+            "activate" => .Activate,
+            "deactivate" => .Deactivate,
+            "update_network_settings" => .UpdateNetworkSettings,
+            "reapply_outbound_proxy" => .ReapplyOutboundProxy,
+            "update_secrets" => .UpdateSecrets,
+            "send_webhook_message" => .SendWebhookMessage,
+            "initialize_webhooks" => .InitializeWebhooks,
+            "update_sandbox_default_limited_network_egress" => .UpdateSandboxDefaultLimitedNetworkEgress,
+            "update_preview_warning" => .UpdatePreviewWarning,
+            "update_sso_enabled" => .UpdateSsoEnabled,
+            "generate_workos_admin_portal_link" => .GenerateWorkosAdminPortalLink,
+            "update_scim_enabled" => .UpdateScimEnabled,
+            "mirror_from_workos" => .MirrorFromWorkos,
+            "update_otel_config" => .UpdateOtelConfig,
+            "delete_otel_config" => .DeleteOtelConfig,
+            "update_default_queue_timeout" => .UpdateDefaultQueueTimeout,
+            "create_ssh_access" => .CreateSshAccess,
+            "revoke_ssh_access" => .RevokeSshAccess,
+            "recover" => .Recover,
+            "create_registry_push_access" => .CreateRegistryPushAccess,
+            "regenerate_proxy_api_key" => .RegenerateProxyApiKey,
+            "regenerate_ssh_gateway_api_key" => .RegenerateSshGatewayApiKey,
+            "regenerate_snapshot_manager_credentials" => .RegenerateSnapshotManagerCredentials,
+            "rotate_runner_api_key" => .RotateRunnerApiKey,
+            "commit_runner_api_key_rotation" => .CommitRunnerApiKeyRotation,
+            "abort_runner_api_key_rotation" => .AbortRunnerApiKeyRotation,
+            "rollback_runner_api_key_rotation" => .RollbackRunnerApiKeyRotation,
+            "revoke_runner_previous_api_key" => .RevokeRunnerPreviousApiKey,
+            "expire_runner_previous_api_key" => .ExpireRunnerPreviousApiKey,
+            "auto_stop" => .AutoStop,
+            "auto_archive" => .AutoArchive,
+            "auto_delete" => .AutoDelete,
+            "ttl_expire" => .TtlExpire,
+            "queue_timeout_expire" => .QueueTimeoutExpire,
+            "spot_evict" => .SpotEvict,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelStringFilter {
+    pub r#eq: Option<str> = .None,
+    pub r#not: Option<str> = .None,
+    pub r#in: Option<Vec<str>> = .None,
+    pub r#not_in: Option<Vec<str>> = .None,
+}
+
+impl std.Json for ModelStringFilter {
+    fn absent() -> ModelStringFilter fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelStringFilter", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelStringFilter fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelStringFilter fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelStringFilter {
+            r#eq: json_optional<str>(bytes, offsets, depth, "eq")?,
+            r#not: json_optional<str>(bytes, offsets, depth, "not")?,
+            r#in: json_optional<Vec<str>>(bytes, offsets, depth, "in")?,
+            r#not_in: json_optional<Vec<str>>(bytes, offsets, depth, "notIn")?,
+        }
+    }
+    fn to_json(v: ModelStringFilter, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#eq, "eq", mut out, mut at, mut comma)
+        json_write_some(v.r#not, "not", mut out, mut at, mut comma)
+        json_write_some(v.r#in, "in", mut out, mut at, mut comma)
+        json_write_some(v.r#not_in, "notIn", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelIntFilter {
+    pub r#eq: Option<f64> = .None,
+    pub r#not: Option<f64> = .None,
+    pub r#in: Option<Vec<f64>> = .None,
+    pub r#not_in: Option<Vec<f64>> = .None,
+    pub r#gte: Option<f64> = .None,
+    pub r#lte: Option<f64> = .None,
+    pub r#gt: Option<f64> = .None,
+    pub r#lt: Option<f64> = .None,
+}
+
+impl std.Json for ModelIntFilter {
+    fn absent() -> ModelIntFilter fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelIntFilter", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelIntFilter fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelIntFilter fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelIntFilter {
+            r#eq: json_optional<f64>(bytes, offsets, depth, "eq")?,
+            r#not: json_optional<f64>(bytes, offsets, depth, "not")?,
+            r#in: json_optional<Vec<f64>>(bytes, offsets, depth, "in")?,
+            r#not_in: json_optional<Vec<f64>>(bytes, offsets, depth, "notIn")?,
+            r#gte: json_optional<f64>(bytes, offsets, depth, "gte")?,
+            r#lte: json_optional<f64>(bytes, offsets, depth, "lte")?,
+            r#gt: json_optional<f64>(bytes, offsets, depth, "gt")?,
+            r#lt: json_optional<f64>(bytes, offsets, depth, "lt")?,
+        }
+    }
+    fn to_json(v: ModelIntFilter, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#eq, "eq", mut out, mut at, mut comma)
+        json_write_some(v.r#not, "not", mut out, mut at, mut comma)
+        json_write_some(v.r#in, "in", mut out, mut at, mut comma)
+        json_write_some(v.r#not_in, "notIn", mut out, mut at, mut comma)
+        json_write_some(v.r#gte, "gte", mut out, mut at, mut comma)
+        json_write_some(v.r#lte, "lte", mut out, mut at, mut comma)
+        json_write_some(v.r#gt, "gt", mut out, mut at, mut comma)
+        json_write_some(v.r#lt, "lt", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDateFilter {
+    pub r#gte: Option<str> = .None,
+    pub r#lte: Option<str> = .None,
+    pub r#gt: Option<str> = .None,
+    pub r#lt: Option<str> = .None,
+}
+
+impl std.Json for ModelDateFilter {
+    fn absent() -> ModelDateFilter fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDateFilter", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDateFilter fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDateFilter fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDateFilter {
+            r#gte: json_optional<str>(bytes, offsets, depth, "gte")?,
+            r#lte: json_optional<str>(bytes, offsets, depth, "lte")?,
+            r#gt: json_optional<str>(bytes, offsets, depth, "gt")?,
+            r#lt: json_optional<str>(bytes, offsets, depth, "lt")?,
+        }
+    }
+    fn to_json(v: ModelDateFilter, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#gte, "gte", mut out, mut at, mut comma)
+        json_write_some(v.r#lte, "lte", mut out, mut at, mut comma)
+        json_write_some(v.r#gt, "gt", mut out, mut at, mut comma)
+        json_write_some(v.r#lt, "lt", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPaginatedAuditLogs {
+    pub r#items: Vec<ModelAuditLog>,
+    pub r#total: i32,
+    pub r#page: i32,
+    pub r#total_pages: i32,
+    pub r#next_token: Option<str> = .None,
+}
+
+impl std.Json for ModelPaginatedAuditLogs {
+    fn absent() -> ModelPaginatedAuditLogs fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPaginatedAuditLogs", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPaginatedAuditLogs fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPaginatedAuditLogs fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPaginatedAuditLogs {
+            r#items: json_required<Vec<ModelAuditLog>>(bytes, offsets, depth, "items", start)?,
+            r#total: json_required<i32>(bytes, offsets, depth, "total", start)?,
+            r#page: json_required<i32>(bytes, offsets, depth, "page", start)?,
+            r#total_pages: json_required<i32>(bytes, offsets, depth, "totalPages", start)?,
+            r#next_token: json_optional<str>(bytes, offsets, depth, "nextToken")?,
+        }
+    }
+    fn to_json(v: ModelPaginatedAuditLogs, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#items, "items", mut out, mut at, mut comma)
+        json_write(v.r#total, "total", mut out, mut at, mut comma)
+        json_write(v.r#page, "page", mut out, mut at, mut comma)
+        json_write(v.r#total_pages, "totalPages", mut out, mut at, mut comma)
+        json_write_some(v.r#next_token, "nextToken", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAuditLog {
+    pub r#id: str,
+    pub r#actor_id: str,
+    pub r#actor_email: str,
+    pub r#actor_api_key_prefix: Option<str> = .None,
+    pub r#actor_api_key_suffix: Option<str> = .None,
+    pub r#actor_partner: Option<str> = .None,
+    pub r#organization_id: Option<str> = .None,
+    pub r#action: str,
+    pub r#target_type: Option<str> = .None,
+    pub r#target_id: Option<str> = .None,
+    pub r#status_code: Option<f64> = .None,
+    pub r#error_message: Option<str> = .None,
+    pub r#ip_address: Option<str> = .None,
+    pub r#user_agent: Option<str> = .None,
+    pub r#source: Option<str> = .None,
+    pub r#metadata: Option<Map<str, std.json.Value>> = .None,
+    pub r#created_at: str,
+}
+
+impl std.Json for ModelAuditLog {
+    fn absent() -> ModelAuditLog fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAuditLog", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAuditLog fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAuditLog fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAuditLog {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#actor_id: json_required<str>(bytes, offsets, depth, "actorId", start)?,
+            r#actor_email: json_required<str>(bytes, offsets, depth, "actorEmail", start)?,
+            r#actor_api_key_prefix: json_optional<str>(bytes, offsets, depth, "actorApiKeyPrefix")?,
+            r#actor_api_key_suffix: json_optional<str>(bytes, offsets, depth, "actorApiKeySuffix")?,
+            r#actor_partner: json_optional<str>(bytes, offsets, depth, "actorPartner")?,
+            r#organization_id: json_optional<str>(bytes, offsets, depth, "organizationId")?,
+            r#action: json_required<str>(bytes, offsets, depth, "action", start)?,
+            r#target_type: json_optional<str>(bytes, offsets, depth, "targetType")?,
+            r#target_id: json_optional<str>(bytes, offsets, depth, "targetId")?,
+            r#status_code: json_optional<f64>(bytes, offsets, depth, "statusCode")?,
+            r#error_message: json_optional<str>(bytes, offsets, depth, "errorMessage")?,
+            r#ip_address: json_optional<str>(bytes, offsets, depth, "ipAddress")?,
+            r#user_agent: json_optional<str>(bytes, offsets, depth, "userAgent")?,
+            r#source: json_optional<str>(bytes, offsets, depth, "source")?,
+            r#metadata: json_optional<Map<str, std.json.Value>>(bytes, offsets, depth, "metadata")?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "createdAt", start)?,
+        }
+    }
+    fn to_json(v: ModelAuditLog, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#actor_id, "actorId", mut out, mut at, mut comma)
+        json_write(v.r#actor_email, "actorEmail", mut out, mut at, mut comma)
+        json_write_some(v.r#actor_api_key_prefix, "actorApiKeyPrefix", mut out, mut at, mut comma)
+        json_write_some(v.r#actor_api_key_suffix, "actorApiKeySuffix", mut out, mut at, mut comma)
+        json_write_some(v.r#actor_partner, "actorPartner", mut out, mut at, mut comma)
+        json_write_some(v.r#organization_id, "organizationId", mut out, mut at, mut comma)
+        json_write(v.r#action, "action", mut out, mut at, mut comma)
+        json_write_some(v.r#target_type, "targetType", mut out, mut at, mut comma)
+        json_write_some(v.r#target_id, "targetId", mut out, mut at, mut comma)
+        json_write_some(v.r#status_code, "statusCode", mut out, mut at, mut comma)
+        json_write_some(v.r#error_message, "errorMessage", mut out, mut at, mut comma)
+        json_write_some(v.r#ip_address, "ipAddress", mut out, mut at, mut comma)
+        json_write_some(v.r#user_agent, "userAgent", mut out, mut at, mut comma)
+        json_write_some(v.r#source, "source", mut out, mut at, mut comma)
+        json_write_some(v.r#metadata, "metadata", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// GET /audit/scenarios
+pub struct GetAuditScenariosRequest {
+}
+
+pub fn prepare_get_audit_scenarios(input: GetAuditScenariosRequest) -> Request {
+    let path = "/audit/scenarios"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetAuditScenariosError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// daytona audit.getAuditScenarios (GET /audit/scenarios)
+pub fn r#get_audit_scenarios(client: Client, input: GetAuditScenariosRequest) -> ModelAuditScenarios
+    needs { Transport } fails { GetAuditScenariosError } {
+    let req = prepare_get_audit_scenarios(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelAuditScenarios>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /audit/organizations/{organizationId}
+pub struct GetOrganizationAuditLogsRequest {
+    pub r#organization_id: str,
+    pub r#page: Option<i32> = .None,
+    pub r#limit: Option<i32> = .None,
+    pub r#from: Option<str> = .None,
+    pub r#to: Option<str> = .None,
+    pub r#next_token: Option<str> = .None,
+    pub r#id: Option<ModelStringFilter> = .None,
+    pub r#actor_id: Option<ModelStringFilter> = .None,
+    pub r#actor_email: Option<ModelStringFilter> = .None,
+    pub r#actor_api_key_prefix: Option<ModelStringFilter> = .None,
+    pub r#actor_api_key_suffix: Option<ModelStringFilter> = .None,
+    pub r#action: Option<ModelStringFilter> = .None,
+    pub r#target_type: Option<ModelStringFilter> = .None,
+    pub r#target_id: Option<ModelStringFilter> = .None,
+    pub r#status_code: Option<ModelIntFilter> = .None,
+    pub r#created_at: Option<ModelDateFilter> = .None,
+    pub r#actor_partner: Option<ModelStringFilter> = .None,
+}
+
+pub fn prepare_get_organization_audit_logs(input: GetOrganizationAuditLogsRequest) -> Request fails { TransportError } {
+    let path = "/audit/organizations/{organizationId}"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organizationId}", escape(input.r#organization_id))
+    if input.r#page is .Some(v) { append_query_param(mut path, "page", std.json.encode(v)) }
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    if input.r#from is .Some(v) { append_query_param(mut path, "from", v) }
+    if input.r#to is .Some(v) { append_query_param(mut path, "to", v) }
+    if input.r#next_token is .Some(v) { append_query_param(mut path, "nextToken", v) }
+    if input.r#id is .Some(v) { dotted_query(mut path, "", std.json.encode(v))? }
+    if input.r#actor_id is .Some(v) { dotted_query(mut path, "", std.json.encode(v))? }
+    if input.r#actor_email is .Some(v) { dotted_query(mut path, "", std.json.encode(v))? }
+    if input.r#actor_api_key_prefix is .Some(v) { dotted_query(mut path, "", std.json.encode(v))? }
+    if input.r#actor_api_key_suffix is .Some(v) { dotted_query(mut path, "", std.json.encode(v))? }
+    if input.r#action is .Some(v) { dotted_query(mut path, "", std.json.encode(v))? }
+    if input.r#target_type is .Some(v) { dotted_query(mut path, "", std.json.encode(v))? }
+    if input.r#target_id is .Some(v) { dotted_query(mut path, "", std.json.encode(v))? }
+    if input.r#status_code is .Some(v) { dotted_query(mut path, "", std.json.encode(v))? }
+    if input.r#created_at is .Some(v) { dotted_query(mut path, "", std.json.encode(v))? }
+    if input.r#actor_partner is .Some(v) { dotted_query(mut path, "", std.json.encode(v))? }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetOrganizationAuditLogsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// daytona audit.getOrganizationAuditLogs (GET /audit/organizations/{organizationId})
+pub fn r#get_organization_audit_logs(client: Client, input: GetOrganizationAuditLogsRequest) -> ModelPaginatedAuditLogs
+    needs { Transport } fails { GetOrganizationAuditLogsError } {
+    let req = match (try prepare_get_organization_audit_logs(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPaginatedAuditLogs>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

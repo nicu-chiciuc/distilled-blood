@@ -1,0 +1,547 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace entire.checks
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBranchChecksSnapshot {
+    pub r#schema: Option<str> = .None,
+    pub r#branch: str,
+    pub r#checks: Option<Vec<ModelBranchCheckView>>,
+    pub r#configured: bool,
+    pub r#repo_group_id: Option<str> = .None,
+    pub r#extra: Map<str, std.json.Value> = Map.new(),
+}
+
+priv fn ModelBranchChecksSnapshot.json_declared(key: str) -> bool {
+    match key {
+        "$$schema" => true,
+        "branch" => true,
+        "checks" => true,
+        "configured" => true,
+        "repo_group_id" => true,
+        _ => false,
+    }
+}
+
+impl std.Json for ModelBranchChecksSnapshot {
+    fn absent() -> ModelBranchChecksSnapshot fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBranchChecksSnapshot", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBranchChecksSnapshot fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBranchChecksSnapshot fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        let extra: Map<str, std.json.Value> = Map.new()
+        for i in 0..offsets.len() {
+            if ModelBranchChecksSnapshot.json_declared(offsets.keys_view()[i]) { continue }
+            let key = offsets.keys_view()[i].clone()
+            let value = json_property<std.json.Value>(bytes, offsets.values_view()[i], depth, key)?
+            extra.insert(move key, move value)
+        }
+        ModelBranchChecksSnapshot {
+            r#schema: json_optional<str>(bytes, offsets, depth, "$$schema")?,
+            r#branch: json_required<str>(bytes, offsets, depth, "branch", start)?,
+            r#checks: json_required<Option<Vec<ModelBranchCheckView>>>(bytes, offsets, depth, "checks", start)?,
+            r#configured: json_required<bool>(bytes, offsets, depth, "configured", start)?,
+            r#repo_group_id: json_optional<str>(bytes, offsets, depth, "repo_group_id")?,
+            r#extra: move extra,
+        }
+    }
+    fn to_json(v: ModelBranchChecksSnapshot, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#schema, "$$schema", mut out, mut at, mut comma)
+        json_write(v.r#branch, "branch", mut out, mut at, mut comma)
+        json_write(v.r#checks, "checks", mut out, mut at, mut comma)
+        json_write(v.r#configured, "configured", mut out, mut at, mut comma)
+        json_write_some(v.r#repo_group_id, "repo_group_id", mut out, mut at, mut comma)
+        for i in 0..v.r#extra.len() {
+            if ModelBranchChecksSnapshot.json_declared(v.r#extra.keys_view()[i]) { continue }
+            json_write(v.r#extra.values_view()[i], v.r#extra.keys_view()[i], mut out, mut at, mut comma)
+        }
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBranchCheckView {
+    pub r#build_number: i32,
+    pub r#commit_sha: str,
+    pub r#conclusion: Option<str>,
+    pub r#finished_at: Option<str>,
+    pub r#name: str,
+    pub r#stale: bool,
+    pub r#status: str,
+    pub r#web_url: str,
+    pub r#extra: Map<str, std.json.Value> = Map.new(),
+}
+
+priv fn ModelBranchCheckView.json_declared(key: str) -> bool {
+    match key {
+        "build_number" => true,
+        "commit_sha" => true,
+        "conclusion" => true,
+        "finished_at" => true,
+        "name" => true,
+        "stale" => true,
+        "status" => true,
+        "web_url" => true,
+        _ => false,
+    }
+}
+
+impl std.Json for ModelBranchCheckView {
+    fn absent() -> ModelBranchCheckView fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBranchCheckView", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBranchCheckView fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBranchCheckView fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        let extra: Map<str, std.json.Value> = Map.new()
+        for i in 0..offsets.len() {
+            if ModelBranchCheckView.json_declared(offsets.keys_view()[i]) { continue }
+            let key = offsets.keys_view()[i].clone()
+            let value = json_property<std.json.Value>(bytes, offsets.values_view()[i], depth, key)?
+            extra.insert(move key, move value)
+        }
+        ModelBranchCheckView {
+            r#build_number: json_required<i32>(bytes, offsets, depth, "build_number", start)?,
+            r#commit_sha: json_required<str>(bytes, offsets, depth, "commit_sha", start)?,
+            r#conclusion: json_required<Option<str>>(bytes, offsets, depth, "conclusion", start)?,
+            r#finished_at: json_required<Option<str>>(bytes, offsets, depth, "finished_at", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#stale: json_required<bool>(bytes, offsets, depth, "stale", start)?,
+            r#status: json_required<str>(bytes, offsets, depth, "status", start)?,
+            r#web_url: json_required<str>(bytes, offsets, depth, "web_url", start)?,
+            r#extra: move extra,
+        }
+    }
+    fn to_json(v: ModelBranchCheckView, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#build_number, "build_number", mut out, mut at, mut comma)
+        json_write(v.r#commit_sha, "commit_sha", mut out, mut at, mut comma)
+        json_write(v.r#conclusion, "conclusion", mut out, mut at, mut comma)
+        json_write(v.r#finished_at, "finished_at", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#stale, "stale", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#web_url, "web_url", mut out, mut at, mut comma)
+        for i in 0..v.r#extra.len() {
+            if ModelBranchCheckView.json_declared(v.r#extra.keys_view()[i]) { continue }
+            json_write(v.r#extra.values_view()[i], v.r#extra.keys_view()[i], mut out, mut at, mut comma)
+        }
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelChecksSnapshot {
+    pub r#schema: Option<str> = .None,
+    pub r#branch: str,
+    pub r#checks: Option<Vec<ModelCheckView>>,
+    pub r#commit: str,
+    pub r#configured: bool,
+    pub r#plugins: Option<Vec<str>>,
+    pub r#plugins_connected_since: Option<Map<str, str>> = .None,
+    pub r#repo_group_id: Option<str> = .None,
+    pub r#extra: Map<str, std.json.Value> = Map.new(),
+}
+
+priv fn ModelChecksSnapshot.json_declared(key: str) -> bool {
+    match key {
+        "$$schema" => true,
+        "branch" => true,
+        "checks" => true,
+        "commit" => true,
+        "configured" => true,
+        "plugins" => true,
+        "plugins_connected_since" => true,
+        "repo_group_id" => true,
+        _ => false,
+    }
+}
+
+impl std.Json for ModelChecksSnapshot {
+    fn absent() -> ModelChecksSnapshot fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelChecksSnapshot", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelChecksSnapshot fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelChecksSnapshot fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        let extra: Map<str, std.json.Value> = Map.new()
+        for i in 0..offsets.len() {
+            if ModelChecksSnapshot.json_declared(offsets.keys_view()[i]) { continue }
+            let key = offsets.keys_view()[i].clone()
+            let value = json_property<std.json.Value>(bytes, offsets.values_view()[i], depth, key)?
+            extra.insert(move key, move value)
+        }
+        ModelChecksSnapshot {
+            r#schema: json_optional<str>(bytes, offsets, depth, "$$schema")?,
+            r#branch: json_required<str>(bytes, offsets, depth, "branch", start)?,
+            r#checks: json_required<Option<Vec<ModelCheckView>>>(bytes, offsets, depth, "checks", start)?,
+            r#commit: json_required<str>(bytes, offsets, depth, "commit", start)?,
+            r#configured: json_required<bool>(bytes, offsets, depth, "configured", start)?,
+            r#plugins: json_required<Option<Vec<str>>>(bytes, offsets, depth, "plugins", start)?,
+            r#plugins_connected_since: json_optional<Map<str, str>>(bytes, offsets, depth, "plugins_connected_since")?,
+            r#repo_group_id: json_optional<str>(bytes, offsets, depth, "repo_group_id")?,
+            r#extra: move extra,
+        }
+    }
+    fn to_json(v: ModelChecksSnapshot, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#schema, "$$schema", mut out, mut at, mut comma)
+        json_write(v.r#branch, "branch", mut out, mut at, mut comma)
+        json_write(v.r#checks, "checks", mut out, mut at, mut comma)
+        json_write(v.r#commit, "commit", mut out, mut at, mut comma)
+        json_write(v.r#configured, "configured", mut out, mut at, mut comma)
+        json_write(v.r#plugins, "plugins", mut out, mut at, mut comma)
+        json_write_some(v.r#plugins_connected_since, "plugins_connected_since", mut out, mut at, mut comma)
+        json_write_some(v.r#repo_group_id, "repo_group_id", mut out, mut at, mut comma)
+        for i in 0..v.r#extra.len() {
+            if ModelChecksSnapshot.json_declared(v.r#extra.keys_view()[i]) { continue }
+            json_write(v.r#extra.values_view()[i], v.r#extra.keys_view()[i], mut out, mut at, mut comma)
+        }
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCheckView {
+    pub r#conclusion: Option<str>,
+    pub r#details_url: Option<str>,
+    pub r#display_name: Option<str> = .None,
+    pub r#finished_at: Option<str> = .None,
+    pub r#jobs: Option<Option<Vec<ModelJobView>>> = .None,
+    pub r#name: str,
+    pub r#provider: Option<str> = .None,
+    pub r#provider_account: Option<str> = .None,
+    pub r#source: Option<str> = .None,
+    pub r#stale: bool,
+    pub r#started_at: Option<str> = .None,
+    pub r#status: str,
+    pub r#extra: Map<str, std.json.Value> = Map.new(),
+}
+
+priv fn ModelCheckView.json_declared(key: str) -> bool {
+    match key {
+        "conclusion" => true,
+        "details_url" => true,
+        "display_name" => true,
+        "finished_at" => true,
+        "jobs" => true,
+        "name" => true,
+        "provider" => true,
+        "provider_account" => true,
+        "source" => true,
+        "stale" => true,
+        "started_at" => true,
+        "status" => true,
+        _ => false,
+    }
+}
+
+impl std.Json for ModelCheckView {
+    fn absent() -> ModelCheckView fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCheckView", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCheckView fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCheckView fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        let extra: Map<str, std.json.Value> = Map.new()
+        for i in 0..offsets.len() {
+            if ModelCheckView.json_declared(offsets.keys_view()[i]) { continue }
+            let key = offsets.keys_view()[i].clone()
+            let value = json_property<std.json.Value>(bytes, offsets.values_view()[i], depth, key)?
+            extra.insert(move key, move value)
+        }
+        ModelCheckView {
+            r#conclusion: json_required<Option<str>>(bytes, offsets, depth, "conclusion", start)?,
+            r#details_url: json_required<Option<str>>(bytes, offsets, depth, "details_url", start)?,
+            r#display_name: json_optional<str>(bytes, offsets, depth, "display_name")?,
+            r#finished_at: json_optional<str>(bytes, offsets, depth, "finished_at")?,
+            r#jobs: json_present<Option<Vec<ModelJobView>>>(bytes, offsets, depth, "jobs")?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#provider: json_optional<str>(bytes, offsets, depth, "provider")?,
+            r#provider_account: json_optional<str>(bytes, offsets, depth, "provider_account")?,
+            r#source: json_optional<str>(bytes, offsets, depth, "source")?,
+            r#stale: json_required<bool>(bytes, offsets, depth, "stale", start)?,
+            r#started_at: json_optional<str>(bytes, offsets, depth, "started_at")?,
+            r#status: json_required<str>(bytes, offsets, depth, "status", start)?,
+            r#extra: move extra,
+        }
+    }
+    fn to_json(v: ModelCheckView, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#conclusion, "conclusion", mut out, mut at, mut comma)
+        json_write(v.r#details_url, "details_url", mut out, mut at, mut comma)
+        json_write_some(v.r#display_name, "display_name", mut out, mut at, mut comma)
+        json_write_some(v.r#finished_at, "finished_at", mut out, mut at, mut comma)
+        json_write_some(v.r#jobs, "jobs", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#provider, "provider", mut out, mut at, mut comma)
+        json_write_some(v.r#provider_account, "provider_account", mut out, mut at, mut comma)
+        json_write_some(v.r#source, "source", mut out, mut at, mut comma)
+        json_write(v.r#stale, "stale", mut out, mut at, mut comma)
+        json_write_some(v.r#started_at, "started_at", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        for i in 0..v.r#extra.len() {
+            if ModelCheckView.json_declared(v.r#extra.keys_view()[i]) { continue }
+            json_write(v.r#extra.values_view()[i], v.r#extra.keys_view()[i], mut out, mut at, mut comma)
+        }
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelJobView {
+    pub r#bk_job_id: str,
+    pub r#exit_status: Option<i32> = .None,
+    pub r#finished_at: Option<str> = .None,
+    pub r#name: str,
+    pub r#started_at: Option<str> = .None,
+    pub r#state: str,
+    pub r#step_key: str,
+    pub r#type: str,
+    pub r#extra: Map<str, std.json.Value> = Map.new(),
+}
+
+priv fn ModelJobView.json_declared(key: str) -> bool {
+    match key {
+        "bk_job_id" => true,
+        "exit_status" => true,
+        "finished_at" => true,
+        "name" => true,
+        "started_at" => true,
+        "state" => true,
+        "step_key" => true,
+        "type" => true,
+        _ => false,
+    }
+}
+
+impl std.Json for ModelJobView {
+    fn absent() -> ModelJobView fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelJobView", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelJobView fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelJobView fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        let extra: Map<str, std.json.Value> = Map.new()
+        for i in 0..offsets.len() {
+            if ModelJobView.json_declared(offsets.keys_view()[i]) { continue }
+            let key = offsets.keys_view()[i].clone()
+            let value = json_property<std.json.Value>(bytes, offsets.values_view()[i], depth, key)?
+            extra.insert(move key, move value)
+        }
+        ModelJobView {
+            r#bk_job_id: json_required<str>(bytes, offsets, depth, "bk_job_id", start)?,
+            r#exit_status: json_optional<i32>(bytes, offsets, depth, "exit_status")?,
+            r#finished_at: json_optional<str>(bytes, offsets, depth, "finished_at")?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#started_at: json_optional<str>(bytes, offsets, depth, "started_at")?,
+            r#state: json_required<str>(bytes, offsets, depth, "state", start)?,
+            r#step_key: json_required<str>(bytes, offsets, depth, "step_key", start)?,
+            r#type: json_required<str>(bytes, offsets, depth, "type", start)?,
+            r#extra: move extra,
+        }
+    }
+    fn to_json(v: ModelJobView, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#bk_job_id, "bk_job_id", mut out, mut at, mut comma)
+        json_write_some(v.r#exit_status, "exit_status", mut out, mut at, mut comma)
+        json_write_some(v.r#finished_at, "finished_at", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#started_at, "started_at", mut out, mut at, mut comma)
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        json_write(v.r#step_key, "step_key", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        for i in 0..v.r#extra.len() {
+            if ModelJobView.json_declared(v.r#extra.keys_view()[i]) { continue }
+            json_write(v.r#extra.values_view()[i], v.r#extra.keys_view()[i], mut out, mut at, mut comma)
+        }
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// GET /api/v1/ci/repos/{id}/branch-checks
+pub struct GetBranchChecksRequest {
+    pub r#id: str,
+    pub r#repo_group_id: Option<str> = .None,
+    pub r#branch: Option<str> = .None,
+    pub r#commits: Option<Vec<str>> = .None,
+}
+
+pub fn prepare_get_branch_checks(input: GetBranchChecksRequest) -> Request fails { TransportError } {
+    let path = "/api/v1/ci/repos/{id}/branch-checks"
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    if input.r#repo_group_id is .Some(v) { append_query_param(mut path, "repo_group_id", v) }
+    if input.r#branch is .Some(v) { append_query_param(mut path, "branch", v) }
+    if input.r#commits is .Some(v) { let values: Vec<str> = []; for item in v { values.push(item.clone()) }; append_query_param(mut path, "commits", std.text.join(values, ",")) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetBranchChecksError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// entire checks.getBranchChecks (GET /api/v1/ci/repos/{id}/branch-checks)
+pub fn r#get_branch_checks(client: Client, input: GetBranchChecksRequest) -> ModelBranchChecksSnapshot
+    needs { Transport } fails { GetBranchChecksError } {
+    let req = match (try prepare_get_branch_checks(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBranchChecksSnapshot>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/v1/ci/repos/{id}/checks
+pub struct GetChecksRequest {
+    pub r#id: str,
+    pub r#repo_group_id: Option<str> = .None,
+    pub r#commit: Option<str> = .None,
+    pub r#branch: Option<str> = .None,
+}
+
+pub fn prepare_get_checks(input: GetChecksRequest) -> Request fails { TransportError } {
+    let path = "/api/v1/ci/repos/{id}/checks"
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    if input.r#repo_group_id is .Some(v) { append_query_param(mut path, "repo_group_id", v) }
+    if input.r#commit is .Some(v) { append_query_param(mut path, "commit", v) }
+    if input.r#branch is .Some(v) { append_query_param(mut path, "branch", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetChecksError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// entire checks.getChecks (GET /api/v1/ci/repos/{id}/checks)
+pub fn r#get_checks(client: Client, input: GetChecksRequest) -> ModelChecksSnapshot
+    needs { Transport } fails { GetChecksError } {
+    let req = match (try prepare_get_checks(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelChecksSnapshot>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

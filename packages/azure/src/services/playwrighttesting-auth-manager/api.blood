@@ -1,0 +1,806 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace azure.playwrighttesting_auth_manager
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAccessToken {
+    pub r#id: str,
+    pub r#name: str,
+    pub r#jwt_token: Option<str> = .None,
+    pub r#created_at: str,
+    pub r#expiry_at: str,
+    pub r#state: ModelAccessTokenState,
+}
+
+impl std.Json for ModelAccessToken {
+    fn absent() -> ModelAccessToken fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAccessToken", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAccessToken fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAccessToken fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAccessToken {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#jwt_token: json_optional<str>(bytes, offsets, depth, "jwtToken")?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "createdAt", start)?,
+            r#expiry_at: json_required<str>(bytes, offsets, depth, "expiryAt", start)?,
+            r#state: json_required<ModelAccessTokenState>(bytes, offsets, depth, "state", start)?,
+        }
+    }
+    fn to_json(v: ModelAccessToken, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#jwt_token, "jwtToken", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write(v.r#expiry_at, "expiryAt", mut out, mut at, mut comma)
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelAccessTokenState {
+    Active,
+    Expired,
+    Unknown(str),
+}
+
+pub fn ModelAccessTokenState.wire(value: ModelAccessTokenState) -> str {
+    match value {
+        .Active => "Active",
+        .Expired => "Expired",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelAccessTokenState {
+    fn to_json(value: ModelAccessTokenState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAccessTokenState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelAccessTokenState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAccessTokenState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAccessTokenState fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Active" => .Active,
+            "Expired" => .Expired,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelDeleteAccessTokenResponse {
+}
+
+impl std.Json for ModelDeleteAccessTokenResponse {
+    fn absent() -> ModelDeleteAccessTokenResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteAccessTokenResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteAccessTokenResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteAccessTokenResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteAccessTokenResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteAccessTokenResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMicrosoftPlaywrightTestingSharedAccount {
+    pub r#id: str,
+    pub r#resource_id: str,
+    pub r#name: str,
+    pub r#state: ModelMicrosoftPlaywrightTestingSharedAccountState,
+    pub r#subscription_id: str,
+    pub r#subscription_state: ModelMicrosoftPlaywrightTestingSharedSubscriptionState,
+    pub r#tenant_id: str,
+    pub r#location: str,
+    pub r#regional_affinity: Option<ModelMicrosoftPlaywrightTestingSharedAccountRegionalAffinity> = .None,
+    pub r#scalable_execution: Option<ModelMicrosoftPlaywrightTestingSharedAccountScalableExecution> = .None,
+    pub r#reporting: Option<ModelMicrosoftPlaywrightTestingSharedAccountReporting> = .None,
+    pub r#local_auth: Option<ModelMicrosoftPlaywrightTestingSharedAccountLocalAuth> = .None,
+}
+
+impl std.Json for ModelMicrosoftPlaywrightTestingSharedAccount {
+    fn absent() -> ModelMicrosoftPlaywrightTestingSharedAccount fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMicrosoftPlaywrightTestingSharedAccount", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMicrosoftPlaywrightTestingSharedAccount fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMicrosoftPlaywrightTestingSharedAccount fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMicrosoftPlaywrightTestingSharedAccount {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#resource_id: json_required<str>(bytes, offsets, depth, "resourceId", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#state: json_required<ModelMicrosoftPlaywrightTestingSharedAccountState>(bytes, offsets, depth, "state", start)?,
+            r#subscription_id: json_required<str>(bytes, offsets, depth, "subscriptionId", start)?,
+            r#subscription_state: json_required<ModelMicrosoftPlaywrightTestingSharedSubscriptionState>(bytes, offsets, depth, "subscriptionState", start)?,
+            r#tenant_id: json_required<str>(bytes, offsets, depth, "tenantId", start)?,
+            r#location: json_required<str>(bytes, offsets, depth, "location", start)?,
+            r#regional_affinity: json_optional<ModelMicrosoftPlaywrightTestingSharedAccountRegionalAffinity>(bytes, offsets, depth, "regionalAffinity")?,
+            r#scalable_execution: json_optional<ModelMicrosoftPlaywrightTestingSharedAccountScalableExecution>(bytes, offsets, depth, "scalableExecution")?,
+            r#reporting: json_optional<ModelMicrosoftPlaywrightTestingSharedAccountReporting>(bytes, offsets, depth, "reporting")?,
+            r#local_auth: json_optional<ModelMicrosoftPlaywrightTestingSharedAccountLocalAuth>(bytes, offsets, depth, "localAuth")?,
+        }
+    }
+    fn to_json(v: ModelMicrosoftPlaywrightTestingSharedAccount, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#resource_id, "resourceId", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        json_write(v.r#subscription_id, "subscriptionId", mut out, mut at, mut comma)
+        json_write(v.r#subscription_state, "subscriptionState", mut out, mut at, mut comma)
+        json_write(v.r#tenant_id, "tenantId", mut out, mut at, mut comma)
+        json_write(v.r#location, "location", mut out, mut at, mut comma)
+        json_write_some(v.r#regional_affinity, "regionalAffinity", mut out, mut at, mut comma)
+        json_write_some(v.r#scalable_execution, "scalableExecution", mut out, mut at, mut comma)
+        json_write_some(v.r#reporting, "reporting", mut out, mut at, mut comma)
+        json_write_some(v.r#local_auth, "localAuth", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelMicrosoftPlaywrightTestingSharedAccountState {
+    Active,
+    Inactive,
+    Unknown(str),
+}
+
+pub fn ModelMicrosoftPlaywrightTestingSharedAccountState.wire(value: ModelMicrosoftPlaywrightTestingSharedAccountState) -> str {
+    match value {
+        .Active => "Active",
+        .Inactive => "Inactive",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelMicrosoftPlaywrightTestingSharedAccountState {
+    fn to_json(value: ModelMicrosoftPlaywrightTestingSharedAccountState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMicrosoftPlaywrightTestingSharedAccountState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelMicrosoftPlaywrightTestingSharedAccountState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMicrosoftPlaywrightTestingSharedAccountState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMicrosoftPlaywrightTestingSharedAccountState fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Active" => .Active,
+            "Inactive" => .Inactive,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelMicrosoftPlaywrightTestingSharedSubscriptionState {
+    Registered,
+    Warned,
+    Suspended,
+    Deleted,
+    Unregistered,
+    Unknown(str),
+}
+
+pub fn ModelMicrosoftPlaywrightTestingSharedSubscriptionState.wire(value: ModelMicrosoftPlaywrightTestingSharedSubscriptionState) -> str {
+    match value {
+        .Registered => "Registered",
+        .Warned => "Warned",
+        .Suspended => "Suspended",
+        .Deleted => "Deleted",
+        .Unregistered => "Unregistered",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelMicrosoftPlaywrightTestingSharedSubscriptionState {
+    fn to_json(value: ModelMicrosoftPlaywrightTestingSharedSubscriptionState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMicrosoftPlaywrightTestingSharedSubscriptionState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelMicrosoftPlaywrightTestingSharedSubscriptionState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMicrosoftPlaywrightTestingSharedSubscriptionState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMicrosoftPlaywrightTestingSharedSubscriptionState fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Registered" => .Registered,
+            "Warned" => .Warned,
+            "Suspended" => .Suspended,
+            "Deleted" => .Deleted,
+            "Unregistered" => .Unregistered,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelMicrosoftPlaywrightTestingSharedAccountRegionalAffinity {
+    Enabled,
+    Disabled,
+    Unknown(str),
+}
+
+pub fn ModelMicrosoftPlaywrightTestingSharedAccountRegionalAffinity.wire(value: ModelMicrosoftPlaywrightTestingSharedAccountRegionalAffinity) -> str {
+    match value {
+        .Enabled => "Enabled",
+        .Disabled => "Disabled",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelMicrosoftPlaywrightTestingSharedAccountRegionalAffinity {
+    fn to_json(value: ModelMicrosoftPlaywrightTestingSharedAccountRegionalAffinity, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMicrosoftPlaywrightTestingSharedAccountRegionalAffinity fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelMicrosoftPlaywrightTestingSharedAccountRegionalAffinity fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMicrosoftPlaywrightTestingSharedAccountRegionalAffinity", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMicrosoftPlaywrightTestingSharedAccountRegionalAffinity fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Enabled" => .Enabled,
+            "Disabled" => .Disabled,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelMicrosoftPlaywrightTestingSharedAccountScalableExecution {
+    Enabled,
+    Disabled,
+    Unknown(str),
+}
+
+pub fn ModelMicrosoftPlaywrightTestingSharedAccountScalableExecution.wire(value: ModelMicrosoftPlaywrightTestingSharedAccountScalableExecution) -> str {
+    match value {
+        .Enabled => "Enabled",
+        .Disabled => "Disabled",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelMicrosoftPlaywrightTestingSharedAccountScalableExecution {
+    fn to_json(value: ModelMicrosoftPlaywrightTestingSharedAccountScalableExecution, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMicrosoftPlaywrightTestingSharedAccountScalableExecution fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelMicrosoftPlaywrightTestingSharedAccountScalableExecution fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMicrosoftPlaywrightTestingSharedAccountScalableExecution", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMicrosoftPlaywrightTestingSharedAccountScalableExecution fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Enabled" => .Enabled,
+            "Disabled" => .Disabled,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelMicrosoftPlaywrightTestingSharedAccountReporting {
+    Enabled,
+    Disabled,
+    Unknown(str),
+}
+
+pub fn ModelMicrosoftPlaywrightTestingSharedAccountReporting.wire(value: ModelMicrosoftPlaywrightTestingSharedAccountReporting) -> str {
+    match value {
+        .Enabled => "Enabled",
+        .Disabled => "Disabled",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelMicrosoftPlaywrightTestingSharedAccountReporting {
+    fn to_json(value: ModelMicrosoftPlaywrightTestingSharedAccountReporting, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMicrosoftPlaywrightTestingSharedAccountReporting fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelMicrosoftPlaywrightTestingSharedAccountReporting fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMicrosoftPlaywrightTestingSharedAccountReporting", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMicrosoftPlaywrightTestingSharedAccountReporting fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Enabled" => .Enabled,
+            "Disabled" => .Disabled,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelMicrosoftPlaywrightTestingSharedAccountLocalAuth {
+    Enabled,
+    Disabled,
+    Unknown(str),
+}
+
+pub fn ModelMicrosoftPlaywrightTestingSharedAccountLocalAuth.wire(value: ModelMicrosoftPlaywrightTestingSharedAccountLocalAuth) -> str {
+    match value {
+        .Enabled => "Enabled",
+        .Disabled => "Disabled",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelMicrosoftPlaywrightTestingSharedAccountLocalAuth {
+    fn to_json(value: ModelMicrosoftPlaywrightTestingSharedAccountLocalAuth, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMicrosoftPlaywrightTestingSharedAccountLocalAuth fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelMicrosoftPlaywrightTestingSharedAccountLocalAuth fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMicrosoftPlaywrightTestingSharedAccountLocalAuth", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMicrosoftPlaywrightTestingSharedAccountLocalAuth fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Enabled" => .Enabled,
+            "Disabled" => .Disabled,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelGetAccountBrowsersRequestOs {
+    Linux,
+    Windows,
+    Unknown(str),
+}
+
+pub fn ModelGetAccountBrowsersRequestOs.wire(value: ModelGetAccountBrowsersRequestOs) -> str {
+    match value {
+        .Linux => "Linux",
+        .Windows => "Windows",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelGetAccountBrowsersRequestOs {
+    fn to_json(value: ModelGetAccountBrowsersRequestOs, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetAccountBrowsersRequestOs fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelGetAccountBrowsersRequestOs fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetAccountBrowsersRequestOs", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetAccountBrowsersRequestOs fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Linux" => .Linux,
+            "Windows" => .Windows,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelGetAccountBrowsersResponse {
+}
+
+impl std.Json for ModelGetAccountBrowsersResponse {
+    fn absent() -> ModelGetAccountBrowsersResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetAccountBrowsersResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetAccountBrowsersResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetAccountBrowsersResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelGetAccountBrowsersResponse {
+        }
+    }
+    fn to_json(v: ModelGetAccountBrowsersResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPagedAccessToken {
+    pub r#value: Vec<ModelAccessToken>,
+    pub r#next_link: Option<str> = .None,
+}
+
+impl std.Json for ModelPagedAccessToken {
+    fn absent() -> ModelPagedAccessToken fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPagedAccessToken", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPagedAccessToken fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPagedAccessToken fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPagedAccessToken {
+            r#value: json_required<Vec<ModelAccessToken>>(bytes, offsets, depth, "value", start)?,
+            r#next_link: json_optional<str>(bytes, offsets, depth, "nextLink")?,
+        }
+    }
+    fn to_json(v: ModelPagedAccessToken, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#value, "value", mut out, mut at, mut comma)
+        json_write_some(v.r#next_link, "nextLink", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct AzurePlaywrighttestingAuthManagerClient {
+    pub r#endpoint: str,
+    pub authorization: str = "",
+    pub headers: Vec<Header> = [],
+}
+
+priv fn resolve_AzurePlaywrighttestingAuthManagerClient(endpoint: AzurePlaywrighttestingAuthManagerClient) -> Client fails { TransportError } {
+    let base = "{endpoint}"
+    base = base.replace("{endpoint}", endpoint_url(endpoint.r#endpoint, false)?)
+    Client { base_url: endpoint_url(base, false)?, authorization: endpoint.authorization.clone(), headers: endpoint.headers.clone() }
+}
+
+/// PUT /accounts/{accountId}/access-tokens/{accessTokenId}
+pub struct AccessTokensCreateOrReplaceRequest {
+    pub r#account_id: str,
+    pub r#access_token_id: str,
+    pub r#x_ms_client_request_id: Option<str> = .None,
+    pub r#name: str,
+    pub r#expiry_at: str,
+}
+
+pub fn prepare_access_tokens_create_or_replace(input: AccessTokensCreateOrReplaceRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{accountId}/access-tokens/{accessTokenId}"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{accountId}", escape(input.r#account_id))
+    if input.r#access_token_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{accessTokenId}", escape(input.r#access_token_id))
+    append_query_param(mut path, "api-version", "2024-12-01")
+    let headers: Vec<Header> = []
+    if input.r#x_ms_client_request_id is .Some(v) { headers.push(Header { name: "x-ms-client-request-id", value: v.clone() }) }
+    let body = "{"
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    add_member(mut body, "expiryAt", std.json.encode(input.r#expiry_at))
+    body.push("}")
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum AccessTokensCreateOrReplaceError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// azure playwrighttesting-auth-manager.AccessTokensCreateOrReplace (PUT /accounts/{accountId}/access-tokens/{accessTokenId})
+pub fn r#access_tokens_create_or_replace(endpoint: AzurePlaywrighttestingAuthManagerClient, input: AccessTokensCreateOrReplaceRequest) -> ModelAccessToken
+    needs { Transport } fails { AccessTokensCreateOrReplaceError } {
+    let client = match (try resolve_AzurePlaywrighttestingAuthManagerClient(endpoint)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let req = match (try prepare_access_tokens_create_or_replace(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelAccessToken>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /accounts/{accountId}/access-tokens/{accessTokenId}
+pub struct DeleteAccessTokenRequest {
+    pub r#account_id: str,
+    pub r#access_token_id: str,
+    pub r#x_ms_client_request_id: Option<str> = .None,
+}
+
+pub fn prepare_delete_access_token(input: DeleteAccessTokenRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{accountId}/access-tokens/{accessTokenId}"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{accountId}", escape(input.r#account_id))
+    if input.r#access_token_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{accessTokenId}", escape(input.r#access_token_id))
+    append_query_param(mut path, "api-version", "2024-12-01")
+    let headers: Vec<Header> = []
+    if input.r#x_ms_client_request_id is .Some(v) { headers.push(Header { name: "x-ms-client-request-id", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum DeleteAccessTokenError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// azure playwrighttesting-auth-manager.DeleteAccessToken (DELETE /accounts/{accountId}/access-tokens/{accessTokenId})
+pub fn r#delete_access_token(endpoint: AzurePlaywrighttestingAuthManagerClient, input: DeleteAccessTokenRequest) -> ModelDeleteAccessTokenResponse
+    needs { Transport } fails { DeleteAccessTokenError } {
+    let client = match (try resolve_AzurePlaywrighttestingAuthManagerClient(endpoint)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let req = match (try prepare_delete_access_token(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteAccessTokenResponse>("{}")? } else { std.json.decode<ModelDeleteAccessTokenResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /accounts/{accountId}/access-tokens/{accessTokenId}
+pub struct GetAccessTokenRequest {
+    pub r#account_id: str,
+    pub r#access_token_id: str,
+    pub r#x_ms_client_request_id: Option<str> = .None,
+}
+
+pub fn prepare_get_access_token(input: GetAccessTokenRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{accountId}/access-tokens/{accessTokenId}"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{accountId}", escape(input.r#account_id))
+    if input.r#access_token_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{accessTokenId}", escape(input.r#access_token_id))
+    append_query_param(mut path, "api-version", "2024-12-01")
+    let headers: Vec<Header> = []
+    if input.r#x_ms_client_request_id is .Some(v) { headers.push(Header { name: "x-ms-client-request-id", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum GetAccessTokenError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// azure playwrighttesting-auth-manager.GetAccessToken (GET /accounts/{accountId}/access-tokens/{accessTokenId})
+pub fn r#get_access_token(endpoint: AzurePlaywrighttestingAuthManagerClient, input: GetAccessTokenRequest) -> ModelAccessToken
+    needs { Transport } fails { GetAccessTokenError } {
+    let client = match (try resolve_AzurePlaywrighttestingAuthManagerClient(endpoint)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let req = match (try prepare_get_access_token(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelAccessToken>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /accounts/{accountId}
+pub struct GetAccountRequest {
+    pub r#account_id: str,
+    pub r#x_ms_client_request_id: Option<str> = .None,
+}
+
+pub fn prepare_get_account(input: GetAccountRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{accountId}"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{accountId}", escape(input.r#account_id))
+    append_query_param(mut path, "api-version", "2024-12-01")
+    let headers: Vec<Header> = []
+    if input.r#x_ms_client_request_id is .Some(v) { headers.push(Header { name: "x-ms-client-request-id", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum GetAccountError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// azure playwrighttesting-auth-manager.GetAccount (GET /accounts/{accountId})
+pub fn r#get_account(endpoint: AzurePlaywrighttestingAuthManagerClient, input: GetAccountRequest) -> ModelMicrosoftPlaywrightTestingSharedAccount
+    needs { Transport } fails { GetAccountError } {
+    let client = match (try resolve_AzurePlaywrighttestingAuthManagerClient(endpoint)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let req = match (try prepare_get_account(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelMicrosoftPlaywrightTestingSharedAccount>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /accounts/{accountId}/browsers
+pub struct GetAccountBrowsersRequest {
+    pub r#account_id: str,
+    pub r#run_id: Option<str> = .None,
+    pub r#os: Option<ModelGetAccountBrowsersRequestOs> = .None,
+    pub r#x_ms_client_request_id: Option<str> = .None,
+}
+
+pub fn prepare_get_account_browsers(input: GetAccountBrowsersRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{accountId}/browsers"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{accountId}", escape(input.r#account_id))
+    append_query_param(mut path, "api-version", "2024-12-01")
+    if input.r#run_id is .Some(v) { append_query_param(mut path, "runId", v) }
+    if input.r#os is .Some(v) { append_query_param(mut path, "os", ModelGetAccountBrowsersRequestOs.wire(v)) }
+    let headers: Vec<Header> = []
+    if input.r#x_ms_client_request_id is .Some(v) { headers.push(Header { name: "x-ms-client-request-id", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum GetAccountBrowsersError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// azure playwrighttesting-auth-manager.GetAccountBrowsers (GET /accounts/{accountId}/browsers)
+pub fn r#get_account_browsers(endpoint: AzurePlaywrighttestingAuthManagerClient, input: GetAccountBrowsersRequest) -> ModelGetAccountBrowsersResponse
+    needs { Transport } fails { GetAccountBrowsersError } {
+    let client = match (try resolve_AzurePlaywrighttestingAuthManagerClient(endpoint)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let req = match (try prepare_get_account_browsers(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelGetAccountBrowsersResponse>("{}")? } else { std.json.decode<ModelGetAccountBrowsersResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /accounts/{accountId}/access-tokens
+pub struct ListAccessTokensRequest {
+    pub r#account_id: str,
+    pub r#x_ms_client_request_id: Option<str> = .None,
+    pub r#next_link: Option<str> = .None,
+}
+
+pub fn prepare_list_access_tokens(input: ListAccessTokensRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{accountId}/access-tokens"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{accountId}", escape(input.r#account_id))
+    append_query_param(mut path, "api-version", "2024-12-01")
+    let headers: Vec<Header> = []
+    if input.r#x_ms_client_request_id is .Some(v) { headers.push(Header { name: "x-ms-client-request-id", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum ListAccessTokensError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// azure playwrighttesting-auth-manager.ListAccessTokens (GET /accounts/{accountId}/access-tokens)
+pub fn r#list_access_tokens(endpoint: AzurePlaywrighttestingAuthManagerClient, input: ListAccessTokensRequest) -> ModelPagedAccessToken
+    needs { Transport } fails { ListAccessTokensError } {
+    let client = match (try resolve_AzurePlaywrighttestingAuthManagerClient(endpoint)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = if input.r#next_link is .Some(link) {
+        match (try page_request(client, link, "2024-12-01")) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    } else {
+    let req = match (try prepare_list_access_tokens(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+        match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPagedAccessToken>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

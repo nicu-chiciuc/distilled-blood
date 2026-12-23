@@ -1,0 +1,2630 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace whop.invoices
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelInvoice {
+    pub r#account: ModelAccountSummary,
+    pub r#account_id: str,
+    pub r#amount_due: ModelMoney,
+    pub r#billing_address: Option<ModelPaymentAddress>,
+    pub r#buyer_fee_amount: ModelMoney,
+    pub r#buyer_fee_percentage: f64,
+    pub r#charge_at_subscription_start: bool,
+    pub r#checkout_link: Option<str>,
+    pub r#created_at: str,
+    pub r#customer_name: Option<str>,
+    pub r#deletable: bool,
+    pub r#discount_amount: ModelMoney,
+    pub r#due_at: Option<str>,
+    pub r#email_address: Option<str>,
+    pub r#id: str,
+    pub r#invoice_prefix: Option<str>,
+    pub r#issued_at: Option<str>,
+    pub r#line_items: Vec<ModelInvoiceLineItem>,
+    pub r#mailing_address_id: Option<str>,
+    pub r#member_id: Option<str>,
+    pub r#membership_id: Option<str>,
+    pub r#memo: Option<str>,
+    pub r#metadata: Map<str, str>,
+    pub r#number: str,
+    pub r#object: ModelInvoiceObject,
+    pub r#overdue: bool,
+    pub r#paid_at: Option<str>,
+    pub r#payment_method_configuration: Option<ModelCheckoutSessionPaymentMethodConfiguration>,
+    pub r#payment_method_id: Option<str>,
+    pub r#pdf_download_url: Option<str>,
+    pub r#quote: Option<ModelInvoiceQuote>,
+    pub r#recipient_emails: Vec<str>,
+    pub r#reminders_enabled: bool,
+    pub r#scheduled_charge_at: Option<str>,
+    pub r#scheduled_collection_method: Option<ModelInvoiceScheduledCollectionMethod>,
+    pub r#scheduled_send_at: Option<str>,
+    pub r#scheduled_send_error: Option<ModelInvoiceScheduledSendError>,
+    pub r#sends_on_due_date: bool,
+    pub r#status: ModelInvoiceStatus,
+    pub r#subscription_starts_at: Option<str>,
+    pub r#subtotal: ModelMoney,
+    pub r#tax_amount: Option<ModelMoney>,
+    pub r#time_zone: str,
+    pub r#total: ModelMoney,
+    pub r#totals_status: ModelInvoiceTotalsStatus,
+    pub r#updated_at: str,
+}
+
+impl std.Json for ModelInvoice {
+    fn absent() -> ModelInvoice fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInvoice", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInvoice fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInvoice fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelInvoice {
+            r#account: json_required<ModelAccountSummary>(bytes, offsets, depth, "account", start)?,
+            r#account_id: json_required<str>(bytes, offsets, depth, "account_id", start)?,
+            r#amount_due: json_required<ModelMoney>(bytes, offsets, depth, "amount_due", start)?,
+            r#billing_address: json_required<Option<ModelPaymentAddress>>(bytes, offsets, depth, "billing_address", start)?,
+            r#buyer_fee_amount: json_required<ModelMoney>(bytes, offsets, depth, "buyer_fee_amount", start)?,
+            r#buyer_fee_percentage: json_required<f64>(bytes, offsets, depth, "buyer_fee_percentage", start)?,
+            r#charge_at_subscription_start: json_required<bool>(bytes, offsets, depth, "charge_at_subscription_start", start)?,
+            r#checkout_link: json_required<Option<str>>(bytes, offsets, depth, "checkout_link", start)?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "created_at", start)?,
+            r#customer_name: json_required<Option<str>>(bytes, offsets, depth, "customer_name", start)?,
+            r#deletable: json_required<bool>(bytes, offsets, depth, "deletable", start)?,
+            r#discount_amount: json_required<ModelMoney>(bytes, offsets, depth, "discount_amount", start)?,
+            r#due_at: json_required<Option<str>>(bytes, offsets, depth, "due_at", start)?,
+            r#email_address: json_required<Option<str>>(bytes, offsets, depth, "email_address", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#invoice_prefix: json_required<Option<str>>(bytes, offsets, depth, "invoice_prefix", start)?,
+            r#issued_at: json_required<Option<str>>(bytes, offsets, depth, "issued_at", start)?,
+            r#line_items: json_required<Vec<ModelInvoiceLineItem>>(bytes, offsets, depth, "line_items", start)?,
+            r#mailing_address_id: json_required<Option<str>>(bytes, offsets, depth, "mailing_address_id", start)?,
+            r#member_id: json_required<Option<str>>(bytes, offsets, depth, "member_id", start)?,
+            r#membership_id: json_required<Option<str>>(bytes, offsets, depth, "membership_id", start)?,
+            r#memo: json_required<Option<str>>(bytes, offsets, depth, "memo", start)?,
+            r#metadata: json_required<Map<str, str>>(bytes, offsets, depth, "metadata", start)?,
+            r#number: json_required<str>(bytes, offsets, depth, "number", start)?,
+            r#object: json_required<ModelInvoiceObject>(bytes, offsets, depth, "object", start)?,
+            r#overdue: json_required<bool>(bytes, offsets, depth, "overdue", start)?,
+            r#paid_at: json_required<Option<str>>(bytes, offsets, depth, "paid_at", start)?,
+            r#payment_method_configuration: json_required<Option<ModelCheckoutSessionPaymentMethodConfiguration>>(bytes, offsets, depth, "payment_method_configuration", start)?,
+            r#payment_method_id: json_required<Option<str>>(bytes, offsets, depth, "payment_method_id", start)?,
+            r#pdf_download_url: json_required<Option<str>>(bytes, offsets, depth, "pdf_download_url", start)?,
+            r#quote: json_required<Option<ModelInvoiceQuote>>(bytes, offsets, depth, "quote", start)?,
+            r#recipient_emails: json_required<Vec<str>>(bytes, offsets, depth, "recipient_emails", start)?,
+            r#reminders_enabled: json_required<bool>(bytes, offsets, depth, "reminders_enabled", start)?,
+            r#scheduled_charge_at: json_required<Option<str>>(bytes, offsets, depth, "scheduled_charge_at", start)?,
+            r#scheduled_collection_method: json_required<Option<ModelInvoiceScheduledCollectionMethod>>(bytes, offsets, depth, "scheduled_collection_method", start)?,
+            r#scheduled_send_at: json_required<Option<str>>(bytes, offsets, depth, "scheduled_send_at", start)?,
+            r#scheduled_send_error: json_required<Option<ModelInvoiceScheduledSendError>>(bytes, offsets, depth, "scheduled_send_error", start)?,
+            r#sends_on_due_date: json_required<bool>(bytes, offsets, depth, "sends_on_due_date", start)?,
+            r#status: json_required<ModelInvoiceStatus>(bytes, offsets, depth, "status", start)?,
+            r#subscription_starts_at: json_required<Option<str>>(bytes, offsets, depth, "subscription_starts_at", start)?,
+            r#subtotal: json_required<ModelMoney>(bytes, offsets, depth, "subtotal", start)?,
+            r#tax_amount: json_required<Option<ModelMoney>>(bytes, offsets, depth, "tax_amount", start)?,
+            r#time_zone: json_required<str>(bytes, offsets, depth, "time_zone", start)?,
+            r#total: json_required<ModelMoney>(bytes, offsets, depth, "total", start)?,
+            r#totals_status: json_required<ModelInvoiceTotalsStatus>(bytes, offsets, depth, "totals_status", start)?,
+            r#updated_at: json_required<str>(bytes, offsets, depth, "updated_at", start)?,
+        }
+    }
+    fn to_json(v: ModelInvoice, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#account, "account", mut out, mut at, mut comma)
+        json_write(v.r#account_id, "account_id", mut out, mut at, mut comma)
+        json_write(v.r#amount_due, "amount_due", mut out, mut at, mut comma)
+        json_write(v.r#billing_address, "billing_address", mut out, mut at, mut comma)
+        json_write(v.r#buyer_fee_amount, "buyer_fee_amount", mut out, mut at, mut comma)
+        json_write(v.r#buyer_fee_percentage, "buyer_fee_percentage", mut out, mut at, mut comma)
+        json_write(v.r#charge_at_subscription_start, "charge_at_subscription_start", mut out, mut at, mut comma)
+        json_write(v.r#checkout_link, "checkout_link", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        json_write(v.r#customer_name, "customer_name", mut out, mut at, mut comma)
+        json_write(v.r#deletable, "deletable", mut out, mut at, mut comma)
+        json_write(v.r#discount_amount, "discount_amount", mut out, mut at, mut comma)
+        json_write(v.r#due_at, "due_at", mut out, mut at, mut comma)
+        json_write(v.r#email_address, "email_address", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#invoice_prefix, "invoice_prefix", mut out, mut at, mut comma)
+        json_write(v.r#issued_at, "issued_at", mut out, mut at, mut comma)
+        json_write(v.r#line_items, "line_items", mut out, mut at, mut comma)
+        json_write(v.r#mailing_address_id, "mailing_address_id", mut out, mut at, mut comma)
+        json_write(v.r#member_id, "member_id", mut out, mut at, mut comma)
+        json_write(v.r#membership_id, "membership_id", mut out, mut at, mut comma)
+        json_write(v.r#memo, "memo", mut out, mut at, mut comma)
+        json_write(v.r#metadata, "metadata", mut out, mut at, mut comma)
+        json_write(v.r#number, "number", mut out, mut at, mut comma)
+        json_write(v.r#object, "object", mut out, mut at, mut comma)
+        json_write(v.r#overdue, "overdue", mut out, mut at, mut comma)
+        json_write(v.r#paid_at, "paid_at", mut out, mut at, mut comma)
+        json_write(v.r#payment_method_configuration, "payment_method_configuration", mut out, mut at, mut comma)
+        json_write(v.r#payment_method_id, "payment_method_id", mut out, mut at, mut comma)
+        json_write(v.r#pdf_download_url, "pdf_download_url", mut out, mut at, mut comma)
+        json_write(v.r#quote, "quote", mut out, mut at, mut comma)
+        json_write(v.r#recipient_emails, "recipient_emails", mut out, mut at, mut comma)
+        json_write(v.r#reminders_enabled, "reminders_enabled", mut out, mut at, mut comma)
+        json_write(v.r#scheduled_charge_at, "scheduled_charge_at", mut out, mut at, mut comma)
+        json_write(v.r#scheduled_collection_method, "scheduled_collection_method", mut out, mut at, mut comma)
+        json_write(v.r#scheduled_send_at, "scheduled_send_at", mut out, mut at, mut comma)
+        json_write(v.r#scheduled_send_error, "scheduled_send_error", mut out, mut at, mut comma)
+        json_write(v.r#sends_on_due_date, "sends_on_due_date", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#subscription_starts_at, "subscription_starts_at", mut out, mut at, mut comma)
+        json_write(v.r#subtotal, "subtotal", mut out, mut at, mut comma)
+        json_write(v.r#tax_amount, "tax_amount", mut out, mut at, mut comma)
+        json_write(v.r#time_zone, "time_zone", mut out, mut at, mut comma)
+        json_write(v.r#total, "total", mut out, mut at, mut comma)
+        json_write(v.r#totals_status, "totals_status", mut out, mut at, mut comma)
+        json_write(v.r#updated_at, "updated_at", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAccountSummary {
+    pub r#id: str,
+    pub r#title: str,
+}
+
+impl std.Json for ModelAccountSummary {
+    fn absent() -> ModelAccountSummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAccountSummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAccountSummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAccountSummary fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAccountSummary {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#title: json_required<str>(bytes, offsets, depth, "title", start)?,
+        }
+    }
+    fn to_json(v: ModelAccountSummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#title, "title", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMoney {
+    pub r#amount: str,
+    pub r#currency: str,
+    pub r#decimals: i32,
+    pub r#display_decimals: i32,
+}
+
+impl std.Json for ModelMoney {
+    fn absent() -> ModelMoney fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMoney", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMoney fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMoney fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMoney {
+            r#amount: json_required<str>(bytes, offsets, depth, "amount", start)?,
+            r#currency: json_required<str>(bytes, offsets, depth, "currency", start)?,
+            r#decimals: json_required<i32>(bytes, offsets, depth, "decimals", start)?,
+            r#display_decimals: json_required<i32>(bytes, offsets, depth, "display_decimals", start)?,
+        }
+    }
+    fn to_json(v: ModelMoney, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#amount, "amount", mut out, mut at, mut comma)
+        json_write(v.r#currency, "currency", mut out, mut at, mut comma)
+        json_write(v.r#decimals, "decimals", mut out, mut at, mut comma)
+        json_write(v.r#display_decimals, "display_decimals", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPaymentAddress {
+    pub r#city: Option<str>,
+    pub r#country: Option<str>,
+    pub r#line1: Option<str>,
+    pub r#line2: Option<str>,
+    pub r#name: Option<str>,
+    pub r#postal_code: Option<str>,
+    pub r#state: Option<str>,
+}
+
+impl std.Json for ModelPaymentAddress {
+    fn absent() -> ModelPaymentAddress fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPaymentAddress", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPaymentAddress fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPaymentAddress fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPaymentAddress {
+            r#city: json_required<Option<str>>(bytes, offsets, depth, "city", start)?,
+            r#country: json_required<Option<str>>(bytes, offsets, depth, "country", start)?,
+            r#line1: json_required<Option<str>>(bytes, offsets, depth, "line1", start)?,
+            r#line2: json_required<Option<str>>(bytes, offsets, depth, "line2", start)?,
+            r#name: json_required<Option<str>>(bytes, offsets, depth, "name", start)?,
+            r#postal_code: json_required<Option<str>>(bytes, offsets, depth, "postal_code", start)?,
+            r#state: json_required<Option<str>>(bytes, offsets, depth, "state", start)?,
+        }
+    }
+    fn to_json(v: ModelPaymentAddress, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#city, "city", mut out, mut at, mut comma)
+        json_write(v.r#country, "country", mut out, mut at, mut comma)
+        json_write(v.r#line1, "line1", mut out, mut at, mut comma)
+        json_write(v.r#line2, "line2", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#postal_code, "postal_code", mut out, mut at, mut comma)
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelInvoiceLineItem {
+    pub r#description: Option<str>,
+    pub r#discount_amount: Option<ModelMoney>,
+    pub r#id: Option<str>,
+    pub r#initial_price: Option<ModelMoney>,
+    pub r#item_discount_amount: ModelMoney,
+    pub r#label: Option<str>,
+    pub r#product_id: Option<str>,
+    pub r#quantity: f64,
+    pub r#subtotal: Option<ModelMoney>,
+    pub r#tax_amount: Option<ModelMoney>,
+    pub r#trial_period_days: Option<i32>,
+    pub r#unit_amount: Option<ModelMoney>,
+    pub r#variant_id: Option<str>,
+}
+
+impl std.Json for ModelInvoiceLineItem {
+    fn absent() -> ModelInvoiceLineItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInvoiceLineItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInvoiceLineItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInvoiceLineItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelInvoiceLineItem {
+            r#description: json_required<Option<str>>(bytes, offsets, depth, "description", start)?,
+            r#discount_amount: json_required<Option<ModelMoney>>(bytes, offsets, depth, "discount_amount", start)?,
+            r#id: json_required<Option<str>>(bytes, offsets, depth, "id", start)?,
+            r#initial_price: json_required<Option<ModelMoney>>(bytes, offsets, depth, "initial_price", start)?,
+            r#item_discount_amount: json_required<ModelMoney>(bytes, offsets, depth, "item_discount_amount", start)?,
+            r#label: json_required<Option<str>>(bytes, offsets, depth, "label", start)?,
+            r#product_id: json_required<Option<str>>(bytes, offsets, depth, "product_id", start)?,
+            r#quantity: json_required<f64>(bytes, offsets, depth, "quantity", start)?,
+            r#subtotal: json_required<Option<ModelMoney>>(bytes, offsets, depth, "subtotal", start)?,
+            r#tax_amount: json_required<Option<ModelMoney>>(bytes, offsets, depth, "tax_amount", start)?,
+            r#trial_period_days: json_required<Option<i32>>(bytes, offsets, depth, "trial_period_days", start)?,
+            r#unit_amount: json_required<Option<ModelMoney>>(bytes, offsets, depth, "unit_amount", start)?,
+            r#variant_id: json_required<Option<str>>(bytes, offsets, depth, "variant_id", start)?,
+        }
+    }
+    fn to_json(v: ModelInvoiceLineItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#discount_amount, "discount_amount", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#initial_price, "initial_price", mut out, mut at, mut comma)
+        json_write(v.r#item_discount_amount, "item_discount_amount", mut out, mut at, mut comma)
+        json_write(v.r#label, "label", mut out, mut at, mut comma)
+        json_write(v.r#product_id, "product_id", mut out, mut at, mut comma)
+        json_write(v.r#quantity, "quantity", mut out, mut at, mut comma)
+        json_write(v.r#subtotal, "subtotal", mut out, mut at, mut comma)
+        json_write(v.r#tax_amount, "tax_amount", mut out, mut at, mut comma)
+        json_write(v.r#trial_period_days, "trial_period_days", mut out, mut at, mut comma)
+        json_write(v.r#unit_amount, "unit_amount", mut out, mut at, mut comma)
+        json_write(v.r#variant_id, "variant_id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelInvoiceObject {
+    Invoice,
+    Unknown(str),
+}
+
+pub fn ModelInvoiceObject.wire(value: ModelInvoiceObject) -> str {
+    match value {
+        .Invoice => "invoice",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelInvoiceObject {
+    fn to_json(value: ModelInvoiceObject, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInvoiceObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelInvoiceObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInvoiceObject", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInvoiceObject fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "invoice" => .Invoice,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCheckoutSessionPaymentMethodConfiguration {
+    pub r#disabled: Vec<str>,
+    pub r#enabled: Vec<str>,
+    pub r#include_platform_defaults: bool,
+}
+
+impl std.Json for ModelCheckoutSessionPaymentMethodConfiguration {
+    fn absent() -> ModelCheckoutSessionPaymentMethodConfiguration fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCheckoutSessionPaymentMethodConfiguration", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCheckoutSessionPaymentMethodConfiguration fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCheckoutSessionPaymentMethodConfiguration fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCheckoutSessionPaymentMethodConfiguration {
+            r#disabled: json_required<Vec<str>>(bytes, offsets, depth, "disabled", start)?,
+            r#enabled: json_required<Vec<str>>(bytes, offsets, depth, "enabled", start)?,
+            r#include_platform_defaults: json_required<bool>(bytes, offsets, depth, "include_platform_defaults", start)?,
+        }
+    }
+    fn to_json(v: ModelCheckoutSessionPaymentMethodConfiguration, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#disabled, "disabled", mut out, mut at, mut comma)
+        json_write(v.r#enabled, "enabled", mut out, mut at, mut comma)
+        json_write(v.r#include_platform_defaults, "include_platform_defaults", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelInvoiceQuote {
+    pub r#accepted_at: Option<str>,
+    pub r#amount_paid: ModelMoney,
+    pub r#amount_remaining: ModelMoney,
+    pub r#deposit_amount: Option<ModelMoney>,
+    pub r#deposit_percentage: Option<f64>,
+    pub r#invoice_ids: Vec<str>,
+    pub r#payment_url: Option<str>,
+    pub r#sent_at: str,
+    pub r#signature_url: Option<str>,
+    pub r#signer_email: Option<str>,
+    pub r#signer_name: Option<str>,
+}
+
+impl std.Json for ModelInvoiceQuote {
+    fn absent() -> ModelInvoiceQuote fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInvoiceQuote", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInvoiceQuote fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInvoiceQuote fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelInvoiceQuote {
+            r#accepted_at: json_required<Option<str>>(bytes, offsets, depth, "accepted_at", start)?,
+            r#amount_paid: json_required<ModelMoney>(bytes, offsets, depth, "amount_paid", start)?,
+            r#amount_remaining: json_required<ModelMoney>(bytes, offsets, depth, "amount_remaining", start)?,
+            r#deposit_amount: json_required<Option<ModelMoney>>(bytes, offsets, depth, "deposit_amount", start)?,
+            r#deposit_percentage: json_required<Option<f64>>(bytes, offsets, depth, "deposit_percentage", start)?,
+            r#invoice_ids: json_required<Vec<str>>(bytes, offsets, depth, "invoice_ids", start)?,
+            r#payment_url: json_required<Option<str>>(bytes, offsets, depth, "payment_url", start)?,
+            r#sent_at: json_required<str>(bytes, offsets, depth, "sent_at", start)?,
+            r#signature_url: json_required<Option<str>>(bytes, offsets, depth, "signature_url", start)?,
+            r#signer_email: json_required<Option<str>>(bytes, offsets, depth, "signer_email", start)?,
+            r#signer_name: json_required<Option<str>>(bytes, offsets, depth, "signer_name", start)?,
+        }
+    }
+    fn to_json(v: ModelInvoiceQuote, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#accepted_at, "accepted_at", mut out, mut at, mut comma)
+        json_write(v.r#amount_paid, "amount_paid", mut out, mut at, mut comma)
+        json_write(v.r#amount_remaining, "amount_remaining", mut out, mut at, mut comma)
+        json_write(v.r#deposit_amount, "deposit_amount", mut out, mut at, mut comma)
+        json_write(v.r#deposit_percentage, "deposit_percentage", mut out, mut at, mut comma)
+        json_write(v.r#invoice_ids, "invoice_ids", mut out, mut at, mut comma)
+        json_write(v.r#payment_url, "payment_url", mut out, mut at, mut comma)
+        json_write(v.r#sent_at, "sent_at", mut out, mut at, mut comma)
+        json_write(v.r#signature_url, "signature_url", mut out, mut at, mut comma)
+        json_write(v.r#signer_email, "signer_email", mut out, mut at, mut comma)
+        json_write(v.r#signer_name, "signer_name", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelInvoiceScheduledCollectionMethod {
+    ChargeAutomatically,
+    SendInvoice,
+    Unknown(str),
+}
+
+pub fn ModelInvoiceScheduledCollectionMethod.wire(value: ModelInvoiceScheduledCollectionMethod) -> str {
+    match value {
+        .ChargeAutomatically => "charge_automatically",
+        .SendInvoice => "send_invoice",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelInvoiceScheduledCollectionMethod {
+    fn to_json(value: ModelInvoiceScheduledCollectionMethod, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInvoiceScheduledCollectionMethod fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelInvoiceScheduledCollectionMethod fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInvoiceScheduledCollectionMethod", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInvoiceScheduledCollectionMethod fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "charge_automatically" => .ChargeAutomatically,
+            "send_invoice" => .SendInvoice,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelInvoiceScheduledSendError {
+    pub r#code: str,
+    pub r#message: str,
+}
+
+impl std.Json for ModelInvoiceScheduledSendError {
+    fn absent() -> ModelInvoiceScheduledSendError fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInvoiceScheduledSendError", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInvoiceScheduledSendError fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInvoiceScheduledSendError fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelInvoiceScheduledSendError {
+            r#code: json_required<str>(bytes, offsets, depth, "code", start)?,
+            r#message: json_required<str>(bytes, offsets, depth, "message", start)?,
+        }
+    }
+    fn to_json(v: ModelInvoiceScheduledSendError, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#code, "code", mut out, mut at, mut comma)
+        json_write(v.r#message, "message", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelInvoiceStatus {
+    Draft,
+    Open,
+    Authorized,
+    Paid,
+    Pending,
+    Uncollectible,
+    Unresolved,
+    Void,
+    Unknown(str),
+}
+
+pub fn ModelInvoiceStatus.wire(value: ModelInvoiceStatus) -> str {
+    match value {
+        .Draft => "draft",
+        .Open => "open",
+        .Authorized => "authorized",
+        .Paid => "paid",
+        .Pending => "pending",
+        .Uncollectible => "uncollectible",
+        .Unresolved => "unresolved",
+        .Void => "void",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelInvoiceStatus {
+    fn to_json(value: ModelInvoiceStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInvoiceStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelInvoiceStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInvoiceStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInvoiceStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "draft" => .Draft,
+            "open" => .Open,
+            "authorized" => .Authorized,
+            "paid" => .Paid,
+            "pending" => .Pending,
+            "uncollectible" => .Uncollectible,
+            "unresolved" => .Unresolved,
+            "void" => .Void,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelInvoiceTotalsStatus {
+    Estimated,
+    Final,
+    Unknown(str),
+}
+
+pub fn ModelInvoiceTotalsStatus.wire(value: ModelInvoiceTotalsStatus) -> str {
+    match value {
+        .Estimated => "estimated",
+        .Final => "final",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelInvoiceTotalsStatus {
+    fn to_json(value: ModelInvoiceTotalsStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInvoiceTotalsStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelInvoiceTotalsStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInvoiceTotalsStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInvoiceTotalsStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "estimated" => .Estimated,
+            "final" => .Final,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCreateInvoiceRequestBillingAddress {
+    pub r#city: str,
+    pub r#country: str,
+    pub r#line1: str,
+    pub r#line2: Option<Option<str>> = .None,
+    pub r#name: Option<Option<str>> = .None,
+    pub r#phone: Option<Option<str>> = .None,
+    pub r#postal_code: str,
+    pub r#state: Option<Option<str>> = .None,
+}
+
+impl std.Json for ModelCreateInvoiceRequestBillingAddress {
+    fn absent() -> ModelCreateInvoiceRequestBillingAddress fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateInvoiceRequestBillingAddress", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateInvoiceRequestBillingAddress fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateInvoiceRequestBillingAddress fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateInvoiceRequestBillingAddress {
+            r#city: json_required<str>(bytes, offsets, depth, "city", start)?,
+            r#country: json_required<str>(bytes, offsets, depth, "country", start)?,
+            r#line1: json_required<str>(bytes, offsets, depth, "line1", start)?,
+            r#line2: json_present<Option<str>>(bytes, offsets, depth, "line2")?,
+            r#name: json_present<Option<str>>(bytes, offsets, depth, "name")?,
+            r#phone: json_present<Option<str>>(bytes, offsets, depth, "phone")?,
+            r#postal_code: json_required<str>(bytes, offsets, depth, "postal_code", start)?,
+            r#state: json_present<Option<str>>(bytes, offsets, depth, "state")?,
+        }
+    }
+    fn to_json(v: ModelCreateInvoiceRequestBillingAddress, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#city, "city", mut out, mut at, mut comma)
+        json_write(v.r#country, "country", mut out, mut at, mut comma)
+        json_write(v.r#line1, "line1", mut out, mut at, mut comma)
+        json_write_some(v.r#line2, "line2", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#phone, "phone", mut out, mut at, mut comma)
+        json_write(v.r#postal_code, "postal_code", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "state", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCreateInvoiceRequestPaymentMethodConfiguration {
+    pub r#disabled: Vec<ModelPaymentMethodTypes>,
+    pub r#enabled: Vec<ModelPaymentMethodTypes>,
+    pub r#include_platform_defaults: Option<bool> = .None,
+}
+
+impl std.Json for ModelCreateInvoiceRequestPaymentMethodConfiguration {
+    fn absent() -> ModelCreateInvoiceRequestPaymentMethodConfiguration fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateInvoiceRequestPaymentMethodConfiguration", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateInvoiceRequestPaymentMethodConfiguration fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateInvoiceRequestPaymentMethodConfiguration fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateInvoiceRequestPaymentMethodConfiguration {
+            r#disabled: json_required<Vec<ModelPaymentMethodTypes>>(bytes, offsets, depth, "disabled", start)?,
+            r#enabled: json_required<Vec<ModelPaymentMethodTypes>>(bytes, offsets, depth, "enabled", start)?,
+            r#include_platform_defaults: json_optional<bool>(bytes, offsets, depth, "include_platform_defaults")?,
+        }
+    }
+    fn to_json(v: ModelCreateInvoiceRequestPaymentMethodConfiguration, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#disabled, "disabled", mut out, mut at, mut comma)
+        json_write(v.r#enabled, "enabled", mut out, mut at, mut comma)
+        json_write_some(v.r#include_platform_defaults, "include_platform_defaults", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelPaymentMethodTypes {
+    AcssDebit,
+    Addi,
+    Affirm,
+    AfterpayClearpay,
+    Alipay,
+    Alipayhk,
+    Alma,
+    Alma3X,
+    Alma4X,
+    AmazonPay,
+    Apple,
+    ApplePay,
+    AuBankTransfer,
+    AuBecsDebit,
+    BacsDebit,
+    Bancolombia,
+    Bancontact,
+    BankWire,
+    Billie,
+    Bizum,
+    Blik,
+    Boleto,
+    BreB,
+    CaBankTransfer,
+    CapchasePay,
+    Card,
+    CardPresent,
+    CardInstallmentsThree,
+    CardInstallmentsSix,
+    CardInstallmentsTwelve,
+    Cashapp,
+    Claritypay,
+    Coinbase,
+    Crypto,
+    CryptoSubscription,
+    Custom,
+    CustomerBalance,
+    DemoPay,
+    DuitnowQr,
+    Efecty,
+    Eps,
+    EuBankTransfer,
+    Fpx,
+    FlexPay,
+    GbBankTransfer,
+    Gcash,
+    Giropay,
+    GooglePay,
+    Gopay,
+    Grabpay,
+    IdBankTransfer,
+    Ideal,
+    Interac,
+    InternationalBankWire,
+    KakaoPay,
+    Klarna,
+    KlarnaPayLater,
+    KlarnaPayNow,
+    Konbini,
+    KrCard,
+    KrMarket,
+    Kriya,
+    Kueski,
+    Link,
+    MbWay,
+    MPesa,
+    MercadoPago,
+    MercadoPagoAr,
+    MercadoPagoMx,
+    Mobilepay,
+    Modo,
+    Mondu,
+    Multibanco,
+    NaverPay,
+    Nequi,
+    Netbanking,
+    NgBank,
+    NgBankTransfer,
+    NgCard,
+    NgMarket,
+    NgUssd,
+    NgWallet,
+    Nupay,
+    NzBankAccount,
+    Oney,
+    Oney3X,
+    Oney4X,
+    Opay,
+    Oxxo,
+    P24,
+    PagoEfectivo,
+    Pse,
+    PayByBank,
+    Payco,
+    Paynow,
+    Paypal,
+    PaypalExpress,
+    Paypay,
+    Payto,
+    PaytoEmail,
+    PaytoPhone,
+    PaytoBankAccount,
+    Pix,
+    PixAutomatico,
+    PlatformBalance,
+    Promptpay,
+    Qris,
+    Rapipago,
+    Rechnung,
+    RevolutPay,
+    SamsungPay,
+    Satispay,
+    Scalapay,
+    Sencillito,
+    SepaDebit,
+    Sequra,
+    Servipag,
+    Sezzle,
+    ShopPay,
+    Shopeepay,
+    Sofort,
+    SouthKoreaMarket,
+    Spei,
+    Splitit,
+    Sunbit,
+    Swish,
+    Tabby,
+    Tamara,
+    TouchNGo,
+    Twint,
+    Upi,
+    UsBankAccount,
+    UsBankTransfer,
+    Venmo,
+    Verve,
+    Vipps,
+    Webpay,
+    WechatPay,
+    Wero,
+    WhopPay,
+    Yape,
+    Zip,
+    Coinflow,
+    UnknownValue,
+    Unknown(str),
+}
+
+pub fn ModelPaymentMethodTypes.wire(value: ModelPaymentMethodTypes) -> str {
+    match value {
+        .AcssDebit => "acss_debit",
+        .Addi => "addi",
+        .Affirm => "affirm",
+        .AfterpayClearpay => "afterpay_clearpay",
+        .Alipay => "alipay",
+        .Alipayhk => "alipayhk",
+        .Alma => "alma",
+        .Alma3X => "alma_3x",
+        .Alma4X => "alma_4x",
+        .AmazonPay => "amazon_pay",
+        .Apple => "apple",
+        .ApplePay => "apple_pay",
+        .AuBankTransfer => "au_bank_transfer",
+        .AuBecsDebit => "au_becs_debit",
+        .BacsDebit => "bacs_debit",
+        .Bancolombia => "bancolombia",
+        .Bancontact => "bancontact",
+        .BankWire => "bank_wire",
+        .Billie => "billie",
+        .Bizum => "bizum",
+        .Blik => "blik",
+        .Boleto => "boleto",
+        .BreB => "bre_b",
+        .CaBankTransfer => "ca_bank_transfer",
+        .CapchasePay => "capchase_pay",
+        .Card => "card",
+        .CardPresent => "card_present",
+        .CardInstallmentsThree => "card_installments_three",
+        .CardInstallmentsSix => "card_installments_six",
+        .CardInstallmentsTwelve => "card_installments_twelve",
+        .Cashapp => "cashapp",
+        .Claritypay => "claritypay",
+        .Coinbase => "coinbase",
+        .Crypto => "crypto",
+        .CryptoSubscription => "crypto_subscription",
+        .Custom => "custom",
+        .CustomerBalance => "customer_balance",
+        .DemoPay => "demo_pay",
+        .DuitnowQr => "duitnow_qr",
+        .Efecty => "efecty",
+        .Eps => "eps",
+        .EuBankTransfer => "eu_bank_transfer",
+        .Fpx => "fpx",
+        .FlexPay => "flex_pay",
+        .GbBankTransfer => "gb_bank_transfer",
+        .Gcash => "gcash",
+        .Giropay => "giropay",
+        .GooglePay => "google_pay",
+        .Gopay => "gopay",
+        .Grabpay => "grabpay",
+        .IdBankTransfer => "id_bank_transfer",
+        .Ideal => "ideal",
+        .Interac => "interac",
+        .InternationalBankWire => "international_bank_wire",
+        .KakaoPay => "kakao_pay",
+        .Klarna => "klarna",
+        .KlarnaPayLater => "klarna_pay_later",
+        .KlarnaPayNow => "klarna_pay_now",
+        .Konbini => "konbini",
+        .KrCard => "kr_card",
+        .KrMarket => "kr_market",
+        .Kriya => "kriya",
+        .Kueski => "kueski",
+        .Link => "link",
+        .MbWay => "mb_way",
+        .MPesa => "m_pesa",
+        .MercadoPago => "mercado_pago",
+        .MercadoPagoAr => "mercado_pago_ar",
+        .MercadoPagoMx => "mercado_pago_mx",
+        .Mobilepay => "mobilepay",
+        .Modo => "modo",
+        .Mondu => "mondu",
+        .Multibanco => "multibanco",
+        .NaverPay => "naver_pay",
+        .Nequi => "nequi",
+        .Netbanking => "netbanking",
+        .NgBank => "ng_bank",
+        .NgBankTransfer => "ng_bank_transfer",
+        .NgCard => "ng_card",
+        .NgMarket => "ng_market",
+        .NgUssd => "ng_ussd",
+        .NgWallet => "ng_wallet",
+        .Nupay => "nupay",
+        .NzBankAccount => "nz_bank_account",
+        .Oney => "oney",
+        .Oney3X => "oney_3x",
+        .Oney4X => "oney_4x",
+        .Opay => "opay",
+        .Oxxo => "oxxo",
+        .P24 => "p24",
+        .PagoEfectivo => "pago_efectivo",
+        .Pse => "pse",
+        .PayByBank => "pay_by_bank",
+        .Payco => "payco",
+        .Paynow => "paynow",
+        .Paypal => "paypal",
+        .PaypalExpress => "paypal_express",
+        .Paypay => "paypay",
+        .Payto => "payto",
+        .PaytoEmail => "payto_email",
+        .PaytoPhone => "payto_phone",
+        .PaytoBankAccount => "payto_bank_account",
+        .Pix => "pix",
+        .PixAutomatico => "pix_automatico",
+        .PlatformBalance => "platform_balance",
+        .Promptpay => "promptpay",
+        .Qris => "qris",
+        .Rapipago => "rapipago",
+        .Rechnung => "rechnung",
+        .RevolutPay => "revolut_pay",
+        .SamsungPay => "samsung_pay",
+        .Satispay => "satispay",
+        .Scalapay => "scalapay",
+        .Sencillito => "sencillito",
+        .SepaDebit => "sepa_debit",
+        .Sequra => "sequra",
+        .Servipag => "servipag",
+        .Sezzle => "sezzle",
+        .ShopPay => "shop_pay",
+        .Shopeepay => "shopeepay",
+        .Sofort => "sofort",
+        .SouthKoreaMarket => "south_korea_market",
+        .Spei => "spei",
+        .Splitit => "splitit",
+        .Sunbit => "sunbit",
+        .Swish => "swish",
+        .Tabby => "tabby",
+        .Tamara => "tamara",
+        .TouchNGo => "touch_n_go",
+        .Twint => "twint",
+        .Upi => "upi",
+        .UsBankAccount => "us_bank_account",
+        .UsBankTransfer => "us_bank_transfer",
+        .Venmo => "venmo",
+        .Verve => "verve",
+        .Vipps => "vipps",
+        .Webpay => "webpay",
+        .WechatPay => "wechat_pay",
+        .Wero => "wero",
+        .WhopPay => "whop_pay",
+        .Yape => "yape",
+        .Zip => "zip",
+        .Coinflow => "coinflow",
+        .UnknownValue => "unknown",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPaymentMethodTypes {
+    fn to_json(value: ModelPaymentMethodTypes, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPaymentMethodTypes fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPaymentMethodTypes fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPaymentMethodTypes", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPaymentMethodTypes fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "acss_debit" => .AcssDebit,
+            "addi" => .Addi,
+            "affirm" => .Affirm,
+            "afterpay_clearpay" => .AfterpayClearpay,
+            "alipay" => .Alipay,
+            "alipayhk" => .Alipayhk,
+            "alma" => .Alma,
+            "alma_3x" => .Alma3X,
+            "alma_4x" => .Alma4X,
+            "amazon_pay" => .AmazonPay,
+            "apple" => .Apple,
+            "apple_pay" => .ApplePay,
+            "au_bank_transfer" => .AuBankTransfer,
+            "au_becs_debit" => .AuBecsDebit,
+            "bacs_debit" => .BacsDebit,
+            "bancolombia" => .Bancolombia,
+            "bancontact" => .Bancontact,
+            "bank_wire" => .BankWire,
+            "billie" => .Billie,
+            "bizum" => .Bizum,
+            "blik" => .Blik,
+            "boleto" => .Boleto,
+            "bre_b" => .BreB,
+            "ca_bank_transfer" => .CaBankTransfer,
+            "capchase_pay" => .CapchasePay,
+            "card" => .Card,
+            "card_present" => .CardPresent,
+            "card_installments_three" => .CardInstallmentsThree,
+            "card_installments_six" => .CardInstallmentsSix,
+            "card_installments_twelve" => .CardInstallmentsTwelve,
+            "cashapp" => .Cashapp,
+            "claritypay" => .Claritypay,
+            "coinbase" => .Coinbase,
+            "crypto" => .Crypto,
+            "crypto_subscription" => .CryptoSubscription,
+            "custom" => .Custom,
+            "customer_balance" => .CustomerBalance,
+            "demo_pay" => .DemoPay,
+            "duitnow_qr" => .DuitnowQr,
+            "efecty" => .Efecty,
+            "eps" => .Eps,
+            "eu_bank_transfer" => .EuBankTransfer,
+            "fpx" => .Fpx,
+            "flex_pay" => .FlexPay,
+            "gb_bank_transfer" => .GbBankTransfer,
+            "gcash" => .Gcash,
+            "giropay" => .Giropay,
+            "google_pay" => .GooglePay,
+            "gopay" => .Gopay,
+            "grabpay" => .Grabpay,
+            "id_bank_transfer" => .IdBankTransfer,
+            "ideal" => .Ideal,
+            "interac" => .Interac,
+            "international_bank_wire" => .InternationalBankWire,
+            "kakao_pay" => .KakaoPay,
+            "klarna" => .Klarna,
+            "klarna_pay_later" => .KlarnaPayLater,
+            "klarna_pay_now" => .KlarnaPayNow,
+            "konbini" => .Konbini,
+            "kr_card" => .KrCard,
+            "kr_market" => .KrMarket,
+            "kriya" => .Kriya,
+            "kueski" => .Kueski,
+            "link" => .Link,
+            "mb_way" => .MbWay,
+            "m_pesa" => .MPesa,
+            "mercado_pago" => .MercadoPago,
+            "mercado_pago_ar" => .MercadoPagoAr,
+            "mercado_pago_mx" => .MercadoPagoMx,
+            "mobilepay" => .Mobilepay,
+            "modo" => .Modo,
+            "mondu" => .Mondu,
+            "multibanco" => .Multibanco,
+            "naver_pay" => .NaverPay,
+            "nequi" => .Nequi,
+            "netbanking" => .Netbanking,
+            "ng_bank" => .NgBank,
+            "ng_bank_transfer" => .NgBankTransfer,
+            "ng_card" => .NgCard,
+            "ng_market" => .NgMarket,
+            "ng_ussd" => .NgUssd,
+            "ng_wallet" => .NgWallet,
+            "nupay" => .Nupay,
+            "nz_bank_account" => .NzBankAccount,
+            "oney" => .Oney,
+            "oney_3x" => .Oney3X,
+            "oney_4x" => .Oney4X,
+            "opay" => .Opay,
+            "oxxo" => .Oxxo,
+            "p24" => .P24,
+            "pago_efectivo" => .PagoEfectivo,
+            "pse" => .Pse,
+            "pay_by_bank" => .PayByBank,
+            "payco" => .Payco,
+            "paynow" => .Paynow,
+            "paypal" => .Paypal,
+            "paypal_express" => .PaypalExpress,
+            "paypay" => .Paypay,
+            "payto" => .Payto,
+            "payto_email" => .PaytoEmail,
+            "payto_phone" => .PaytoPhone,
+            "payto_bank_account" => .PaytoBankAccount,
+            "pix" => .Pix,
+            "pix_automatico" => .PixAutomatico,
+            "platform_balance" => .PlatformBalance,
+            "promptpay" => .Promptpay,
+            "qris" => .Qris,
+            "rapipago" => .Rapipago,
+            "rechnung" => .Rechnung,
+            "revolut_pay" => .RevolutPay,
+            "samsung_pay" => .SamsungPay,
+            "satispay" => .Satispay,
+            "scalapay" => .Scalapay,
+            "sencillito" => .Sencillito,
+            "sepa_debit" => .SepaDebit,
+            "sequra" => .Sequra,
+            "servipag" => .Servipag,
+            "sezzle" => .Sezzle,
+            "shop_pay" => .ShopPay,
+            "shopeepay" => .Shopeepay,
+            "sofort" => .Sofort,
+            "south_korea_market" => .SouthKoreaMarket,
+            "spei" => .Spei,
+            "splitit" => .Splitit,
+            "sunbit" => .Sunbit,
+            "swish" => .Swish,
+            "tabby" => .Tabby,
+            "tamara" => .Tamara,
+            "touch_n_go" => .TouchNGo,
+            "twint" => .Twint,
+            "upi" => .Upi,
+            "us_bank_account" => .UsBankAccount,
+            "us_bank_transfer" => .UsBankTransfer,
+            "venmo" => .Venmo,
+            "verve" => .Verve,
+            "vipps" => .Vipps,
+            "webpay" => .Webpay,
+            "wechat_pay" => .WechatPay,
+            "wero" => .Wero,
+            "whop_pay" => .WhopPay,
+            "yape" => .Yape,
+            "zip" => .Zip,
+            "coinflow" => .Coinflow,
+            "unknown" => .UnknownValue,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelDeleteInvoiceResponse {
+    pub r#deleted: bool,
+    pub r#id: str,
+}
+
+impl std.Json for ModelDeleteInvoiceResponse {
+    fn absent() -> ModelDeleteInvoiceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteInvoiceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteInvoiceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteInvoiceResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteInvoiceResponse {
+            r#deleted: json_required<bool>(bytes, offsets, depth, "deleted", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+        }
+    }
+    fn to_json(v: ModelDeleteInvoiceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#deleted, "deleted", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelInvoicePdf {
+    pub r#expires_at: str,
+    pub r#url: str,
+}
+
+impl std.Json for ModelInvoicePdf {
+    fn absent() -> ModelInvoicePdf fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInvoicePdf", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInvoicePdf fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInvoicePdf fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelInvoicePdf {
+            r#expires_at: json_required<str>(bytes, offsets, depth, "expires_at", start)?,
+            r#url: json_required<str>(bytes, offsets, depth, "url", start)?,
+        }
+    }
+    fn to_json(v: ModelInvoicePdf, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#expires_at, "expires_at", mut out, mut at, mut comma)
+        json_write(v.r#url, "url", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelIssueInvoiceRequestCollectionMethod {
+    ChargeAutomatically,
+    SendInvoice,
+    Unknown(str),
+}
+
+pub fn ModelIssueInvoiceRequestCollectionMethod.wire(value: ModelIssueInvoiceRequestCollectionMethod) -> str {
+    match value {
+        .ChargeAutomatically => "charge_automatically",
+        .SendInvoice => "send_invoice",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelIssueInvoiceRequestCollectionMethod {
+    fn to_json(value: ModelIssueInvoiceRequestCollectionMethod, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelIssueInvoiceRequestCollectionMethod fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelIssueInvoiceRequestCollectionMethod fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelIssueInvoiceRequestCollectionMethod", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelIssueInvoiceRequestCollectionMethod fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "charge_automatically" => .ChargeAutomatically,
+            "send_invoice" => .SendInvoice,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelListInvoicesRequestStatus {
+    Draft,
+    Open,
+    Authorized,
+    Paid,
+    Pending,
+    Uncollectible,
+    Unresolved,
+    Void,
+    Unknown(str),
+}
+
+pub fn ModelListInvoicesRequestStatus.wire(value: ModelListInvoicesRequestStatus) -> str {
+    match value {
+        .Draft => "draft",
+        .Open => "open",
+        .Authorized => "authorized",
+        .Paid => "paid",
+        .Pending => "pending",
+        .Uncollectible => "uncollectible",
+        .Unresolved => "unresolved",
+        .Void => "void",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelListInvoicesRequestStatus {
+    fn to_json(value: ModelListInvoicesRequestStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListInvoicesRequestStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelListInvoicesRequestStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListInvoicesRequestStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListInvoicesRequestStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "draft" => .Draft,
+            "open" => .Open,
+            "authorized" => .Authorized,
+            "paid" => .Paid,
+            "pending" => .Pending,
+            "uncollectible" => .Uncollectible,
+            "unresolved" => .Unresolved,
+            "void" => .Void,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelListInvoicesRequestStatusesItem {
+    Draft,
+    Open,
+    Authorized,
+    Paid,
+    Pending,
+    Uncollectible,
+    Unresolved,
+    Void,
+    Unknown(str),
+}
+
+pub fn ModelListInvoicesRequestStatusesItem.wire(value: ModelListInvoicesRequestStatusesItem) -> str {
+    match value {
+        .Draft => "draft",
+        .Open => "open",
+        .Authorized => "authorized",
+        .Paid => "paid",
+        .Pending => "pending",
+        .Uncollectible => "uncollectible",
+        .Unresolved => "unresolved",
+        .Void => "void",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelListInvoicesRequestStatusesItem {
+    fn to_json(value: ModelListInvoicesRequestStatusesItem, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListInvoicesRequestStatusesItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelListInvoicesRequestStatusesItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListInvoicesRequestStatusesItem", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListInvoicesRequestStatusesItem fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "draft" => .Draft,
+            "open" => .Open,
+            "authorized" => .Authorized,
+            "paid" => .Paid,
+            "pending" => .Pending,
+            "uncollectible" => .Uncollectible,
+            "unresolved" => .Unresolved,
+            "void" => .Void,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelListInvoicesRequestOrder {
+    CreatedAt,
+    DueAt,
+    Status,
+    ScheduledSendAt,
+    Unknown(str),
+}
+
+pub fn ModelListInvoicesRequestOrder.wire(value: ModelListInvoicesRequestOrder) -> str {
+    match value {
+        .CreatedAt => "created_at",
+        .DueAt => "due_at",
+        .Status => "status",
+        .ScheduledSendAt => "scheduled_send_at",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelListInvoicesRequestOrder {
+    fn to_json(value: ModelListInvoicesRequestOrder, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListInvoicesRequestOrder fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelListInvoicesRequestOrder fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListInvoicesRequestOrder", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListInvoicesRequestOrder fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "created_at" => .CreatedAt,
+            "due_at" => .DueAt,
+            "status" => .Status,
+            "scheduled_send_at" => .ScheduledSendAt,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelListInvoicesRequestDirection {
+    Asc,
+    Desc,
+    Unknown(str),
+}
+
+pub fn ModelListInvoicesRequestDirection.wire(value: ModelListInvoicesRequestDirection) -> str {
+    match value {
+        .Asc => "asc",
+        .Desc => "desc",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelListInvoicesRequestDirection {
+    fn to_json(value: ModelListInvoicesRequestDirection, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListInvoicesRequestDirection fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelListInvoicesRequestDirection fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListInvoicesRequestDirection", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListInvoicesRequestDirection fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "asc" => .Asc,
+            "desc" => .Desc,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelListInvoicesResponse {
+    pub r#data: Vec<ModelInvoice>,
+    pub r#page_info: ModelListInvoicesResponsePageInfo,
+}
+
+impl std.Json for ModelListInvoicesResponse {
+    fn absent() -> ModelListInvoicesResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListInvoicesResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListInvoicesResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListInvoicesResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListInvoicesResponse {
+            r#data: json_required<Vec<ModelInvoice>>(bytes, offsets, depth, "data", start)?,
+            r#page_info: json_required<ModelListInvoicesResponsePageInfo>(bytes, offsets, depth, "page_info", start)?,
+        }
+    }
+    fn to_json(v: ModelListInvoicesResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#data, "data", mut out, mut at, mut comma)
+        json_write(v.r#page_info, "page_info", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListInvoicesResponsePageInfo {
+    pub r#end_cursor: Option<str>,
+    pub r#has_next_page: bool,
+    pub r#has_previous_page: bool,
+    pub r#start_cursor: Option<str>,
+    pub r#total_count: Option<i32>,
+    pub r#total_count_capped: bool,
+}
+
+impl std.Json for ModelListInvoicesResponsePageInfo {
+    fn absent() -> ModelListInvoicesResponsePageInfo fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListInvoicesResponsePageInfo", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListInvoicesResponsePageInfo fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListInvoicesResponsePageInfo fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListInvoicesResponsePageInfo {
+            r#end_cursor: json_required<Option<str>>(bytes, offsets, depth, "end_cursor", start)?,
+            r#has_next_page: json_required<bool>(bytes, offsets, depth, "has_next_page", start)?,
+            r#has_previous_page: json_required<bool>(bytes, offsets, depth, "has_previous_page", start)?,
+            r#start_cursor: json_required<Option<str>>(bytes, offsets, depth, "start_cursor", start)?,
+            r#total_count: json_required<Option<i32>>(bytes, offsets, depth, "total_count", start)?,
+            r#total_count_capped: json_required<bool>(bytes, offsets, depth, "total_count_capped", start)?,
+        }
+    }
+    fn to_json(v: ModelListInvoicesResponsePageInfo, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#end_cursor, "end_cursor", mut out, mut at, mut comma)
+        json_write(v.r#has_next_page, "has_next_page", mut out, mut at, mut comma)
+        json_write(v.r#has_previous_page, "has_previous_page", mut out, mut at, mut comma)
+        json_write(v.r#start_cursor, "start_cursor", mut out, mut at, mut comma)
+        json_write(v.r#total_count, "total_count", mut out, mut at, mut comma)
+        json_write(v.r#total_count_capped, "total_count_capped", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListInvoiceSendsResponse {
+    pub r#data: Vec<ModelInvoiceSend>,
+    pub r#page_info: ModelListInvoiceSendsResponsePageInfo,
+}
+
+impl std.Json for ModelListInvoiceSendsResponse {
+    fn absent() -> ModelListInvoiceSendsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListInvoiceSendsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListInvoiceSendsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListInvoiceSendsResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListInvoiceSendsResponse {
+            r#data: json_required<Vec<ModelInvoiceSend>>(bytes, offsets, depth, "data", start)?,
+            r#page_info: json_required<ModelListInvoiceSendsResponsePageInfo>(bytes, offsets, depth, "page_info", start)?,
+        }
+    }
+    fn to_json(v: ModelListInvoiceSendsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#data, "data", mut out, mut at, mut comma)
+        json_write(v.r#page_info, "page_info", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelInvoiceSend {
+    pub r#actor: Option<ModelUserSummary>,
+    pub r#kind: ModelInvoiceSendKind,
+    pub r#recipient_count: i32,
+    pub r#recipients: Vec<str>,
+    pub r#sent_at: str,
+}
+
+impl std.Json for ModelInvoiceSend {
+    fn absent() -> ModelInvoiceSend fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInvoiceSend", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInvoiceSend fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInvoiceSend fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelInvoiceSend {
+            r#actor: json_required<Option<ModelUserSummary>>(bytes, offsets, depth, "actor", start)?,
+            r#kind: json_required<ModelInvoiceSendKind>(bytes, offsets, depth, "kind", start)?,
+            r#recipient_count: json_required<i32>(bytes, offsets, depth, "recipient_count", start)?,
+            r#recipients: json_required<Vec<str>>(bytes, offsets, depth, "recipients", start)?,
+            r#sent_at: json_required<str>(bytes, offsets, depth, "sent_at", start)?,
+        }
+    }
+    fn to_json(v: ModelInvoiceSend, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#actor, "actor", mut out, mut at, mut comma)
+        json_write(v.r#kind, "kind", mut out, mut at, mut comma)
+        json_write(v.r#recipient_count, "recipient_count", mut out, mut at, mut comma)
+        json_write(v.r#recipients, "recipients", mut out, mut at, mut comma)
+        json_write(v.r#sent_at, "sent_at", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUserSummary {
+    pub r#badges: Vec<ModelUserBadge>,
+    pub r#id: str,
+    pub r#name: Option<str>,
+    pub r#profile_picture: ModelUserProfilePicture,
+    pub r#username: str,
+}
+
+impl std.Json for ModelUserSummary {
+    fn absent() -> ModelUserSummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUserSummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUserSummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUserSummary fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUserSummary {
+            r#badges: json_required<Vec<ModelUserBadge>>(bytes, offsets, depth, "badges", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#name: json_required<Option<str>>(bytes, offsets, depth, "name", start)?,
+            r#profile_picture: json_required<ModelUserProfilePicture>(bytes, offsets, depth, "profile_picture", start)?,
+            r#username: json_required<str>(bytes, offsets, depth, "username", start)?,
+        }
+    }
+    fn to_json(v: ModelUserSummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#badges, "badges", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#profile_picture, "profile_picture", mut out, mut at, mut comma)
+        json_write(v.r#username, "username", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUserBadge {
+    pub r#type: ModelUserBadgeType,
+}
+
+impl std.Json for ModelUserBadge {
+    fn absent() -> ModelUserBadge fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUserBadge", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUserBadge fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUserBadge fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUserBadge {
+            r#type: json_required<ModelUserBadgeType>(bytes, offsets, depth, "type", start)?,
+        }
+    }
+    fn to_json(v: ModelUserBadge, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelUserBadgeType {
+    WhopTeam,
+    VerifiedPartner,
+    Unknown(str),
+}
+
+pub fn ModelUserBadgeType.wire(value: ModelUserBadgeType) -> str {
+    match value {
+        .WhopTeam => "whop_team",
+        .VerifiedPartner => "verified_partner",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelUserBadgeType {
+    fn to_json(value: ModelUserBadgeType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUserBadgeType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelUserBadgeType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUserBadgeType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUserBadgeType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "whop_team" => .WhopTeam,
+            "verified_partner" => .VerifiedPartner,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelUserProfilePicture {
+    pub r#url: str,
+}
+
+impl std.Json for ModelUserProfilePicture {
+    fn absent() -> ModelUserProfilePicture fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUserProfilePicture", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUserProfilePicture fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUserProfilePicture fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUserProfilePicture {
+            r#url: json_required<str>(bytes, offsets, depth, "url", start)?,
+        }
+    }
+    fn to_json(v: ModelUserProfilePicture, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#url, "url", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelInvoiceSendKind {
+    Send,
+    Resend,
+    ScheduledSend,
+    Reminder,
+    PaymentFollowUp,
+    Unknown(str),
+}
+
+pub fn ModelInvoiceSendKind.wire(value: ModelInvoiceSendKind) -> str {
+    match value {
+        .Send => "send",
+        .Resend => "resend",
+        .ScheduledSend => "scheduled_send",
+        .Reminder => "reminder",
+        .PaymentFollowUp => "payment_follow_up",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelInvoiceSendKind {
+    fn to_json(value: ModelInvoiceSendKind, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInvoiceSendKind fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelInvoiceSendKind fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInvoiceSendKind", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInvoiceSendKind fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "send" => .Send,
+            "resend" => .Resend,
+            "scheduled_send" => .ScheduledSend,
+            "reminder" => .Reminder,
+            "payment_follow_up" => .PaymentFollowUp,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelListInvoiceSendsResponsePageInfo {
+    pub r#end_cursor: Option<str>,
+    pub r#has_next_page: bool,
+    pub r#has_previous_page: bool,
+    pub r#start_cursor: Option<str>,
+}
+
+impl std.Json for ModelListInvoiceSendsResponsePageInfo {
+    fn absent() -> ModelListInvoiceSendsResponsePageInfo fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListInvoiceSendsResponsePageInfo", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListInvoiceSendsResponsePageInfo fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListInvoiceSendsResponsePageInfo fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListInvoiceSendsResponsePageInfo {
+            r#end_cursor: json_required<Option<str>>(bytes, offsets, depth, "end_cursor", start)?,
+            r#has_next_page: json_required<bool>(bytes, offsets, depth, "has_next_page", start)?,
+            r#has_previous_page: json_required<bool>(bytes, offsets, depth, "has_previous_page", start)?,
+            r#start_cursor: json_required<Option<str>>(bytes, offsets, depth, "start_cursor", start)?,
+        }
+    }
+    fn to_json(v: ModelListInvoiceSendsResponsePageInfo, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#end_cursor, "end_cursor", mut out, mut at, mut comma)
+        json_write(v.r#has_next_page, "has_next_page", mut out, mut at, mut comma)
+        json_write(v.r#has_previous_page, "has_previous_page", mut out, mut at, mut comma)
+        json_write(v.r#start_cursor, "start_cursor", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSendInvoiceRequestCollectionMethod {
+    ChargeAutomatically,
+    SendInvoice,
+    Unknown(str),
+}
+
+pub fn ModelSendInvoiceRequestCollectionMethod.wire(value: ModelSendInvoiceRequestCollectionMethod) -> str {
+    match value {
+        .ChargeAutomatically => "charge_automatically",
+        .SendInvoice => "send_invoice",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSendInvoiceRequestCollectionMethod {
+    fn to_json(value: ModelSendInvoiceRequestCollectionMethod, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSendInvoiceRequestCollectionMethod fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSendInvoiceRequestCollectionMethod fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSendInvoiceRequestCollectionMethod", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSendInvoiceRequestCollectionMethod fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "charge_automatically" => .ChargeAutomatically,
+            "send_invoice" => .SendInvoice,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelSendInvoiceRequestQuote {
+    pub r#deposit_amount: Option<Option<f64>> = .None,
+    pub r#deposit_percentage: Option<Option<f64>> = .None,
+}
+
+impl std.Json for ModelSendInvoiceRequestQuote {
+    fn absent() -> ModelSendInvoiceRequestQuote fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSendInvoiceRequestQuote", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSendInvoiceRequestQuote fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSendInvoiceRequestQuote fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSendInvoiceRequestQuote {
+            r#deposit_amount: json_present<Option<f64>>(bytes, offsets, depth, "deposit_amount")?,
+            r#deposit_percentage: json_present<Option<f64>>(bytes, offsets, depth, "deposit_percentage")?,
+        }
+    }
+    fn to_json(v: ModelSendInvoiceRequestQuote, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#deposit_amount, "deposit_amount", mut out, mut at, mut comma)
+        json_write_some(v.r#deposit_percentage, "deposit_percentage", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSendInvoiceRequestSendAs {
+    Invoice,
+    Quote,
+    Unknown(str),
+}
+
+pub fn ModelSendInvoiceRequestSendAs.wire(value: ModelSendInvoiceRequestSendAs) -> str {
+    match value {
+        .Invoice => "invoice",
+        .Quote => "quote",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSendInvoiceRequestSendAs {
+    fn to_json(value: ModelSendInvoiceRequestSendAs, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSendInvoiceRequestSendAs fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSendInvoiceRequestSendAs fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSendInvoiceRequestSendAs", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSendInvoiceRequestSendAs fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "invoice" => .Invoice,
+            "quote" => .Quote,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelUpdateInvoiceRequestBillingAddress {
+    pub r#city: str,
+    pub r#country: str,
+    pub r#line1: str,
+    pub r#line2: Option<Option<str>> = .None,
+    pub r#name: Option<Option<str>> = .None,
+    pub r#phone: Option<Option<str>> = .None,
+    pub r#postal_code: str,
+    pub r#state: Option<Option<str>> = .None,
+}
+
+impl std.Json for ModelUpdateInvoiceRequestBillingAddress {
+    fn absent() -> ModelUpdateInvoiceRequestBillingAddress fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateInvoiceRequestBillingAddress", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateInvoiceRequestBillingAddress fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateInvoiceRequestBillingAddress fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateInvoiceRequestBillingAddress {
+            r#city: json_required<str>(bytes, offsets, depth, "city", start)?,
+            r#country: json_required<str>(bytes, offsets, depth, "country", start)?,
+            r#line1: json_required<str>(bytes, offsets, depth, "line1", start)?,
+            r#line2: json_present<Option<str>>(bytes, offsets, depth, "line2")?,
+            r#name: json_present<Option<str>>(bytes, offsets, depth, "name")?,
+            r#phone: json_present<Option<str>>(bytes, offsets, depth, "phone")?,
+            r#postal_code: json_required<str>(bytes, offsets, depth, "postal_code", start)?,
+            r#state: json_present<Option<str>>(bytes, offsets, depth, "state")?,
+        }
+    }
+    fn to_json(v: ModelUpdateInvoiceRequestBillingAddress, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#city, "city", mut out, mut at, mut comma)
+        json_write(v.r#country, "country", mut out, mut at, mut comma)
+        json_write(v.r#line1, "line1", mut out, mut at, mut comma)
+        json_write_some(v.r#line2, "line2", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#phone, "phone", mut out, mut at, mut comma)
+        json_write(v.r#postal_code, "postal_code", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "state", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateInvoiceRequestPaymentMethodConfiguration {
+    pub r#disabled: Vec<ModelPaymentMethodTypes>,
+    pub r#enabled: Vec<ModelPaymentMethodTypes>,
+    pub r#include_platform_defaults: Option<bool> = .None,
+}
+
+impl std.Json for ModelUpdateInvoiceRequestPaymentMethodConfiguration {
+    fn absent() -> ModelUpdateInvoiceRequestPaymentMethodConfiguration fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateInvoiceRequestPaymentMethodConfiguration", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateInvoiceRequestPaymentMethodConfiguration fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateInvoiceRequestPaymentMethodConfiguration fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateInvoiceRequestPaymentMethodConfiguration {
+            r#disabled: json_required<Vec<ModelPaymentMethodTypes>>(bytes, offsets, depth, "disabled", start)?,
+            r#enabled: json_required<Vec<ModelPaymentMethodTypes>>(bytes, offsets, depth, "enabled", start)?,
+            r#include_platform_defaults: json_optional<bool>(bytes, offsets, depth, "include_platform_defaults")?,
+        }
+    }
+    fn to_json(v: ModelUpdateInvoiceRequestPaymentMethodConfiguration, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#disabled, "disabled", mut out, mut at, mut comma)
+        json_write(v.r#enabled, "enabled", mut out, mut at, mut comma)
+        json_write_some(v.r#include_platform_defaults, "include_platform_defaults", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /invoices/{id}/charge
+pub struct ChargeInvoiceRequest {
+    pub r#id: str,
+    pub r#payment_method_id: Option<Option<str>> = .None,
+    pub r#idempotency_key: Option<str> = .None,
+}
+
+pub fn prepare_charge_invoice(input: ChargeInvoiceRequest) -> Request fails { TransportError } {
+    let path = "/invoices/{id}/charge"
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let headers: Vec<Header> = []
+    if input.r#idempotency_key is .Some(v) { headers.push(Header { name: "Idempotency-Key", value: v.clone() }) }
+    let body = "{"
+    if input.r#payment_method_id is .Some(v) { add_member(mut body, "payment_method_id", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum ChargeInvoiceError { BadRequest, Forbidden, NotFound, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// whop invoices.chargeInvoice (POST /invoices/{id}/charge)
+pub fn r#charge_invoice(client: Client, input: ChargeInvoiceRequest) -> ModelInvoice
+    needs { Transport } fails { ChargeInvoiceError } {
+    let req = match (try prepare_charge_invoice(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelInvoice>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /invoices
+pub struct CreateInvoiceRequest {
+    pub r#account_id: str,
+    pub r#billing_address: Option<Option<ModelCreateInvoiceRequestBillingAddress>> = .None,
+    pub r#buyer_fee_percentage: Option<f64> = .None,
+    pub r#charge_at_subscription_start: Option<bool> = .None,
+    pub r#customer_name: Option<Option<str>> = .None,
+    pub r#discount_amount: Option<Option<f64>> = .None,
+    pub r#due_at: Option<Option<str>> = .None,
+    pub r#email_address: Option<Option<str>> = .None,
+    pub r#items: Vec<std.json.Value>,
+    pub r#mailing_address_id: Option<Option<str>> = .None,
+    pub r#member_id: Option<Option<str>> = .None,
+    pub r#memo: Option<Option<str>> = .None,
+    pub r#metadata: Option<Map<str, str>> = .None,
+    pub r#payment_method_configuration: Option<Option<ModelCreateInvoiceRequestPaymentMethodConfiguration>> = .None,
+    pub r#payment_method_id: Option<Option<str>> = .None,
+    pub r#recipient_emails: Option<Vec<str>> = .None,
+    pub r#reminders_enabled: Option<bool> = .None,
+    pub r#subscription_starts_at: Option<Option<str>> = .None,
+    pub r#time_zone: Option<Option<str>> = .None,
+    pub r#idempotency_key: Option<str> = .None,
+}
+
+pub fn prepare_create_invoice(input: CreateInvoiceRequest) -> Request {
+    let path = "/invoices"
+    let headers: Vec<Header> = []
+    if input.r#idempotency_key is .Some(v) { headers.push(Header { name: "Idempotency-Key", value: v.clone() }) }
+    let body = "{"
+    add_member(mut body, "account_id", std.json.encode(input.r#account_id))
+    if input.r#billing_address is .Some(v) { add_member(mut body, "billing_address", std.json.encode(v)) }
+    if input.r#buyer_fee_percentage is .Some(v) { add_member(mut body, "buyer_fee_percentage", std.json.encode(v)) }
+    if input.r#charge_at_subscription_start is .Some(v) { add_member(mut body, "charge_at_subscription_start", std.json.encode(v)) }
+    if input.r#customer_name is .Some(v) { add_member(mut body, "customer_name", std.json.encode(v)) }
+    if input.r#discount_amount is .Some(v) { add_member(mut body, "discount_amount", std.json.encode(v)) }
+    if input.r#due_at is .Some(v) { add_member(mut body, "due_at", std.json.encode(v)) }
+    if input.r#email_address is .Some(v) { add_member(mut body, "email_address", std.json.encode(v)) }
+    add_member(mut body, "items", std.json.encode(input.r#items))
+    if input.r#mailing_address_id is .Some(v) { add_member(mut body, "mailing_address_id", std.json.encode(v)) }
+    if input.r#member_id is .Some(v) { add_member(mut body, "member_id", std.json.encode(v)) }
+    if input.r#memo is .Some(v) { add_member(mut body, "memo", std.json.encode(v)) }
+    if input.r#metadata is .Some(v) { add_member(mut body, "metadata", std.json.encode(v)) }
+    if input.r#payment_method_configuration is .Some(v) { add_member(mut body, "payment_method_configuration", std.json.encode(v)) }
+    if input.r#payment_method_id is .Some(v) { add_member(mut body, "payment_method_id", std.json.encode(v)) }
+    if input.r#recipient_emails is .Some(v) { add_member(mut body, "recipient_emails", std.json.encode(v)) }
+    if input.r#reminders_enabled is .Some(v) { add_member(mut body, "reminders_enabled", std.json.encode(v)) }
+    if input.r#subscription_starts_at is .Some(v) { add_member(mut body, "subscription_starts_at", std.json.encode(v)) }
+    if input.r#time_zone is .Some(v) { add_member(mut body, "time_zone", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum CreateInvoiceError { BadRequest, Forbidden, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// whop invoices.createInvoice (POST /invoices)
+pub fn r#create_invoice(client: Client, input: CreateInvoiceRequest) -> ModelInvoice
+    needs { Transport } fails { CreateInvoiceError } {
+    let req = prepare_create_invoice(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelInvoice>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /invoices/{id}
+pub struct DeleteInvoiceRequest {
+    pub r#id: str,
+}
+
+pub fn prepare_delete_invoice(input: DeleteInvoiceRequest) -> Request fails { TransportError } {
+    let path = "/invoices/{id}"
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteInvoiceError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// whop invoices.deleteInvoice (DELETE /invoices/{id})
+pub fn r#delete_invoice(client: Client, input: DeleteInvoiceRequest) -> ModelDeleteInvoiceResponse
+    needs { Transport } fails { DeleteInvoiceError } {
+    let req = match (try prepare_delete_invoice(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelDeleteInvoiceResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /invoices/{id}/generate_pdf
+pub struct GenerateInvoicePdfRequest {
+    pub r#id: str,
+    pub r#include_descriptions: Option<bool> = .None,
+    pub r#idempotency_key: Option<str> = .None,
+}
+
+pub fn prepare_generate_invoice_pdf(input: GenerateInvoicePdfRequest) -> Request fails { TransportError } {
+    let path = "/invoices/{id}/generate_pdf"
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let headers: Vec<Header> = []
+    if input.r#idempotency_key is .Some(v) { headers.push(Header { name: "Idempotency-Key", value: v.clone() }) }
+    let body = "{"
+    if input.r#include_descriptions is .Some(v) { add_member(mut body, "include_descriptions", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum GenerateInvoicePdfError { Forbidden, NotFound, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// whop invoices.generateInvoicePdf (POST /invoices/{id}/generate_pdf)
+pub fn r#generate_invoice_pdf(client: Client, input: GenerateInvoicePdfRequest) -> ModelInvoicePdf
+    needs { Transport } fails { GenerateInvoicePdfError } {
+    let req = match (try prepare_generate_invoice_pdf(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelInvoicePdf>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /invoices/{id}
+pub struct GetInvoiceRequest {
+    pub r#id: str,
+}
+
+pub fn prepare_get_invoice(input: GetInvoiceRequest) -> Request fails { TransportError } {
+    let path = "/invoices/{id}"
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetInvoiceError { Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// whop invoices.getInvoice (GET /invoices/{id})
+pub fn r#get_invoice(client: Client, input: GetInvoiceRequest) -> ModelInvoice
+    needs { Transport } fails { GetInvoiceError } {
+    let req = match (try prepare_get_invoice(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelInvoice>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /invoices/{id}/issue
+pub struct IssueInvoiceRequest {
+    pub r#id: str,
+    pub r#charge_at: Option<Option<str>> = .None,
+    pub r#collection_method: Option<Option<ModelIssueInvoiceRequestCollectionMethod>> = .None,
+    pub r#idempotency_key: Option<str> = .None,
+}
+
+pub fn prepare_issue_invoice(input: IssueInvoiceRequest) -> Request fails { TransportError } {
+    let path = "/invoices/{id}/issue"
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let headers: Vec<Header> = []
+    if input.r#idempotency_key is .Some(v) { headers.push(Header { name: "Idempotency-Key", value: v.clone() }) }
+    let body = "{"
+    if input.r#charge_at is .Some(v) { add_member(mut body, "charge_at", std.json.encode(v)) }
+    if input.r#collection_method is .Some(v) { add_member(mut body, "collection_method", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum IssueInvoiceError { BadRequest, Forbidden, NotFound, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// whop invoices.issueInvoice (POST /invoices/{id}/issue)
+pub fn r#issue_invoice(client: Client, input: IssueInvoiceRequest) -> ModelInvoice
+    needs { Transport } fails { IssueInvoiceError } {
+    let req = match (try prepare_issue_invoice(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelInvoice>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /invoices
+pub struct ListInvoicesRequest {
+    pub r#account_id: Option<str> = .None,
+    pub r#status: Option<ModelListInvoicesRequestStatus> = .None,
+    pub r#statuses: Option<Vec<ModelListInvoicesRequestStatusesItem>> = .None,
+    pub r#overdue: Option<bool> = .None,
+    pub r#scheduled: Option<bool> = .None,
+    pub r#member_id: Option<str> = .None,
+    pub r#product_id: Option<str> = .None,
+    pub r#variant_id: Option<str> = .None,
+    pub r#query: Option<str> = .None,
+    pub r#created_after: Option<str> = .None,
+    pub r#created_before: Option<str> = .None,
+    pub r#order: Option<ModelListInvoicesRequestOrder> = .None,
+    pub r#direction: Option<ModelListInvoicesRequestDirection> = .None,
+    pub r#first: Option<i32> = .None,
+    pub r#after: Option<str> = .None,
+    pub r#last: Option<i32> = .None,
+    pub r#before: Option<str> = .None,
+    pub r#include_total_count: Option<bool> = .None,
+}
+
+pub fn prepare_list_invoices(input: ListInvoicesRequest) -> Request {
+    let path = "/invoices"
+    if input.r#account_id is .Some(v) { append_query_param(mut path, "account_id", v) }
+    if input.r#status is .Some(v) { append_query_param(mut path, "status", ModelListInvoicesRequestStatus.wire(v)) }
+    if input.r#statuses is .Some(v) { for item in v { append_query_param(mut path, "statuses", ModelListInvoicesRequestStatusesItem.wire(item)) } }
+    if input.r#overdue is .Some(v) { append_query_param(mut path, "overdue", std.json.encode(v)) }
+    if input.r#scheduled is .Some(v) { append_query_param(mut path, "scheduled", std.json.encode(v)) }
+    if input.r#member_id is .Some(v) { append_query_param(mut path, "member_id", v) }
+    if input.r#product_id is .Some(v) { append_query_param(mut path, "product_id", v) }
+    if input.r#variant_id is .Some(v) { append_query_param(mut path, "variant_id", v) }
+    if input.r#query is .Some(v) { append_query_param(mut path, "query", v) }
+    if input.r#created_after is .Some(v) { append_query_param(mut path, "created_after", v) }
+    if input.r#created_before is .Some(v) { append_query_param(mut path, "created_before", v) }
+    if input.r#order is .Some(v) { append_query_param(mut path, "order", ModelListInvoicesRequestOrder.wire(v)) }
+    if input.r#direction is .Some(v) { append_query_param(mut path, "direction", ModelListInvoicesRequestDirection.wire(v)) }
+    if input.r#first is .Some(v) { append_query_param(mut path, "first", std.json.encode(v)) }
+    if input.r#after is .Some(v) { append_query_param(mut path, "after", v) }
+    if input.r#last is .Some(v) { append_query_param(mut path, "last", std.json.encode(v)) }
+    if input.r#before is .Some(v) { append_query_param(mut path, "before", v) }
+    if input.r#include_total_count is .Some(v) { append_query_param(mut path, "include_total_count", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListInvoicesError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// whop invoices.listInvoices (GET /invoices)
+pub fn r#list_invoices(client: Client, input: ListInvoicesRequest) -> ModelListInvoicesResponse
+    needs { Transport } fails { ListInvoicesError } {
+    let req = prepare_list_invoices(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListInvoicesResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /invoices/{id}/sends
+pub struct ListInvoiceSendsRequest {
+    pub r#id: str,
+    pub r#first: Option<i32> = .None,
+    pub r#after: Option<str> = .None,
+    pub r#last: Option<i32> = .None,
+    pub r#before: Option<str> = .None,
+}
+
+pub fn prepare_list_invoice_sends(input: ListInvoiceSendsRequest) -> Request fails { TransportError } {
+    let path = "/invoices/{id}/sends"
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    if input.r#first is .Some(v) { append_query_param(mut path, "first", std.json.encode(v)) }
+    if input.r#after is .Some(v) { append_query_param(mut path, "after", v) }
+    if input.r#last is .Some(v) { append_query_param(mut path, "last", std.json.encode(v)) }
+    if input.r#before is .Some(v) { append_query_param(mut path, "before", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListInvoiceSendsError { Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// whop invoices.listInvoiceSends (GET /invoices/{id}/sends)
+pub fn r#list_invoice_sends(client: Client, input: ListInvoiceSendsRequest) -> ModelListInvoiceSendsResponse
+    needs { Transport } fails { ListInvoiceSendsError } {
+    let req = match (try prepare_list_invoice_sends(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListInvoiceSendsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /invoices/{id}/mark_uncollectible
+pub struct MarkInvoiceUncollectibleRequest {
+    pub r#id: str,
+    pub r#idempotency_key: Option<str> = .None,
+}
+
+pub fn prepare_mark_invoice_uncollectible(input: MarkInvoiceUncollectibleRequest) -> Request fails { TransportError } {
+    let path = "/invoices/{id}/mark_uncollectible"
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let headers: Vec<Header> = []
+    if input.r#idempotency_key is .Some(v) { headers.push(Header { name: "Idempotency-Key", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum MarkInvoiceUncollectibleError { BadRequest, Forbidden, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// whop invoices.markInvoiceUncollectible (POST /invoices/{id}/mark_uncollectible)
+pub fn r#mark_invoice_uncollectible(client: Client, input: MarkInvoiceUncollectibleRequest) -> ModelInvoice
+    needs { Transport } fails { MarkInvoiceUncollectibleError } {
+    let req = match (try prepare_mark_invoice_uncollectible(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelInvoice>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /invoices/{id}/send
+pub struct SendInvoiceRequest {
+    pub r#id: str,
+    pub r#charge_at: Option<Option<str>> = .None,
+    pub r#collection_method: Option<Option<ModelSendInvoiceRequestCollectionMethod>> = .None,
+    pub r#message: Option<Option<str>> = .None,
+    pub r#quote: Option<Option<ModelSendInvoiceRequestQuote>> = .None,
+    pub r#send_as: Option<ModelSendInvoiceRequestSendAs> = .None,
+    pub r#send_at: Option<Option<str>> = .None,
+    pub r#idempotency_key: Option<str> = .None,
+}
+
+pub fn prepare_send_invoice(input: SendInvoiceRequest) -> Request fails { TransportError } {
+    let path = "/invoices/{id}/send"
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let headers: Vec<Header> = []
+    if input.r#idempotency_key is .Some(v) { headers.push(Header { name: "Idempotency-Key", value: v.clone() }) }
+    let body = "{"
+    if input.r#charge_at is .Some(v) { add_member(mut body, "charge_at", std.json.encode(v)) }
+    if input.r#collection_method is .Some(v) { add_member(mut body, "collection_method", std.json.encode(v)) }
+    if input.r#message is .Some(v) { add_member(mut body, "message", std.json.encode(v)) }
+    if input.r#quote is .Some(v) { add_member(mut body, "quote", std.json.encode(v)) }
+    if input.r#send_as is .Some(v) { add_member(mut body, "send_as", std.json.encode(v)) }
+    if input.r#send_at is .Some(v) { add_member(mut body, "send_at", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum SendInvoiceError { BadRequest, Forbidden, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// whop invoices.sendInvoice (POST /invoices/{id}/send)
+pub fn r#send_invoice(client: Client, input: SendInvoiceRequest) -> ModelInvoice
+    needs { Transport } fails { SendInvoiceError } {
+    let req = match (try prepare_send_invoice(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelInvoice>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /invoices/{id}/unschedule
+pub struct UnscheduleInvoiceRequest {
+    pub r#id: str,
+    pub r#idempotency_key: Option<str> = .None,
+}
+
+pub fn prepare_unschedule_invoice(input: UnscheduleInvoiceRequest) -> Request fails { TransportError } {
+    let path = "/invoices/{id}/unschedule"
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let headers: Vec<Header> = []
+    if input.r#idempotency_key is .Some(v) { headers.push(Header { name: "Idempotency-Key", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum UnscheduleInvoiceError { Forbidden, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// whop invoices.unscheduleInvoice (POST /invoices/{id}/unschedule)
+pub fn r#unschedule_invoice(client: Client, input: UnscheduleInvoiceRequest) -> ModelInvoice
+    needs { Transport } fails { UnscheduleInvoiceError } {
+    let req = match (try prepare_unschedule_invoice(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelInvoice>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /invoices/{id}
+pub struct UpdateInvoiceRequest {
+    pub r#id: str,
+    pub r#billing_address: Option<Option<ModelUpdateInvoiceRequestBillingAddress>> = .None,
+    pub r#buyer_fee_percentage: Option<f64> = .None,
+    pub r#charge_at_subscription_start: Option<bool> = .None,
+    pub r#discount_amount: Option<Option<f64>> = .None,
+    pub r#due_at: Option<Option<str>> = .None,
+    pub r#items: Option<Vec<std.json.Value>> = .None,
+    pub r#mailing_address_id: Option<Option<str>> = .None,
+    pub r#member_id: Option<Option<str>> = .None,
+    pub r#memo: Option<Option<str>> = .None,
+    pub r#metadata: Option<Map<str, str>> = .None,
+    pub r#payment_method_configuration: Option<Option<ModelUpdateInvoiceRequestPaymentMethodConfiguration>> = .None,
+    pub r#payment_method_id: Option<Option<str>> = .None,
+    pub r#recipient_emails: Option<Vec<str>> = .None,
+    pub r#reminders_enabled: Option<bool> = .None,
+    pub r#subscription_starts_at: Option<Option<str>> = .None,
+    pub r#time_zone: Option<Option<str>> = .None,
+}
+
+pub fn prepare_update_invoice(input: UpdateInvoiceRequest) -> Request fails { TransportError } {
+    let path = "/invoices/{id}"
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = "{"
+    if input.r#billing_address is .Some(v) { add_member(mut body, "billing_address", std.json.encode(v)) }
+    if input.r#buyer_fee_percentage is .Some(v) { add_member(mut body, "buyer_fee_percentage", std.json.encode(v)) }
+    if input.r#charge_at_subscription_start is .Some(v) { add_member(mut body, "charge_at_subscription_start", std.json.encode(v)) }
+    if input.r#discount_amount is .Some(v) { add_member(mut body, "discount_amount", std.json.encode(v)) }
+    if input.r#due_at is .Some(v) { add_member(mut body, "due_at", std.json.encode(v)) }
+    if input.r#items is .Some(v) { add_member(mut body, "items", std.json.encode(v)) }
+    if input.r#mailing_address_id is .Some(v) { add_member(mut body, "mailing_address_id", std.json.encode(v)) }
+    if input.r#member_id is .Some(v) { add_member(mut body, "member_id", std.json.encode(v)) }
+    if input.r#memo is .Some(v) { add_member(mut body, "memo", std.json.encode(v)) }
+    if input.r#metadata is .Some(v) { add_member(mut body, "metadata", std.json.encode(v)) }
+    if input.r#payment_method_configuration is .Some(v) { add_member(mut body, "payment_method_configuration", std.json.encode(v)) }
+    if input.r#payment_method_id is .Some(v) { add_member(mut body, "payment_method_id", std.json.encode(v)) }
+    if input.r#recipient_emails is .Some(v) { add_member(mut body, "recipient_emails", std.json.encode(v)) }
+    if input.r#reminders_enabled is .Some(v) { add_member(mut body, "reminders_enabled", std.json.encode(v)) }
+    if input.r#subscription_starts_at is .Some(v) { add_member(mut body, "subscription_starts_at", std.json.encode(v)) }
+    if input.r#time_zone is .Some(v) { add_member(mut body, "time_zone", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateInvoiceError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// whop invoices.updateInvoice (PATCH /invoices/{id})
+pub fn r#update_invoice(client: Client, input: UpdateInvoiceRequest) -> ModelInvoice
+    needs { Transport } fails { UpdateInvoiceError } {
+    let req = match (try prepare_update_invoice(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelInvoice>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /invoices/{id}/void
+pub struct VoidInvoiceRequest {
+    pub r#id: str,
+    pub r#idempotency_key: Option<str> = .None,
+}
+
+pub fn prepare_void_invoice(input: VoidInvoiceRequest) -> Request fails { TransportError } {
+    let path = "/invoices/{id}/void"
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let headers: Vec<Header> = []
+    if input.r#idempotency_key is .Some(v) { headers.push(Header { name: "Idempotency-Key", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum VoidInvoiceError { BadRequest, Forbidden, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// whop invoices.voidInvoice (POST /invoices/{id}/void)
+pub fn r#void_invoice(client: Client, input: VoidInvoiceRequest) -> ModelInvoice
+    needs { Transport } fails { VoidInvoiceError } {
+    let req = match (try prepare_void_invoice(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelInvoice>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

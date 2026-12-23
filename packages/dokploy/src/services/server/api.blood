@@ -1,0 +1,1337 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace dokploy.server
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCreateServerRequestServerType {
+    Deploy,
+    Build,
+    Unknown(str),
+}
+
+pub fn ModelCreateServerRequestServerType.wire(value: ModelCreateServerRequestServerType) -> str {
+    match value {
+        .Deploy => "deploy",
+        .Build => "build",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCreateServerRequestServerType {
+    fn to_json(value: ModelCreateServerRequestServerType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateServerRequestServerType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCreateServerRequestServerType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateServerRequestServerType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateServerRequestServerType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "deploy" => .Deploy,
+            "build" => .Build,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelGenerateServerConnectCommandRequestServerType {
+    Deploy,
+    Build,
+    Unknown(str),
+}
+
+pub fn ModelGenerateServerConnectCommandRequestServerType.wire(value: ModelGenerateServerConnectCommandRequestServerType) -> str {
+    match value {
+        .Deploy => "deploy",
+        .Build => "build",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelGenerateServerConnectCommandRequestServerType {
+    fn to_json(value: ModelGenerateServerConnectCommandRequestServerType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGenerateServerConnectCommandRequestServerType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelGenerateServerConnectCommandRequestServerType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGenerateServerConnectCommandRequestServerType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGenerateServerConnectCommandRequestServerType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "deploy" => .Deploy,
+            "build" => .Build,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelGetServerAgentContainerMetricsRequestRange {
+    Value1H,
+    Value12H,
+    Value24H,
+    Value7D,
+    Value30D,
+    Unknown(str),
+}
+
+pub fn ModelGetServerAgentContainerMetricsRequestRange.wire(value: ModelGetServerAgentContainerMetricsRequestRange) -> str {
+    match value {
+        .Value1H => "1h",
+        .Value12H => "12h",
+        .Value24H => "24h",
+        .Value7D => "7d",
+        .Value30D => "30d",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelGetServerAgentContainerMetricsRequestRange {
+    fn to_json(value: ModelGetServerAgentContainerMetricsRequestRange, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetServerAgentContainerMetricsRequestRange fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelGetServerAgentContainerMetricsRequestRange fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetServerAgentContainerMetricsRequestRange", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetServerAgentContainerMetricsRequestRange fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "1h" => .Value1H,
+            "12h" => .Value12H,
+            "24h" => .Value24H,
+            "7d" => .Value7D,
+            "30d" => .Value30D,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelGetServerAgentMetricsRequestRange {
+    Value1H,
+    Value12H,
+    Value24H,
+    Value7D,
+    Value30D,
+    Unknown(str),
+}
+
+pub fn ModelGetServerAgentMetricsRequestRange.wire(value: ModelGetServerAgentMetricsRequestRange) -> str {
+    match value {
+        .Value1H => "1h",
+        .Value12H => "12h",
+        .Value24H => "24h",
+        .Value7D => "7d",
+        .Value30D => "30d",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelGetServerAgentMetricsRequestRange {
+    fn to_json(value: ModelGetServerAgentMetricsRequestRange, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetServerAgentMetricsRequestRange fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelGetServerAgentMetricsRequestRange fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetServerAgentMetricsRequestRange", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetServerAgentMetricsRequestRange fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "1h" => .Value1H,
+            "12h" => .Value12H,
+            "24h" => .Value24H,
+            "7d" => .Value7D,
+            "30d" => .Value30D,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelSetupServerMonitoringRequestAgentConfig {
+    pub r#token: str,
+    pub r#interval: i32,
+    pub r#retention_days: i32,
+    pub r#thresholds: ModelSetupServerMonitoringRequestAgentConfigThresholds,
+}
+
+impl std.Json for ModelSetupServerMonitoringRequestAgentConfig {
+    fn absent() -> ModelSetupServerMonitoringRequestAgentConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSetupServerMonitoringRequestAgentConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSetupServerMonitoringRequestAgentConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSetupServerMonitoringRequestAgentConfig fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSetupServerMonitoringRequestAgentConfig {
+            r#token: json_required<str>(bytes, offsets, depth, "token", start)?,
+            r#interval: json_required<i32>(bytes, offsets, depth, "interval", start)?,
+            r#retention_days: json_required<i32>(bytes, offsets, depth, "retentionDays", start)?,
+            r#thresholds: json_required<ModelSetupServerMonitoringRequestAgentConfigThresholds>(bytes, offsets, depth, "thresholds", start)?,
+        }
+    }
+    fn to_json(v: ModelSetupServerMonitoringRequestAgentConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#token, "token", mut out, mut at, mut comma)
+        json_write(v.r#interval, "interval", mut out, mut at, mut comma)
+        json_write(v.r#retention_days, "retentionDays", mut out, mut at, mut comma)
+        json_write(v.r#thresholds, "thresholds", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSetupServerMonitoringRequestAgentConfigThresholds {
+    pub r#cpu: f64,
+    pub r#memory: f64,
+}
+
+impl std.Json for ModelSetupServerMonitoringRequestAgentConfigThresholds {
+    fn absent() -> ModelSetupServerMonitoringRequestAgentConfigThresholds fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSetupServerMonitoringRequestAgentConfigThresholds", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSetupServerMonitoringRequestAgentConfigThresholds fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSetupServerMonitoringRequestAgentConfigThresholds fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSetupServerMonitoringRequestAgentConfigThresholds {
+            r#cpu: json_required<f64>(bytes, offsets, depth, "cpu", start)?,
+            r#memory: json_required<f64>(bytes, offsets, depth, "memory", start)?,
+        }
+    }
+    fn to_json(v: ModelSetupServerMonitoringRequestAgentConfigThresholds, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#cpu, "cpu", mut out, mut at, mut comma)
+        json_write(v.r#memory, "memory", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelUpdateServerRequestServerType {
+    Deploy,
+    Build,
+    Unknown(str),
+}
+
+pub fn ModelUpdateServerRequestServerType.wire(value: ModelUpdateServerRequestServerType) -> str {
+    match value {
+        .Deploy => "deploy",
+        .Build => "build",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelUpdateServerRequestServerType {
+    fn to_json(value: ModelUpdateServerRequestServerType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateServerRequestServerType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelUpdateServerRequestServerType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateServerRequestServerType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateServerRequestServerType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "deploy" => .Deploy,
+            "build" => .Build,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+/// GET /server.buildServers
+pub struct BuildServersRequest {
+}
+
+pub fn prepare_build_servers(input: BuildServersRequest) -> Request {
+    let path = "/server.buildServers"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum BuildServersError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy server.buildServers (GET /server.buildServers)
+pub fn r#build_servers(client: Client, input: BuildServersRequest) -> std.json.Value
+    needs { Transport } fails { BuildServersError } {
+    let req = prepare_build_servers(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /server.checkConnection
+pub struct CheckServerConnectionRequest {
+    pub r#server_id: str,
+}
+
+pub fn prepare_check_server_connection(input: CheckServerConnectionRequest) -> Request {
+    let path = "/server.checkConnection"
+    append_query_param(mut path, "serverId", input.r#server_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CheckServerConnectionError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy server.checkServerConnection (GET /server.checkConnection)
+pub fn r#check_server_connection(client: Client, input: CheckServerConnectionRequest) -> std.json.Value
+    needs { Transport } fails { CheckServerConnectionError } {
+    let req = prepare_check_server_connection(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /server.count
+pub struct CountServersRequest {
+}
+
+pub fn prepare_count_servers(input: CountServersRequest) -> Request {
+    let path = "/server.count"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CountServersError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy server.countServers (GET /server.count)
+pub fn r#count_servers(client: Client, input: CountServersRequest) -> std.json.Value
+    needs { Transport } fails { CountServersError } {
+    let req = prepare_count_servers(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /server.create
+pub struct CreateServerRequest {
+    pub r#name: str,
+    pub r#description: Option<str>,
+    pub r#ip_address: str,
+    pub r#port: f64,
+    pub r#username: str,
+    pub r#ssh_key_id: Option<str>,
+    pub r#server_type: ModelCreateServerRequestServerType,
+    pub r#enable_docker_cleanup: Option<bool> = .None,
+}
+
+pub fn prepare_create_server(input: CreateServerRequest) -> Request {
+    let path = "/server.create"
+    let body = "{"
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    add_member(mut body, "description", std.json.encode(input.r#description))
+    add_member(mut body, "ipAddress", std.json.encode(input.r#ip_address))
+    add_member(mut body, "port", std.json.encode(input.r#port))
+    add_member(mut body, "username", std.json.encode(input.r#username))
+    add_member(mut body, "sshKeyId", std.json.encode(input.r#ssh_key_id))
+    add_member(mut body, "serverType", std.json.encode(input.r#server_type))
+    if input.r#enable_docker_cleanup is .Some(v) { add_member(mut body, "enableDockerCleanup", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateServerError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy server.createServer (POST /server.create)
+pub fn r#create_server(client: Client, input: CreateServerRequest) -> std.json.Value
+    needs { Transport } fails { CreateServerError } {
+    let req = prepare_create_server(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /server.remove
+pub struct DeleteServerRequest {
+    pub r#server_id: str,
+}
+
+pub fn prepare_delete_server(input: DeleteServerRequest) -> Request {
+    let path = "/server.remove"
+    let body = "{"
+    add_member(mut body, "serverId", std.json.encode(input.r#server_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteServerError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy server.deleteServer (POST /server.remove)
+pub fn r#delete_server(client: Client, input: DeleteServerRequest) -> std.json.Value
+    needs { Transport } fails { DeleteServerError } {
+    let req = prepare_delete_server(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /server.generateConnectCommand
+pub struct GenerateServerConnectCommandRequest {
+    pub r#name: str,
+    pub r#description: Option<str> = .None,
+    pub r#server_type: Option<ModelGenerateServerConnectCommandRequestServerType> = .None,
+    pub r#enable_docker_cleanup: Option<bool> = .None,
+    pub r#onboarding: Option<bool> = .None,
+}
+
+pub fn prepare_generate_server_connect_command(input: GenerateServerConnectCommandRequest) -> Request {
+    let path = "/server.generateConnectCommand"
+    let body = "{"
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    if input.r#server_type is .Some(v) { add_member(mut body, "serverType", std.json.encode(v)) }
+    if input.r#enable_docker_cleanup is .Some(v) { add_member(mut body, "enableDockerCleanup", std.json.encode(v)) }
+    if input.r#onboarding is .Some(v) { add_member(mut body, "onboarding", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GenerateServerConnectCommandError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy server.generateServerConnectCommand (POST /server.generateConnectCommand)
+pub fn r#generate_server_connect_command(client: Client, input: GenerateServerConnectCommandRequest) -> std.json.Value
+    needs { Transport } fails { GenerateServerConnectCommandError } {
+    let req = prepare_generate_server_connect_command(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /server.one
+pub struct GetServerRequest {
+    pub r#server_id: str,
+}
+
+pub fn prepare_get_server(input: GetServerRequest) -> Request {
+    let path = "/server.one"
+    append_query_param(mut path, "serverId", input.r#server_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetServerError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy server.getServer (GET /server.one)
+pub fn r#get_server(client: Client, input: GetServerRequest) -> std.json.Value
+    needs { Transport } fails { GetServerError } {
+    let req = prepare_get_server(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /server.getAgentContainerMetrics
+pub struct GetServerAgentContainerMetricsRequest {
+    pub r#server_id: Option<str> = .None,
+    pub r#service_id: Option<str> = .None,
+    pub r#app_name: str,
+    pub r#range: ModelGetServerAgentContainerMetricsRequestRange,
+}
+
+pub fn prepare_get_server_agent_container_metrics(input: GetServerAgentContainerMetricsRequest) -> Request {
+    let path = "/server.getAgentContainerMetrics"
+    if input.r#server_id is .Some(v) { append_query_param(mut path, "serverId", v) }
+    if input.r#service_id is .Some(v) { append_query_param(mut path, "serviceId", v) }
+    append_query_param(mut path, "appName", input.r#app_name)
+    append_query_param(mut path, "range", ModelGetServerAgentContainerMetricsRequestRange.wire(input.r#range))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetServerAgentContainerMetricsError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy server.getServerAgentContainerMetrics (GET /server.getAgentContainerMetrics)
+pub fn r#get_server_agent_container_metrics(client: Client, input: GetServerAgentContainerMetricsRequest) -> std.json.Value
+    needs { Transport } fails { GetServerAgentContainerMetricsError } {
+    let req = prepare_get_server_agent_container_metrics(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /server.getAgentLatestContainers
+pub struct GetServerAgentLatestContainersRequest {
+    pub r#server_id: Option<str> = .None,
+}
+
+pub fn prepare_get_server_agent_latest_containers(input: GetServerAgentLatestContainersRequest) -> Request {
+    let path = "/server.getAgentLatestContainers"
+    if input.r#server_id is .Some(v) { append_query_param(mut path, "serverId", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetServerAgentLatestContainersError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy server.getServerAgentLatestContainers (GET /server.getAgentLatestContainers)
+pub fn r#get_server_agent_latest_containers(client: Client, input: GetServerAgentLatestContainersRequest) -> std.json.Value
+    needs { Transport } fails { GetServerAgentLatestContainersError } {
+    let req = prepare_get_server_agent_latest_containers(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /server.getAgentMetrics
+pub struct GetServerAgentMetricsRequest {
+    pub r#server_id: Option<str> = .None,
+    pub r#range: ModelGetServerAgentMetricsRequestRange,
+}
+
+pub fn prepare_get_server_agent_metrics(input: GetServerAgentMetricsRequest) -> Request {
+    let path = "/server.getAgentMetrics"
+    if input.r#server_id is .Some(v) { append_query_param(mut path, "serverId", v) }
+    append_query_param(mut path, "range", ModelGetServerAgentMetricsRequestRange.wire(input.r#range))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetServerAgentMetricsError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy server.getServerAgentMetrics (GET /server.getAgentMetrics)
+pub fn r#get_server_agent_metrics(client: Client, input: GetServerAgentMetricsRequest) -> std.json.Value
+    needs { Transport } fails { GetServerAgentMetricsError } {
+    let req = prepare_get_server_agent_metrics(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /server.getAgentSendError
+pub struct GetServerAgentSendErrorRequest {
+    pub r#server_id: Option<str> = .None,
+}
+
+pub fn prepare_get_server_agent_send_error(input: GetServerAgentSendErrorRequest) -> Request {
+    let path = "/server.getAgentSendError"
+    if input.r#server_id is .Some(v) { append_query_param(mut path, "serverId", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetServerAgentSendErrorError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy server.getServerAgentSendError (GET /server.getAgentSendError)
+pub fn r#get_server_agent_send_error(client: Client, input: GetServerAgentSendErrorRequest) -> std.json.Value
+    needs { Transport } fails { GetServerAgentSendErrorError } {
+    let req = prepare_get_server_agent_send_error(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /server.getAgentSettings
+pub struct GetServerAgentSettingsRequest {
+    pub r#server_id: str,
+}
+
+pub fn prepare_get_server_agent_settings(input: GetServerAgentSettingsRequest) -> Request {
+    let path = "/server.getAgentSettings"
+    append_query_param(mut path, "serverId", input.r#server_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetServerAgentSettingsError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy server.getServerAgentSettings (GET /server.getAgentSettings)
+pub fn r#get_server_agent_settings(client: Client, input: GetServerAgentSettingsRequest) -> std.json.Value
+    needs { Transport } fails { GetServerAgentSettingsError } {
+    let req = prepare_get_server_agent_settings(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /server.connectFailure
+pub struct GetServerConnectFailureRequest {
+}
+
+pub fn prepare_get_server_connect_failure(input: GetServerConnectFailureRequest) -> Request {
+    let path = "/server.connectFailure"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetServerConnectFailureError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy server.getServerConnectFailure (GET /server.connectFailure)
+pub fn r#get_server_connect_failure(client: Client, input: GetServerConnectFailureRequest) -> std.json.Value
+    needs { Transport } fails { GetServerConnectFailureError } {
+    let req = prepare_get_server_connect_failure(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /server.connectStatus
+pub struct GetServerConnectStatusRequest {
+    pub r#ssh_key_id: str,
+}
+
+pub fn prepare_get_server_connect_status(input: GetServerConnectStatusRequest) -> Request {
+    let path = "/server.connectStatus"
+    append_query_param(mut path, "sshKeyId", input.r#ssh_key_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetServerConnectStatusError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy server.getServerConnectStatus (GET /server.connectStatus)
+pub fn r#get_server_connect_status(client: Client, input: GetServerConnectStatusRequest) -> std.json.Value
+    needs { Transport } fails { GetServerConnectStatusError } {
+    let req = prepare_get_server_connect_status(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /server.getDefaultCommand
+pub struct GetServerDefaultCommandRequest {
+    pub r#server_id: str,
+}
+
+pub fn prepare_get_server_default_command(input: GetServerDefaultCommandRequest) -> Request {
+    let path = "/server.getDefaultCommand"
+    append_query_param(mut path, "serverId", input.r#server_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetServerDefaultCommandError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy server.getServerDefaultCommand (GET /server.getDefaultCommand)
+pub fn r#get_server_default_command(client: Client, input: GetServerDefaultCommandRequest) -> std.json.Value
+    needs { Transport } fails { GetServerDefaultCommandError } {
+    let req = prepare_get_server_default_command(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /server.publicIp
+pub struct GetServerPublicIpRequest {
+}
+
+pub fn prepare_get_server_public_ip(input: GetServerPublicIpRequest) -> Request {
+    let path = "/server.publicIp"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetServerPublicIpError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy server.getServerPublicIp (GET /server.publicIp)
+pub fn r#get_server_public_ip(client: Client, input: GetServerPublicIpRequest) -> std.json.Value
+    needs { Transport } fails { GetServerPublicIpError } {
+    let req = prepare_get_server_public_ip(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /server.security
+pub struct GetServerSecurityRequest {
+    pub r#server_id: str,
+}
+
+pub fn prepare_get_server_security(input: GetServerSecurityRequest) -> Request {
+    let path = "/server.security"
+    append_query_param(mut path, "serverId", input.r#server_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetServerSecurityError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy server.getServerSecurity (GET /server.security)
+pub fn r#get_server_security(client: Client, input: GetServerSecurityRequest) -> std.json.Value
+    needs { Transport } fails { GetServerSecurityError } {
+    let req = prepare_get_server_security(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /server.getServices
+pub struct GetServerServicesRequest {
+    pub r#server_id: str,
+}
+
+pub fn prepare_get_server_services(input: GetServerServicesRequest) -> Request {
+    let path = "/server.getServices"
+    append_query_param(mut path, "serverId", input.r#server_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetServerServicesError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy server.getServerServices (GET /server.getServices)
+pub fn r#get_server_services(client: Client, input: GetServerServicesRequest) -> std.json.Value
+    needs { Transport } fails { GetServerServicesError } {
+    let req = prepare_get_server_services(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /server.getServerTime
+pub struct GetServerTimeRequest {
+}
+
+pub fn prepare_get_server_time(input: GetServerTimeRequest) -> Request {
+    let path = "/server.getServerTime"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetServerTimeError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy server.getServerTime (GET /server.getServerTime)
+pub fn r#get_server_time(client: Client, input: GetServerTimeRequest) -> std.json.Value
+    needs { Transport } fails { GetServerTimeError } {
+    let req = prepare_get_server_time(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /server.withSSHKey
+pub struct GetServerWithSshKeyRequest {
+}
+
+pub fn prepare_get_server_with_ssh_key(input: GetServerWithSshKeyRequest) -> Request {
+    let path = "/server.withSSHKey"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetServerWithSshKeyError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy server.getServerWithSSHKey (GET /server.withSSHKey)
+pub fn r#get_server_with_ssh_key(client: Client, input: GetServerWithSshKeyRequest) -> std.json.Value
+    needs { Transport } fails { GetServerWithSshKeyError } {
+    let req = prepare_get_server_with_ssh_key(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /server.all
+pub struct ListServersRequest {
+}
+
+pub fn prepare_list_servers(input: ListServersRequest) -> Request {
+    let path = "/server.all"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListServersError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy server.listServers (GET /server.all)
+pub fn r#list_servers(client: Client, input: ListServersRequest) -> std.json.Value
+    needs { Transport } fails { ListServersError } {
+    let req = prepare_list_servers(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /server.allForPermissions
+pub struct ListServersForPermissionsRequest {
+}
+
+pub fn prepare_list_servers_for_permissions(input: ListServersForPermissionsRequest) -> Request {
+    let path = "/server.allForPermissions"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListServersForPermissionsError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy server.listServersForPermissions (GET /server.allForPermissions)
+pub fn r#list_servers_for_permissions(client: Client, input: ListServersForPermissionsRequest) -> std.json.Value
+    needs { Transport } fails { ListServersForPermissionsError } {
+    let req = prepare_list_servers_for_permissions(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /server.setup
+pub struct SetupServerRequest {
+    pub r#server_id: str,
+}
+
+pub fn prepare_setup_server(input: SetupServerRequest) -> Request {
+    let path = "/server.setup"
+    let body = "{"
+    add_member(mut body, "serverId", std.json.encode(input.r#server_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum SetupServerError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy server.setupServer (POST /server.setup)
+pub fn r#setup_server(client: Client, input: SetupServerRequest) -> std.json.Value
+    needs { Transport } fails { SetupServerError } {
+    let req = prepare_setup_server(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /server.setupLog
+pub struct SetupServerLogRequest {
+    pub r#server_id: str,
+}
+
+pub fn prepare_setup_server_log(input: SetupServerLogRequest) -> Request {
+    let path = "/server.setupLog"
+    append_query_param(mut path, "serverId", input.r#server_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum SetupServerLogError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy server.setupServerLog (GET /server.setupLog)
+pub fn r#setup_server_log(client: Client, input: SetupServerLogRequest) -> std.json.Value
+    needs { Transport } fails { SetupServerLogError } {
+    let req = prepare_setup_server_log(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /server.setupMonitoring
+pub struct SetupServerMonitoringRequest {
+    pub r#server_id: str,
+    pub r#agent_config: Option<ModelSetupServerMonitoringRequestAgentConfig> = .None,
+}
+
+pub fn prepare_setup_server_monitoring(input: SetupServerMonitoringRequest) -> Request {
+    let path = "/server.setupMonitoring"
+    let body = "{"
+    add_member(mut body, "serverId", std.json.encode(input.r#server_id))
+    if input.r#agent_config is .Some(v) { add_member(mut body, "agentConfig", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum SetupServerMonitoringError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy server.setupServerMonitoring (POST /server.setupMonitoring)
+pub fn r#setup_server_monitoring(client: Client, input: SetupServerMonitoringRequest) -> std.json.Value
+    needs { Transport } fails { SetupServerMonitoringError } {
+    let req = prepare_setup_server_monitoring(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /server.update
+pub struct UpdateServerRequest {
+    pub r#name: str,
+    pub r#description: Option<str>,
+    pub r#server_id: str,
+    pub r#ip_address: str,
+    pub r#port: f64,
+    pub r#username: str,
+    pub r#ssh_key_id: Option<str>,
+    pub r#server_type: ModelUpdateServerRequestServerType,
+    pub r#enable_docker_cleanup: Option<bool> = .None,
+    pub r#command: Option<str> = .None,
+}
+
+pub fn prepare_update_server(input: UpdateServerRequest) -> Request {
+    let path = "/server.update"
+    let body = "{"
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    add_member(mut body, "description", std.json.encode(input.r#description))
+    add_member(mut body, "serverId", std.json.encode(input.r#server_id))
+    add_member(mut body, "ipAddress", std.json.encode(input.r#ip_address))
+    add_member(mut body, "port", std.json.encode(input.r#port))
+    add_member(mut body, "username", std.json.encode(input.r#username))
+    add_member(mut body, "sshKeyId", std.json.encode(input.r#ssh_key_id))
+    add_member(mut body, "serverType", std.json.encode(input.r#server_type))
+    if input.r#enable_docker_cleanup is .Some(v) { add_member(mut body, "enableDockerCleanup", std.json.encode(v)) }
+    if input.r#command is .Some(v) { add_member(mut body, "command", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateServerError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy server.updateServer (POST /server.update)
+pub fn r#update_server(client: Client, input: UpdateServerRequest) -> std.json.Value
+    needs { Transport } fails { UpdateServerError } {
+    let req = prepare_update_server(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /server.updateBuildsConcurrency
+pub struct UpdateServerBuildsConcurrencyRequest {
+    pub r#server_id: str,
+    pub r#builds_concurrency: i32,
+}
+
+pub fn prepare_update_server_builds_concurrency(input: UpdateServerBuildsConcurrencyRequest) -> Request {
+    let path = "/server.updateBuildsConcurrency"
+    let body = "{"
+    add_member(mut body, "serverId", std.json.encode(input.r#server_id))
+    add_member(mut body, "buildsConcurrency", std.json.encode(input.r#builds_concurrency))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateServerBuildsConcurrencyError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy server.updateServerBuildsConcurrency (POST /server.updateBuildsConcurrency)
+pub fn r#update_server_builds_concurrency(client: Client, input: UpdateServerBuildsConcurrencyRequest) -> std.json.Value
+    needs { Transport } fails { UpdateServerBuildsConcurrencyError } {
+    let req = prepare_update_server_builds_concurrency(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /server.validate
+pub struct ValidateServerRequest {
+    pub r#server_id: str,
+}
+
+pub fn prepare_validate_server(input: ValidateServerRequest) -> Request {
+    let path = "/server.validate"
+    append_query_param(mut path, "serverId", input.r#server_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ValidateServerError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy server.validateServer (GET /server.validate)
+pub fn r#validate_server(client: Client, input: ValidateServerRequest) -> std.json.Value
+    needs { Transport } fails { ValidateServerError } {
+    let req = prepare_validate_server(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

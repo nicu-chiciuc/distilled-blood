@@ -12,12 +12,12 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { Effect, Redacted } from "effect";
-import { awsProtocol } from "../src/aws.ts";
-import { checkPackage } from "../src/check.ts";
-import { blood, load, render, writePackage } from "../src/generate.ts";
-import { fetchHttp, httpWorkspace } from "../src/native-http.ts";
-import { cache, revision } from "../src/upstream.ts";
-import { repository, releaseRoot, unpack } from "../src/snapshot.ts";
+import { awsProtocol } from "../generator/aws.ts";
+import { checkPackage } from "../generator/check.ts";
+import { blood, load, render, writePackage } from "../generator/generate.ts";
+import { fetchHttp, httpWorkspace } from "../generator/native-http.ts";
+import { cache, revision } from "../generator/upstream.ts";
+import { repository, releaseRoot, unpack } from "../generator/snapshot.ts";
 import { fixtures } from "./blood.ts";
 
 // Compare the model-driven choice with Distilled's actual generated protocol

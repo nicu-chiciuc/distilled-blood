@@ -1,0 +1,908 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace cloudflare.unstable.workers_vpc
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelServiceHost {
+    InfraIPv4Host(ModelIPv4Host),
+    InfraIPv6Host(ModelIPv6Host),
+    InfraDualStackHost(ModelDualStackHost),
+    InfraHostnameHost(ModelHostnameHost),
+}
+
+impl std.Json for ModelServiceHost {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelServiceHost", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .InfraIPv4Host(v) => std.Json.to_json(v, mut out, mut at),
+            .InfraIPv6Host(v) => std.Json.to_json(v, mut out, mut at),
+            .InfraDualStackHost(v) => std.Json.to_json(v, mut out, mut at),
+            .InfraHostnameHost(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelServiceHost>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let chosen_0: Option<ModelServiceHost> = .None
+            if (try c.decode<ModelIPv4Host>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelServiceHost", found: .Other } }
+                chosen_0 = .Some(.InfraIPv4Host(move v))
+            }
+            if (try c.decode<ModelIPv6Host>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelServiceHost", found: .Other } }
+                chosen_0 = .Some(.InfraIPv6Host(move v))
+            }
+            if (try c.decode<ModelDualStackHost>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelServiceHost", found: .Other } }
+                chosen_0 = .Some(.InfraDualStackHost(move v))
+            }
+            if (try c.decode<ModelHostnameHost>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelServiceHost", found: .Other } }
+                chosen_0 = .Some(.InfraHostnameHost(move v))
+            }
+            if move chosen_0 is .Some(v) { at = end; return move v }
+        }
+        fail std.json.Bad { at, expected: "ModelServiceHost", found: .Other }
+    }
+}
+
+pub struct ModelIPv4Host {
+    pub r#ipv4: str,
+    pub r#network: ModelInfraNetwork,
+}
+
+impl std.Json for ModelIPv4Host {
+    fn absent() -> ModelIPv4Host fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelIPv4Host", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelIPv4Host fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelIPv4Host fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelIPv4Host {
+            r#ipv4: json_required<str>(bytes, offsets, depth, "ipv4", start)?,
+            r#network: json_required<ModelInfraNetwork>(bytes, offsets, depth, "network", start)?,
+        }
+    }
+    fn to_json(v: ModelIPv4Host, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#ipv4, "ipv4", mut out, mut at, mut comma)
+        json_write(v.r#network, "network", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelInfraNetwork {
+    pub r#tunnel_id: str,
+}
+
+impl std.Json for ModelInfraNetwork {
+    fn absent() -> ModelInfraNetwork fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInfraNetwork", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInfraNetwork fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInfraNetwork fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelInfraNetwork {
+            r#tunnel_id: json_required<str>(bytes, offsets, depth, "tunnel_id", start)?,
+        }
+    }
+    fn to_json(v: ModelInfraNetwork, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#tunnel_id, "tunnel_id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelIPv6Host {
+    pub r#ipv6: str,
+    pub r#network: ModelInfraNetwork,
+}
+
+impl std.Json for ModelIPv6Host {
+    fn absent() -> ModelIPv6Host fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelIPv6Host", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelIPv6Host fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelIPv6Host fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelIPv6Host {
+            r#ipv6: json_required<str>(bytes, offsets, depth, "ipv6", start)?,
+            r#network: json_required<ModelInfraNetwork>(bytes, offsets, depth, "network", start)?,
+        }
+    }
+    fn to_json(v: ModelIPv6Host, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#ipv6, "ipv6", mut out, mut at, mut comma)
+        json_write(v.r#network, "network", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDualStackHost {
+    pub r#ipv4: str,
+    pub r#ipv6: str,
+    pub r#network: ModelInfraNetwork,
+}
+
+impl std.Json for ModelDualStackHost {
+    fn absent() -> ModelDualStackHost fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDualStackHost", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDualStackHost fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDualStackHost fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDualStackHost {
+            r#ipv4: json_required<str>(bytes, offsets, depth, "ipv4", start)?,
+            r#ipv6: json_required<str>(bytes, offsets, depth, "ipv6", start)?,
+            r#network: json_required<ModelInfraNetwork>(bytes, offsets, depth, "network", start)?,
+        }
+    }
+    fn to_json(v: ModelDualStackHost, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#ipv4, "ipv4", mut out, mut at, mut comma)
+        json_write(v.r#ipv6, "ipv6", mut out, mut at, mut comma)
+        json_write(v.r#network, "network", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelHostnameHost {
+    pub r#hostname: str,
+    pub r#resolver_network: ModelResolverNetwork,
+}
+
+impl std.Json for ModelHostnameHost {
+    fn absent() -> ModelHostnameHost fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHostnameHost", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHostnameHost fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHostnameHost fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelHostnameHost {
+            r#hostname: json_required<str>(bytes, offsets, depth, "hostname", start)?,
+            r#resolver_network: json_required<ModelResolverNetwork>(bytes, offsets, depth, "resolver_network", start)?,
+        }
+    }
+    fn to_json(v: ModelHostnameHost, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#hostname, "hostname", mut out, mut at, mut comma)
+        json_write(v.r#resolver_network, "resolver_network", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelResolverNetwork {
+    pub r#resolver_ips: Option<Option<Vec<str>>> = .None,
+    pub r#tunnel_id: str,
+}
+
+impl std.Json for ModelResolverNetwork {
+    fn absent() -> ModelResolverNetwork fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelResolverNetwork", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelResolverNetwork fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelResolverNetwork fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelResolverNetwork {
+            r#resolver_ips: json_present<Option<Vec<str>>>(bytes, offsets, depth, "resolver_ips")?,
+            r#tunnel_id: json_required<str>(bytes, offsets, depth, "tunnel_id", start)?,
+        }
+    }
+    fn to_json(v: ModelResolverNetwork, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#resolver_ips, "resolver_ips", mut out, mut at, mut comma)
+        json_write(v.r#tunnel_id, "tunnel_id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelApiTlsSettings {
+    pub r#cert_verification_mode: str,
+    pub r#certificate_authority: Option<Option<str>> = .None,
+    pub r#client_certificate: Option<Option<str>> = .None,
+}
+
+impl std.Json for ModelApiTlsSettings {
+    fn absent() -> ModelApiTlsSettings fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApiTlsSettings", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApiTlsSettings fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApiTlsSettings fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelApiTlsSettings {
+            r#cert_verification_mode: json_required<str>(bytes, offsets, depth, "cert_verification_mode", start)?,
+            r#certificate_authority: json_present<Option<str>>(bytes, offsets, depth, "certificate_authority")?,
+            r#client_certificate: json_present<Option<str>>(bytes, offsets, depth, "client_certificate")?,
+        }
+    }
+    fn to_json(v: ModelApiTlsSettings, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#cert_verification_mode, "cert_verification_mode", mut out, mut at, mut comma)
+        json_write_some(v.r#certificate_authority, "certificate_authority", mut out, mut at, mut comma)
+        json_write_some(v.r#client_certificate, "client_certificate", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCreateServiceRequestType {
+    Tcp,
+    Http,
+    Unknown(str),
+}
+
+pub fn ModelCreateServiceRequestType.wire(value: ModelCreateServiceRequestType) -> str {
+    match value {
+        .Tcp => "tcp",
+        .Http => "http",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCreateServiceRequestType {
+    fn to_json(value: ModelCreateServiceRequestType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateServiceRequestType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCreateServiceRequestType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateServiceRequestType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateServiceRequestType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "tcp" => .Tcp,
+            "http" => .Http,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelCreateServiceRequestAppProtocol {
+    Postgresql,
+    Mysql,
+    Unknown(str),
+}
+
+pub fn ModelCreateServiceRequestAppProtocol.wire(value: ModelCreateServiceRequestAppProtocol) -> str {
+    match value {
+        .Postgresql => "postgresql",
+        .Mysql => "mysql",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCreateServiceRequestAppProtocol {
+    fn to_json(value: ModelCreateServiceRequestAppProtocol, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateServiceRequestAppProtocol fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCreateServiceRequestAppProtocol fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateServiceRequestAppProtocol", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateServiceRequestAppProtocol fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "postgresql" => .Postgresql,
+            "mysql" => .Mysql,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelServiceConfig {
+    pub r#host: ModelServiceHost,
+    pub r#name: str,
+    pub r#type: ModelDirectoryServicesUpdateResultType,
+    pub r#created_at: Option<str> = .None,
+    pub r#http_port: Option<f64> = .None,
+    pub r#https_port: Option<f64> = .None,
+    pub r#service_id: Option<str> = .None,
+    pub r#tls_settings: Option<ModelApiTlsSettings> = .None,
+    pub r#updated_at: Option<str> = .None,
+    pub r#app_protocol: Option<ModelServiceConfigAppProtocol> = .None,
+    pub r#tcp_port: Option<f64> = .None,
+}
+
+impl std.Json for ModelServiceConfig {
+    fn absent() -> ModelServiceConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelServiceConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelServiceConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelServiceConfig fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelServiceConfig {
+            r#host: json_required<ModelServiceHost>(bytes, offsets, depth, "host", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#type: json_required<ModelDirectoryServicesUpdateResultType>(bytes, offsets, depth, "type", start)?,
+            r#created_at: json_optional<str>(bytes, offsets, depth, "created_at")?,
+            r#http_port: json_optional<f64>(bytes, offsets, depth, "http_port")?,
+            r#https_port: json_optional<f64>(bytes, offsets, depth, "https_port")?,
+            r#service_id: json_optional<str>(bytes, offsets, depth, "service_id")?,
+            r#tls_settings: json_optional<ModelApiTlsSettings>(bytes, offsets, depth, "tls_settings")?,
+            r#updated_at: json_optional<str>(bytes, offsets, depth, "updated_at")?,
+            r#app_protocol: json_optional<ModelServiceConfigAppProtocol>(bytes, offsets, depth, "app_protocol")?,
+            r#tcp_port: json_optional<f64>(bytes, offsets, depth, "tcp_port")?,
+        }
+    }
+    fn to_json(v: ModelServiceConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#host, "host", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write_some(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        json_write_some(v.r#http_port, "http_port", mut out, mut at, mut comma)
+        json_write_some(v.r#https_port, "https_port", mut out, mut at, mut comma)
+        json_write_some(v.r#service_id, "service_id", mut out, mut at, mut comma)
+        json_write_some(v.r#tls_settings, "tls_settings", mut out, mut at, mut comma)
+        json_write_some(v.r#updated_at, "updated_at", mut out, mut at, mut comma)
+        json_write_some(v.r#app_protocol, "app_protocol", mut out, mut at, mut comma)
+        json_write_some(v.r#tcp_port, "tcp_port", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelDirectoryServicesUpdateResultType {
+    Tcp,
+    Http,
+    Unknown(str),
+}
+
+pub fn ModelDirectoryServicesUpdateResultType.wire(value: ModelDirectoryServicesUpdateResultType) -> str {
+    match value {
+        .Tcp => "tcp",
+        .Http => "http",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelDirectoryServicesUpdateResultType {
+    fn to_json(value: ModelDirectoryServicesUpdateResultType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDirectoryServicesUpdateResultType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelDirectoryServicesUpdateResultType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDirectoryServicesUpdateResultType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDirectoryServicesUpdateResultType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "tcp" => .Tcp,
+            "http" => .Http,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelServiceConfigAppProtocol {
+    Postgresql,
+    Mysql,
+    Unknown(str),
+}
+
+pub fn ModelServiceConfigAppProtocol.wire(value: ModelServiceConfigAppProtocol) -> str {
+    match value {
+        .Postgresql => "postgresql",
+        .Mysql => "mysql",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelServiceConfigAppProtocol {
+    fn to_json(value: ModelServiceConfigAppProtocol, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelServiceConfigAppProtocol fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelServiceConfigAppProtocol fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelServiceConfigAppProtocol", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelServiceConfigAppProtocol fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "postgresql" => .Postgresql,
+            "mysql" => .Mysql,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelDeleteServiceResponse {
+}
+
+impl std.Json for ModelDeleteServiceResponse {
+    fn absent() -> ModelDeleteServiceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteServiceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteServiceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteServiceResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteServiceResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteServiceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelServiceType {
+    Tcp,
+    Http,
+    Unknown(str),
+}
+
+pub fn ModelServiceType.wire(value: ModelServiceType) -> str {
+    match value {
+        .Tcp => "tcp",
+        .Http => "http",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelServiceType {
+    fn to_json(value: ModelServiceType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelServiceType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelServiceType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelServiceType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelServiceType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "tcp" => .Tcp,
+            "http" => .Http,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelUpdateServiceRequestType {
+    Tcp,
+    Http,
+    Unknown(str),
+}
+
+pub fn ModelUpdateServiceRequestType.wire(value: ModelUpdateServiceRequestType) -> str {
+    match value {
+        .Tcp => "tcp",
+        .Http => "http",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelUpdateServiceRequestType {
+    fn to_json(value: ModelUpdateServiceRequestType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateServiceRequestType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelUpdateServiceRequestType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateServiceRequestType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateServiceRequestType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "tcp" => .Tcp,
+            "http" => .Http,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelUpdateServiceRequestAppProtocol {
+    Postgresql,
+    Mysql,
+    Unknown(str),
+}
+
+pub fn ModelUpdateServiceRequestAppProtocol.wire(value: ModelUpdateServiceRequestAppProtocol) -> str {
+    match value {
+        .Postgresql => "postgresql",
+        .Mysql => "mysql",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelUpdateServiceRequestAppProtocol {
+    fn to_json(value: ModelUpdateServiceRequestAppProtocol, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateServiceRequestAppProtocol fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelUpdateServiceRequestAppProtocol fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateServiceRequestAppProtocol", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateServiceRequestAppProtocol fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "postgresql" => .Postgresql,
+            "mysql" => .Mysql,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+/// Bearer client for https://api.cloudflare.com/client/v4. Pass the token without a prefix.
+pub fn cloudflare(token: str) -> Client {
+    Client { base_url: "https://api.cloudflare.com/client/v4", authorization: "Bearer $token" }
+}
+
+/// POST /accounts/{account_id}/connectivity/directory/services
+pub struct CreateServiceRequest {
+    pub r#account_id: str,
+    pub r#host: Option<ModelServiceHost> = .None,
+    pub r#name: Option<str> = .None,
+    pub r#tls_settings: Option<Option<ModelApiTlsSettings>> = .None,
+    pub r#type: Option<ModelCreateServiceRequestType> = .None,
+    pub r#http_port: Option<Option<i32>> = .None,
+    pub r#https_port: Option<Option<i32>> = .None,
+    pub r#app_protocol: Option<Option<ModelCreateServiceRequestAppProtocol>> = .None,
+    pub r#tcp_port: Option<Option<i32>> = .None,
+}
+
+pub fn prepare_create_service(input: CreateServiceRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{account_id}/connectivity/directory/services"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{account_id}", escape(input.r#account_id))
+    let body = "{"
+    if input.r#host is .Some(v) { add_member(mut body, "host", std.json.encode(v)) }
+    if input.r#name is .Some(v) { add_member(mut body, "name", std.json.encode(v)) }
+    if input.r#tls_settings is .Some(v) { add_member(mut body, "tls_settings", std.json.encode(v)) }
+    if input.r#type is .Some(v) { add_member(mut body, "type", std.json.encode(v)) }
+    if input.r#http_port is .Some(v) { add_member(mut body, "http_port", std.json.encode(v)) }
+    if input.r#https_port is .Some(v) { add_member(mut body, "https_port", std.json.encode(v)) }
+    if input.r#app_protocol is .Some(v) { add_member(mut body, "app_protocol", std.json.encode(v)) }
+    if input.r#tcp_port is .Some(v) { add_member(mut body, "tcp_port", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateServiceError { VpcServiceNameAlreadyExists, VpcTunnelNotFound, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// cloudflare workers_vpc.createService (POST /accounts/{account_id}/connectivity/directory/services)
+pub fn r#create_service(client: Client, input: CreateServiceRequest) -> ModelServiceConfig
+    needs { Transport } fails { CreateServiceError } {
+    let req = match (try prepare_create_service(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 || !succeeded(res.body)? {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = if fault_envelope_list(details) { fault_code(details, "/errors/0/code") } else { fault_code(details, "/error/code") }
+            let message = if fault_envelope_list(details) { fault_text(details, ["/errors/0/message", "/message"]) } else { fault_text(details, ["/error/message", "/message"]) }
+            if code == 5101 && fault_matches(message, "already exists", true) { fail .VpcServiceNameAlreadyExists }
+            if code == 5101 && fault_matches(message, "Tunnel ID Not Found", true) { fail .VpcTunnelNotFound }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, true, true) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let result = envelope(res.body)?
+        let payload = move result.value
+        std.json.decode<ModelServiceConfig>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /accounts/{account_id}/connectivity/directory/services/{service_id}
+pub struct DeleteServiceRequest {
+    pub r#account_id: str,
+    pub r#service_id: str,
+}
+
+pub fn prepare_delete_service(input: DeleteServiceRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{account_id}/connectivity/directory/services/{service_id}"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{account_id}", escape(input.r#account_id))
+    if input.r#service_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{service_id}", escape(input.r#service_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteServiceError { VpcServiceNotFound, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// cloudflare workers_vpc.deleteService (DELETE /accounts/{account_id}/connectivity/directory/services/{service_id})
+pub fn r#delete_service(client: Client, input: DeleteServiceRequest) -> ModelDeleteServiceResponse
+    needs { Transport } fails { DeleteServiceError } {
+    let req = match (try prepare_delete_service(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 || !succeeded(res.body)? {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = if fault_envelope_list(details) { fault_code(details, "/errors/0/code") } else { fault_code(details, "/error/code") }
+            if code == 5104 { fail .VpcServiceNotFound }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, true, true) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let result = envelope(res.body)?
+        let payload = move result.value
+        if payload.is_empty() { std.json.decode<ModelDeleteServiceResponse>("{}")? } else { std.json.decode<ModelDeleteServiceResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /accounts/{account_id}/connectivity/directory/services/{service_id}
+pub struct GetServiceRequest {
+    pub r#account_id: str,
+    pub r#service_id: str,
+}
+
+pub fn prepare_get_service(input: GetServiceRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{account_id}/connectivity/directory/services/{service_id}"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{account_id}", escape(input.r#account_id))
+    if input.r#service_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{service_id}", escape(input.r#service_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetServiceError { VpcServiceNotFound, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// cloudflare workers_vpc.getService (GET /accounts/{account_id}/connectivity/directory/services/{service_id})
+pub fn r#get_service(client: Client, input: GetServiceRequest) -> ModelServiceConfig
+    needs { Transport } fails { GetServiceError } {
+    let req = match (try prepare_get_service(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 || !succeeded(res.body)? {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = if fault_envelope_list(details) { fault_code(details, "/errors/0/code") } else { fault_code(details, "/error/code") }
+            if code == 5104 { fail .VpcServiceNotFound }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, true, true) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let result = envelope(res.body)?
+        let payload = move result.value
+        std.json.decode<ModelServiceConfig>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /accounts/{account_id}/connectivity/directory/services
+pub struct ListServicesRequest {
+    pub r#account_id: str,
+    pub r#type: Option<ModelServiceType> = .None,
+    pub r#page: Option<i32> = .None,
+    pub r#per_page: Option<i32> = .None,
+}
+
+pub fn prepare_list_services(input: ListServicesRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{account_id}/connectivity/directory/services"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{account_id}", escape(input.r#account_id))
+    if input.r#type is .Some(v) { append_query_param(mut path, "type", ModelServiceType.wire(v)) }
+    if input.r#page is .Some(v) { append_query_param(mut path, "page", std.json.encode(v)) }
+    if input.r#per_page is .Some(v) { append_query_param(mut path, "per_page", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListServicesError { Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// cloudflare workers_vpc.listServices (GET /accounts/{account_id}/connectivity/directory/services)
+pub fn r#list_services(client: Client, input: ListServicesRequest) -> Page<Vec<ModelServiceConfig>>
+    needs { Transport } fails { ListServicesError } {
+    let req = match (try prepare_list_services(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 || !succeeded(res.body)? {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = if fault_envelope_list(details) { fault_code(details, "/errors/0/code") } else { fault_code(details, "/error/code") }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, true, true) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let result = envelope(res.body)?
+        let payload = move result.value
+        let value = std.json.decode<Vec<ModelServiceConfig>>(payload)?
+        Page { value: move value, info: move result.info }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /accounts/{account_id}/connectivity/directory/services/{service_id}
+pub struct UpdateServiceRequest {
+    pub r#account_id: str,
+    pub r#service_id: str,
+    pub r#host: Option<ModelServiceHost> = .None,
+    pub r#name: Option<str> = .None,
+    pub r#tls_settings: Option<Option<ModelApiTlsSettings>> = .None,
+    pub r#type: Option<ModelUpdateServiceRequestType> = .None,
+    pub r#http_port: Option<Option<i32>> = .None,
+    pub r#https_port: Option<Option<i32>> = .None,
+    pub r#app_protocol: Option<Option<ModelUpdateServiceRequestAppProtocol>> = .None,
+    pub r#tcp_port: Option<Option<i32>> = .None,
+}
+
+pub fn prepare_update_service(input: UpdateServiceRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{account_id}/connectivity/directory/services/{service_id}"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{account_id}", escape(input.r#account_id))
+    if input.r#service_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{service_id}", escape(input.r#service_id))
+    let body = "{"
+    if input.r#host is .Some(v) { add_member(mut body, "host", std.json.encode(v)) }
+    if input.r#name is .Some(v) { add_member(mut body, "name", std.json.encode(v)) }
+    if input.r#tls_settings is .Some(v) { add_member(mut body, "tls_settings", std.json.encode(v)) }
+    if input.r#type is .Some(v) { add_member(mut body, "type", std.json.encode(v)) }
+    if input.r#http_port is .Some(v) { add_member(mut body, "http_port", std.json.encode(v)) }
+    if input.r#https_port is .Some(v) { add_member(mut body, "https_port", std.json.encode(v)) }
+    if input.r#app_protocol is .Some(v) { add_member(mut body, "app_protocol", std.json.encode(v)) }
+    if input.r#tcp_port is .Some(v) { add_member(mut body, "tcp_port", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateServiceError { VpcServiceNotFound, VpcServiceNameAlreadyExists, VpcTunnelNotFound, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// cloudflare workers_vpc.updateService (PUT /accounts/{account_id}/connectivity/directory/services/{service_id})
+pub fn r#update_service(client: Client, input: UpdateServiceRequest) -> ModelServiceConfig
+    needs { Transport } fails { UpdateServiceError } {
+    let req = match (try prepare_update_service(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 || !succeeded(res.body)? {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = if fault_envelope_list(details) { fault_code(details, "/errors/0/code") } else { fault_code(details, "/error/code") }
+            let message = if fault_envelope_list(details) { fault_text(details, ["/errors/0/message", "/message"]) } else { fault_text(details, ["/error/message", "/message"]) }
+            if code == 5101 && fault_matches(message, "already exists", true) { fail .VpcServiceNameAlreadyExists }
+            if code == 5101 && fault_matches(message, "Tunnel ID Not Found", true) { fail .VpcTunnelNotFound }
+            if code == 5104 { fail .VpcServiceNotFound }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, true, true) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let result = envelope(res.body)?
+        let payload = move result.value
+        std.json.decode<ModelServiceConfig>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

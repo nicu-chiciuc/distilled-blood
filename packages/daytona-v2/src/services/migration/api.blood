@@ -1,0 +1,417 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace daytona_v2.migration
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCreateV0SandboxImportRequest {
+    pub r#force: Option<bool> = .None,
+}
+
+impl std.Json for ModelCreateV0SandboxImportRequest {
+    fn absent() -> ModelCreateV0SandboxImportRequest fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateV0SandboxImportRequest", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateV0SandboxImportRequest fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateV0SandboxImportRequest fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateV0SandboxImportRequest {
+            r#force: json_optional<bool>(bytes, offsets, depth, "force")?,
+        }
+    }
+    fn to_json(v: ModelCreateV0SandboxImportRequest, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#force, "force", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelV0SandboxImport {
+    pub r#existing: bool,
+    pub r#image_id: str,
+    pub r#sandbox_id: str,
+    pub r#secret_env_vars: Vec<str>,
+    pub r#status: str,
+    pub r#v0_labeled: bool,
+    pub r#warnings: Vec<str>,
+}
+
+impl std.Json for ModelV0SandboxImport {
+    fn absent() -> ModelV0SandboxImport fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelV0SandboxImport", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelV0SandboxImport fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelV0SandboxImport fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelV0SandboxImport {
+            r#existing: json_required<bool>(bytes, offsets, depth, "existing", start)?,
+            r#image_id: json_required<str>(bytes, offsets, depth, "image_id", start)?,
+            r#sandbox_id: json_required<str>(bytes, offsets, depth, "sandbox_id", start)?,
+            r#secret_env_vars: json_required<Vec<str>>(bytes, offsets, depth, "secret_env_vars", start)?,
+            r#status: json_required<str>(bytes, offsets, depth, "status", start)?,
+            r#v0_labeled: json_required<bool>(bytes, offsets, depth, "v0_labeled", start)?,
+            r#warnings: json_required<Vec<str>>(bytes, offsets, depth, "warnings", start)?,
+        }
+    }
+    fn to_json(v: ModelV0SandboxImport, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#existing, "existing", mut out, mut at, mut comma)
+        json_write(v.r#image_id, "image_id", mut out, mut at, mut comma)
+        json_write(v.r#sandbox_id, "sandbox_id", mut out, mut at, mut comma)
+        json_write(v.r#secret_env_vars, "secret_env_vars", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#v0_labeled, "v0_labeled", mut out, mut at, mut comma)
+        json_write(v.r#warnings, "warnings", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelV0MigrationSummary {
+    pub r#api_keys: i32,
+    pub r#from_v0: bool,
+    pub r#images_converted: i32,
+    pub r#images_to_convert: i32,
+    pub r#personal: bool,
+    pub r#registries: i32,
+    pub r#sandboxes_imported: i32,
+}
+
+impl std.Json for ModelV0MigrationSummary {
+    fn absent() -> ModelV0MigrationSummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelV0MigrationSummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelV0MigrationSummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelV0MigrationSummary fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelV0MigrationSummary {
+            r#api_keys: json_required<i32>(bytes, offsets, depth, "api_keys", start)?,
+            r#from_v0: json_required<bool>(bytes, offsets, depth, "from_v0", start)?,
+            r#images_converted: json_required<i32>(bytes, offsets, depth, "images_converted", start)?,
+            r#images_to_convert: json_required<i32>(bytes, offsets, depth, "images_to_convert", start)?,
+            r#personal: json_required<bool>(bytes, offsets, depth, "personal", start)?,
+            r#registries: json_required<i32>(bytes, offsets, depth, "registries", start)?,
+            r#sandboxes_imported: json_required<i32>(bytes, offsets, depth, "sandboxes_imported", start)?,
+        }
+    }
+    fn to_json(v: ModelV0MigrationSummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#api_keys, "api_keys", mut out, mut at, mut comma)
+        json_write(v.r#from_v0, "from_v0", mut out, mut at, mut comma)
+        json_write(v.r#images_converted, "images_converted", mut out, mut at, mut comma)
+        json_write(v.r#images_to_convert, "images_to_convert", mut out, mut at, mut comma)
+        json_write(v.r#personal, "personal", mut out, mut at, mut comma)
+        json_write(v.r#registries, "registries", mut out, mut at, mut comma)
+        json_write(v.r#sandboxes_imported, "sandboxes_imported", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelV0SandboxPage {
+    pub r#next_cursor: Option<Option<str>> = .None,
+    pub r#sandboxes: Vec<ModelV0Sandbox>,
+}
+
+impl std.Json for ModelV0SandboxPage {
+    fn absent() -> ModelV0SandboxPage fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelV0SandboxPage", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelV0SandboxPage fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelV0SandboxPage fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelV0SandboxPage {
+            r#next_cursor: json_present<Option<str>>(bytes, offsets, depth, "next_cursor")?,
+            r#sandboxes: json_required<Vec<ModelV0Sandbox>>(bytes, offsets, depth, "sandboxes", start)?,
+        }
+    }
+    fn to_json(v: ModelV0SandboxPage, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#next_cursor, "next_cursor", mut out, mut at, mut comma)
+        json_write(v.r#sandboxes, "sandboxes", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelV0Sandbox {
+    pub r#class: str,
+    pub r#cpu: i32,
+    pub r#disk_gib: i32,
+    pub r#importable: bool,
+    pub r#imported_sandbox_id: Option<Option<str>> = .None,
+    pub r#labels: Map<str, str>,
+    pub r#last_backup_at: Option<Option<str>> = .None,
+    pub r#memory_gib: i32,
+    pub r#name: str,
+    pub r#reason: Option<Option<str>> = .None,
+    pub r#status: str,
+    pub r#v0_id: str,
+}
+
+impl std.Json for ModelV0Sandbox {
+    fn absent() -> ModelV0Sandbox fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelV0Sandbox", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelV0Sandbox fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelV0Sandbox fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelV0Sandbox {
+            r#class: json_required<str>(bytes, offsets, depth, "class", start)?,
+            r#cpu: json_required<i32>(bytes, offsets, depth, "cpu", start)?,
+            r#disk_gib: json_required<i32>(bytes, offsets, depth, "disk_gib", start)?,
+            r#importable: json_required<bool>(bytes, offsets, depth, "importable", start)?,
+            r#imported_sandbox_id: json_present<Option<str>>(bytes, offsets, depth, "imported_sandbox_id")?,
+            r#labels: json_required<Map<str, str>>(bytes, offsets, depth, "labels", start)?,
+            r#last_backup_at: json_present<Option<str>>(bytes, offsets, depth, "last_backup_at")?,
+            r#memory_gib: json_required<i32>(bytes, offsets, depth, "memory_gib", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#reason: json_present<Option<str>>(bytes, offsets, depth, "reason")?,
+            r#status: json_required<str>(bytes, offsets, depth, "status", start)?,
+            r#v0_id: json_required<str>(bytes, offsets, depth, "v0_id", start)?,
+        }
+    }
+    fn to_json(v: ModelV0Sandbox, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#class, "class", mut out, mut at, mut comma)
+        json_write(v.r#cpu, "cpu", mut out, mut at, mut comma)
+        json_write(v.r#disk_gib, "disk_gib", mut out, mut at, mut comma)
+        json_write(v.r#importable, "importable", mut out, mut at, mut comma)
+        json_write_some(v.r#imported_sandbox_id, "imported_sandbox_id", mut out, mut at, mut comma)
+        json_write(v.r#labels, "labels", mut out, mut at, mut comma)
+        json_write_some(v.r#last_backup_at, "last_backup_at", mut out, mut at, mut comma)
+        json_write(v.r#memory_gib, "memory_gib", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#reason, "reason", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#v0_id, "v0_id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /migration/v0/sandboxes/{v0_id}/import
+pub struct CreateV0SandboxImportRequest {
+    pub r#v0_id: str,
+    pub r#body: Option<Option<ModelCreateV0SandboxImportRequest>> = .None,
+}
+
+pub fn prepare_create_v0_sandbox_import(input: CreateV0SandboxImportRequest) -> Request fails { TransportError } {
+    let path = "/migration/v0/sandboxes/{v0_id}/import"
+    if input.r#v0_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{v0_id}", escape(input.r#v0_id))
+    let body = if input.r#body is .Some(v) { std.json.encode(v) } else { "" }
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateV0SandboxImportError { OrgSuspended, ProjectBudgetExceeded, V0MigrationDefaultProjectOnly, V0SandboxNotImportable, RateLimited, Overloaded, LimitExceeded, DeleteLockTimeout, V0BridgeUnavailable, V0BackupRegistryUnconfigured, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// daytona-v2 migration.createV0SandboxImport (POST /migration/v0/sandboxes/{v0_id}/import)
+pub fn r#create_v0_sandbox_import(client: Client, input: CreateV0SandboxImportRequest) -> ModelV0SandboxImport
+    needs { Transport } fails { CreateV0SandboxImportError } {
+    let req = match (try prepare_create_v0_sandbox_import(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if res.status == 402 && fault_matches(fault_text(details, ["/code"]), "ORG_SUSPENDED", false) { fail .OrgSuspended }
+            if res.status == 402 && fault_matches(fault_text(details, ["/code"]), "PROJECT_BUDGET_EXCEEDED", false) { fail .ProjectBudgetExceeded }
+            if res.status == 403 && fault_matches(fault_text(details, ["/code"]), "V0_MIGRATION_DEFAULT_PROJECT_ONLY", false) { fail .V0MigrationDefaultProjectOnly }
+            if res.status == 409 && fault_matches(fault_text(details, ["/code"]), "V0_SANDBOX_NOT_IMPORTABLE", false) { fail .V0SandboxNotImportable }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "RATE_LIMITED", false) { fail .RateLimited }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "OVERLOADED", false) { fail .Overloaded }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "LIMIT_EXCEEDED", false) { fail .LimitExceeded }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "DELETE_LOCK_TIMEOUT", false) { fail .DeleteLockTimeout }
+            if res.status == 503 && fault_matches(fault_text(details, ["/code"]), "V0_BRIDGE_UNAVAILABLE", false) { fail .V0BridgeUnavailable }
+            if res.status == 503 && fault_matches(fault_text(details, ["/code"]), "V0_BACKUP_REGISTRY_UNCONFIGURED", false) { fail .V0BackupRegistryUnconfigured }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelV0SandboxImport>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /migration/v0/summary
+pub struct GetV0MigrationSummaryRequest {
+}
+
+pub fn prepare_get_v0_migration_summary(input: GetV0MigrationSummaryRequest) -> Request {
+    let path = "/migration/v0/summary"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetV0MigrationSummaryError { V0MigrationDefaultProjectOnly, RateLimited, Overloaded, LimitExceeded, DeleteLockTimeout, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// daytona-v2 migration.getV0MigrationSummary (GET /migration/v0/summary)
+pub fn r#get_v0_migration_summary(client: Client, input: GetV0MigrationSummaryRequest) -> ModelV0MigrationSummary
+    needs { Transport } fails { GetV0MigrationSummaryError } {
+    let req = prepare_get_v0_migration_summary(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if res.status == 403 && fault_matches(fault_text(details, ["/code"]), "V0_MIGRATION_DEFAULT_PROJECT_ONLY", false) { fail .V0MigrationDefaultProjectOnly }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "RATE_LIMITED", false) { fail .RateLimited }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "OVERLOADED", false) { fail .Overloaded }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "LIMIT_EXCEEDED", false) { fail .LimitExceeded }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "DELETE_LOCK_TIMEOUT", false) { fail .DeleteLockTimeout }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelV0MigrationSummary>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /migration/v0/sandboxes
+pub struct ListV0SandboxesRequest {
+    pub r#limit: Option<i32> = .None,
+    pub r#cursor: Option<str> = .None,
+}
+
+pub fn prepare_list_v0_sandboxes(input: ListV0SandboxesRequest) -> Request {
+    let path = "/migration/v0/sandboxes"
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    if input.r#cursor is .Some(v) { append_query_param(mut path, "cursor", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListV0SandboxesError { V0MigrationDefaultProjectOnly, RateLimited, Overloaded, LimitExceeded, DeleteLockTimeout, V0BridgeUnavailable, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// daytona-v2 migration.listV0Sandboxes (GET /migration/v0/sandboxes)
+pub fn r#list_v0_sandboxes(client: Client, input: ListV0SandboxesRequest) -> ModelV0SandboxPage
+    needs { Transport } fails { ListV0SandboxesError } {
+    let req = prepare_list_v0_sandboxes(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if res.status == 403 && fault_matches(fault_text(details, ["/code"]), "V0_MIGRATION_DEFAULT_PROJECT_ONLY", false) { fail .V0MigrationDefaultProjectOnly }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "RATE_LIMITED", false) { fail .RateLimited }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "OVERLOADED", false) { fail .Overloaded }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "LIMIT_EXCEEDED", false) { fail .LimitExceeded }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "DELETE_LOCK_TIMEOUT", false) { fail .DeleteLockTimeout }
+            if res.status == 503 && fault_matches(fault_text(details, ["/code"]), "V0_BRIDGE_UNAVAILABLE", false) { fail .V0BridgeUnavailable }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelV0SandboxPage>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

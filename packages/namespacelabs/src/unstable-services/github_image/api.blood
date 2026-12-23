@@ -1,0 +1,466 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace namespacelabs.unstable.github_image
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelStringMatcher {
+    pub r#values: Option<Vec<str>> = .None,
+    pub r#op: Option<ModelStringMatcherOperator> = .None,
+}
+
+impl std.Json for ModelStringMatcher {
+    fn absent() -> ModelStringMatcher fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelStringMatcher", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelStringMatcher fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelStringMatcher fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelStringMatcher {
+            r#values: json_optional<Vec<str>>(bytes, offsets, depth, "values")?,
+            r#op: json_optional<ModelStringMatcherOperator>(bytes, offsets, depth, "op")?,
+        }
+    }
+    fn to_json(v: ModelStringMatcher, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#values, "values", mut out, mut at, mut comma)
+        json_write_some(v.r#op, "op", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelStringMatcherOperator {
+    OperatorUnknown,
+    IsAnyOf,
+    IsNot,
+    Unknown(str),
+}
+
+pub fn ModelStringMatcherOperator.wire(value: ModelStringMatcherOperator) -> str {
+    match value {
+        .OperatorUnknown => "OPERATOR_UNKNOWN",
+        .IsAnyOf => "IS_ANY_OF",
+        .IsNot => "IS_NOT",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelStringMatcherOperator {
+    fn to_json(value: ModelStringMatcherOperator, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelStringMatcherOperator fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelStringMatcherOperator fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelStringMatcherOperator", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelStringMatcherOperator fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "OPERATOR_UNKNOWN" => .OperatorUnknown,
+            "IS_ANY_OF" => .IsAnyOf,
+            "IS_NOT" => .IsNot,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelReleaseStage {
+    StageUnknown,
+    Production,
+    Canary,
+    Unknown(str),
+}
+
+pub fn ModelReleaseStage.wire(value: ModelReleaseStage) -> str {
+    match value {
+        .StageUnknown => "STAGE_UNKNOWN",
+        .Production => "PRODUCTION",
+        .Canary => "CANARY",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelReleaseStage {
+    fn to_json(value: ModelReleaseStage, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelReleaseStage fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelReleaseStage fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelReleaseStage", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelReleaseStage fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "STAGE_UNKNOWN" => .StageUnknown,
+            "PRODUCTION" => .Production,
+            "CANARY" => .Canary,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelListBaseImagesResponse {
+    pub r#images: Option<Vec<ModelRunnerBaseImage>> = .None,
+}
+
+impl std.Json for ModelListBaseImagesResponse {
+    fn absent() -> ModelListBaseImagesResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListBaseImagesResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListBaseImagesResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListBaseImagesResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListBaseImagesResponse {
+            r#images: json_optional<Vec<ModelRunnerBaseImage>>(bytes, offsets, depth, "images")?,
+        }
+    }
+    fn to_json(v: ModelListBaseImagesResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#images, "images", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelRunnerBaseImage {
+    pub r#label: Option<str> = .None,
+    pub r#image_ref: Option<str> = .None,
+    pub r#spec: Option<ModelBaseImage> = .None,
+    pub r#title: Option<str> = .None,
+}
+
+impl std.Json for ModelRunnerBaseImage {
+    fn absent() -> ModelRunnerBaseImage fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRunnerBaseImage", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRunnerBaseImage fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRunnerBaseImage fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelRunnerBaseImage {
+            r#label: json_optional<str>(bytes, offsets, depth, "label")?,
+            r#image_ref: json_optional<str>(bytes, offsets, depth, "imageRef")?,
+            r#spec: json_optional<ModelBaseImage>(bytes, offsets, depth, "spec")?,
+            r#title: json_optional<str>(bytes, offsets, depth, "title")?,
+        }
+    }
+    fn to_json(v: ModelRunnerBaseImage, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#label, "label", mut out, mut at, mut comma)
+        json_write_some(v.r#image_ref, "imageRef", mut out, mut at, mut comma)
+        json_write_some(v.r#spec, "spec", mut out, mut at, mut comma)
+        json_write_some(v.r#title, "title", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBaseImage {
+    pub r#id: Option<str> = .None,
+    pub r#ref: Option<str> = .None,
+    pub r#os: Option<str> = .None,
+    pub r#os_name: Option<str> = .None,
+    pub r#os_version: Option<str> = .None,
+    pub r#os_build: Option<str> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#updated_at: Option<JsonDateTime> = .None,
+    pub r#packages: Option<Vec<ModelPackage>> = .None,
+    pub r#default_packages: Option<Vec<ModelPackage>> = .None,
+    pub r#release_stage: Option<ModelReleaseStage> = .None,
+    pub r#features: Option<Vec<str>> = .None,
+    pub r#release_channel: Option<ModelDeprecatedReleaseChannel> = .None,
+    pub r#caveats: Option<Vec<ModelBaseImageCaveat>> = .None,
+}
+
+impl std.Json for ModelBaseImage {
+    fn absent() -> ModelBaseImage fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBaseImage", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBaseImage fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBaseImage fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBaseImage {
+            r#id: json_optional<str>(bytes, offsets, depth, "id")?,
+            r#ref: json_optional<str>(bytes, offsets, depth, "ref")?,
+            r#os: json_optional<str>(bytes, offsets, depth, "os")?,
+            r#os_name: json_optional<str>(bytes, offsets, depth, "osName")?,
+            r#os_version: json_optional<str>(bytes, offsets, depth, "osVersion")?,
+            r#os_build: json_optional<str>(bytes, offsets, depth, "osBuild")?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#updated_at: json_optional<JsonDateTime>(bytes, offsets, depth, "updatedAt")?,
+            r#packages: json_optional<Vec<ModelPackage>>(bytes, offsets, depth, "packages")?,
+            r#default_packages: json_optional<Vec<ModelPackage>>(bytes, offsets, depth, "defaultPackages")?,
+            r#release_stage: json_optional<ModelReleaseStage>(bytes, offsets, depth, "releaseStage")?,
+            r#features: json_optional<Vec<str>>(bytes, offsets, depth, "features")?,
+            r#release_channel: json_optional<ModelDeprecatedReleaseChannel>(bytes, offsets, depth, "releaseChannel")?,
+            r#caveats: json_optional<Vec<ModelBaseImageCaveat>>(bytes, offsets, depth, "caveats")?,
+        }
+    }
+    fn to_json(v: ModelBaseImage, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#ref, "ref", mut out, mut at, mut comma)
+        json_write_some(v.r#os, "os", mut out, mut at, mut comma)
+        json_write_some(v.r#os_name, "osName", mut out, mut at, mut comma)
+        json_write_some(v.r#os_version, "osVersion", mut out, mut at, mut comma)
+        json_write_some(v.r#os_build, "osBuild", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write_some(v.r#updated_at, "updatedAt", mut out, mut at, mut comma)
+        json_write_some(v.r#packages, "packages", mut out, mut at, mut comma)
+        json_write_some(v.r#default_packages, "defaultPackages", mut out, mut at, mut comma)
+        json_write_some(v.r#release_stage, "releaseStage", mut out, mut at, mut comma)
+        json_write_some(v.r#features, "features", mut out, mut at, mut comma)
+        json_write_some(v.r#release_channel, "releaseChannel", mut out, mut at, mut comma)
+        json_write_some(v.r#caveats, "caveats", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPackage {
+    pub r#name: Option<str> = .None,
+    pub r#type: Option<str> = .None,
+    pub r#version: Option<str> = .None,
+    pub r#build: Option<str> = .None,
+    pub r#is_default: Option<bool> = .None,
+}
+
+impl std.Json for ModelPackage {
+    fn absent() -> ModelPackage fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPackage", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPackage fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPackage fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPackage {
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#type: json_optional<str>(bytes, offsets, depth, "type")?,
+            r#version: json_optional<str>(bytes, offsets, depth, "version")?,
+            r#build: json_optional<str>(bytes, offsets, depth, "build")?,
+            r#is_default: json_optional<bool>(bytes, offsets, depth, "isDefault")?,
+        }
+    }
+    fn to_json(v: ModelPackage, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#type, "type", mut out, mut at, mut comma)
+        json_write_some(v.r#version, "version", mut out, mut at, mut comma)
+        json_write_some(v.r#build, "build", mut out, mut at, mut comma)
+        json_write_some(v.r#is_default, "isDefault", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelDeprecatedReleaseChannel {
+    ChannelUnknown,
+    Stable,
+    Edge,
+    Unknown(str),
+}
+
+pub fn ModelDeprecatedReleaseChannel.wire(value: ModelDeprecatedReleaseChannel) -> str {
+    match value {
+        .ChannelUnknown => "CHANNEL_UNKNOWN",
+        .Stable => "STABLE",
+        .Edge => "EDGE",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelDeprecatedReleaseChannel {
+    fn to_json(value: ModelDeprecatedReleaseChannel, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeprecatedReleaseChannel fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelDeprecatedReleaseChannel fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeprecatedReleaseChannel", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeprecatedReleaseChannel fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "CHANNEL_UNKNOWN" => .ChannelUnknown,
+            "STABLE" => .Stable,
+            "EDGE" => .Edge,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelBaseImageCaveat {
+    pub r#text: Option<str> = .None,
+    pub r#link_url: Option<str> = .None,
+}
+
+impl std.Json for ModelBaseImageCaveat {
+    fn absent() -> ModelBaseImageCaveat fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBaseImageCaveat", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBaseImageCaveat fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBaseImageCaveat fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBaseImageCaveat {
+            r#text: json_optional<str>(bytes, offsets, depth, "text")?,
+            r#link_url: json_optional<str>(bytes, offsets, depth, "linkUrl")?,
+        }
+    }
+    fn to_json(v: ModelBaseImageCaveat, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#text, "text", mut out, mut at, mut comma)
+        json_write_some(v.r#link_url, "linkUrl", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /namespace.cloud.github.v1beta.ImageService/ListBaseImages
+pub struct ListBaseImagesRequest {
+    pub r#labels: Option<ModelStringMatcher> = .None,
+    pub r#release_stages: Option<Vec<ModelReleaseStage>> = .None,
+}
+
+pub fn prepare_list_base_images(input: ListBaseImagesRequest) -> Request {
+    let path = "/namespace.cloud.github.v1beta.ImageService/ListBaseImages"
+    let body = "{"
+    if input.r#labels is .Some(v) { add_member(mut body, "labels", std.json.encode(v)) }
+    if input.r#release_stages is .Some(v) { add_member(mut body, "releaseStages", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListBaseImagesError { InvalidArgument, FailedPrecondition, Unauthenticated, PermissionDenied, NotFound, AlreadyExists, ResourceExhausted, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// namespacelabs github_image.listBaseImages (POST /namespace.cloud.github.v1beta.ImageService/ListBaseImages)
+pub fn r#list_base_images(client: Client, input: ListBaseImagesRequest) -> ModelListBaseImagesResponse
+    needs { Transport } fails { ListBaseImagesError } {
+    let req = prepare_list_base_images(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if res.status == 400 && fault_matches(fault_text(details, ["/code"]), "invalid_argument", false) { fail .InvalidArgument }
+            if res.status == 400 && fault_matches(fault_text(details, ["/code"]), "failed_precondition", false) { fail .FailedPrecondition }
+            if res.status == 409 && fault_matches(fault_text(details, ["/code"]), "already_exists", false) { fail .AlreadyExists }
+            if res.status == 401 { fail .Unauthenticated }
+            if res.status == 403 { fail .PermissionDenied }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 429 { fail .ResourceExhausted }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListBaseImagesResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

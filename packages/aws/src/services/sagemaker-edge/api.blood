@@ -1,0 +1,707 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace aws.sagemaker_edge
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetDeploymentsResult {
+    pub r#deployments: Option<Vec<ModelEdgeDeployment>> = .None,
+}
+
+impl std.Json for ModelGetDeploymentsResult {
+    fn absent() -> ModelGetDeploymentsResult fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetDeploymentsResult", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetDeploymentsResult fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetDeploymentsResult fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetDeploymentsResult {
+            r#deployments: json_optional<Vec<ModelEdgeDeployment>>(bytes, offsets, depth, "Deployments")?,
+        }
+    }
+    fn to_json(v: ModelGetDeploymentsResult, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#deployments, "Deployments", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEdgeDeployment {
+    pub r#deployment_name: Option<str> = .None,
+    pub r#type: Option<ModelDeploymentType> = .None,
+    pub r#failure_handling_policy: Option<ModelFailureHandlingPolicy> = .None,
+    pub r#definitions: Option<Vec<ModelDefinition>> = .None,
+}
+
+impl std.Json for ModelEdgeDeployment {
+    fn absent() -> ModelEdgeDeployment fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEdgeDeployment", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEdgeDeployment fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEdgeDeployment fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEdgeDeployment {
+            r#deployment_name: json_optional<str>(bytes, offsets, depth, "DeploymentName")?,
+            r#type: json_optional<ModelDeploymentType>(bytes, offsets, depth, "Type")?,
+            r#failure_handling_policy: json_optional<ModelFailureHandlingPolicy>(bytes, offsets, depth, "FailureHandlingPolicy")?,
+            r#definitions: json_optional<Vec<ModelDefinition>>(bytes, offsets, depth, "Definitions")?,
+        }
+    }
+    fn to_json(v: ModelEdgeDeployment, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#deployment_name, "DeploymentName", mut out, mut at, mut comma)
+        json_write_some(v.r#type, "Type", mut out, mut at, mut comma)
+        json_write_some(v.r#failure_handling_policy, "FailureHandlingPolicy", mut out, mut at, mut comma)
+        json_write_some(v.r#definitions, "Definitions", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelDeploymentType {
+    Model,
+    Unknown(str),
+}
+
+pub fn ModelDeploymentType.wire(value: ModelDeploymentType) -> str {
+    match value {
+        .Model => "Model",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelDeploymentType {
+    fn to_json(value: ModelDeploymentType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeploymentType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelDeploymentType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeploymentType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeploymentType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Model" => .Model,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelFailureHandlingPolicy {
+    RollbackOnFailure,
+    DoNothing,
+    Unknown(str),
+}
+
+pub fn ModelFailureHandlingPolicy.wire(value: ModelFailureHandlingPolicy) -> str {
+    match value {
+        .RollbackOnFailure => "ROLLBACK_ON_FAILURE",
+        .DoNothing => "DO_NOTHING",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelFailureHandlingPolicy {
+    fn to_json(value: ModelFailureHandlingPolicy, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelFailureHandlingPolicy fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelFailureHandlingPolicy fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelFailureHandlingPolicy", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelFailureHandlingPolicy fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "ROLLBACK_ON_FAILURE" => .RollbackOnFailure,
+            "DO_NOTHING" => .DoNothing,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelDefinition {
+    pub r#model_handle: Option<str> = .None,
+    pub r#s3_url: Option<str> = .None,
+    pub r#checksum: Option<ModelChecksum> = .None,
+    pub r#state: Option<ModelModelState> = .None,
+}
+
+impl std.Json for ModelDefinition {
+    fn absent() -> ModelDefinition fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDefinition", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDefinition fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDefinition fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDefinition {
+            r#model_handle: json_optional<str>(bytes, offsets, depth, "ModelHandle")?,
+            r#s3_url: json_optional<str>(bytes, offsets, depth, "S3Url")?,
+            r#checksum: json_optional<ModelChecksum>(bytes, offsets, depth, "Checksum")?,
+            r#state: json_optional<ModelModelState>(bytes, offsets, depth, "State")?,
+        }
+    }
+    fn to_json(v: ModelDefinition, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#model_handle, "ModelHandle", mut out, mut at, mut comma)
+        json_write_some(v.r#s3_url, "S3Url", mut out, mut at, mut comma)
+        json_write_some(v.r#checksum, "Checksum", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "State", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelChecksum {
+    pub r#type: Option<ModelChecksumType> = .None,
+    pub r#sum: Option<str> = .None,
+}
+
+impl std.Json for ModelChecksum {
+    fn absent() -> ModelChecksum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelChecksum", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelChecksum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelChecksum fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelChecksum {
+            r#type: json_optional<ModelChecksumType>(bytes, offsets, depth, "Type")?,
+            r#sum: json_optional<str>(bytes, offsets, depth, "Sum")?,
+        }
+    }
+    fn to_json(v: ModelChecksum, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#type, "Type", mut out, mut at, mut comma)
+        json_write_some(v.r#sum, "Sum", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelChecksumType {
+    Sha1,
+    Unknown(str),
+}
+
+pub fn ModelChecksumType.wire(value: ModelChecksumType) -> str {
+    match value {
+        .Sha1 => "SHA1",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelChecksumType {
+    fn to_json(value: ModelChecksumType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelChecksumType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelChecksumType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelChecksumType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelChecksumType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "SHA1" => .Sha1,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelModelState {
+    Deploy,
+    Undeploy,
+    Unknown(str),
+}
+
+pub fn ModelModelState.wire(value: ModelModelState) -> str {
+    match value {
+        .Deploy => "DEPLOY",
+        .Undeploy => "UNDEPLOY",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelModelState {
+    fn to_json(value: ModelModelState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelModelState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelModelState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelModelState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelModelState fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "DEPLOY" => .Deploy,
+            "UNDEPLOY" => .Undeploy,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelGetDeviceRegistrationResult {
+    pub r#device_registration: Option<str> = .None,
+    pub r#cache_ttl: Option<str> = .None,
+}
+
+impl std.Json for ModelGetDeviceRegistrationResult {
+    fn absent() -> ModelGetDeviceRegistrationResult fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetDeviceRegistrationResult", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetDeviceRegistrationResult fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetDeviceRegistrationResult fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetDeviceRegistrationResult {
+            r#device_registration: json_optional<str>(bytes, offsets, depth, "DeviceRegistration")?,
+            r#cache_ttl: json_optional<str>(bytes, offsets, depth, "CacheTTL")?,
+        }
+    }
+    fn to_json(v: ModelGetDeviceRegistrationResult, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#device_registration, "DeviceRegistration", mut out, mut at, mut comma)
+        json_write_some(v.r#cache_ttl, "CacheTTL", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEdgeMetric {
+    pub r#dimension: Option<str> = .None,
+    pub r#metric_name: Option<str> = .None,
+    pub r#value: Option<f64> = .None,
+    pub r#timestamp: Option<AwsTimestamp> = .None,
+}
+
+impl std.Json for ModelEdgeMetric {
+    fn absent() -> ModelEdgeMetric fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEdgeMetric", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEdgeMetric fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEdgeMetric fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEdgeMetric {
+            r#dimension: json_optional<str>(bytes, offsets, depth, "Dimension")?,
+            r#metric_name: json_optional<str>(bytes, offsets, depth, "MetricName")?,
+            r#value: json_optional<f64>(bytes, offsets, depth, "Value")?,
+            r#timestamp: json_optional<AwsTimestamp>(bytes, offsets, depth, "Timestamp")?,
+        }
+    }
+    fn to_json(v: ModelEdgeMetric, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#dimension, "Dimension", mut out, mut at, mut comma)
+        json_write_some(v.r#metric_name, "MetricName", mut out, mut at, mut comma)
+        json_write_some(v.r#value, "Value", mut out, mut at, mut comma)
+        json_write_some(v.r#timestamp, "Timestamp", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelModel {
+    pub r#model_name: Option<str> = .None,
+    pub r#model_version: Option<str> = .None,
+    pub r#latest_sample_time: Option<AwsTimestamp> = .None,
+    pub r#latest_inference: Option<AwsTimestamp> = .None,
+    pub r#model_metrics: Option<Vec<ModelEdgeMetric>> = .None,
+}
+
+impl std.Json for ModelModel {
+    fn absent() -> ModelModel fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelModel", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelModel fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelModel fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelModel {
+            r#model_name: json_optional<str>(bytes, offsets, depth, "ModelName")?,
+            r#model_version: json_optional<str>(bytes, offsets, depth, "ModelVersion")?,
+            r#latest_sample_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "LatestSampleTime")?,
+            r#latest_inference: json_optional<AwsTimestamp>(bytes, offsets, depth, "LatestInference")?,
+            r#model_metrics: json_optional<Vec<ModelEdgeMetric>>(bytes, offsets, depth, "ModelMetrics")?,
+        }
+    }
+    fn to_json(v: ModelModel, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#model_name, "ModelName", mut out, mut at, mut comma)
+        json_write_some(v.r#model_version, "ModelVersion", mut out, mut at, mut comma)
+        json_write_some(v.r#latest_sample_time, "LatestSampleTime", mut out, mut at, mut comma)
+        json_write_some(v.r#latest_inference, "LatestInference", mut out, mut at, mut comma)
+        json_write_some(v.r#model_metrics, "ModelMetrics", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeploymentResult {
+    pub r#deployment_name: Option<str> = .None,
+    pub r#deployment_status: Option<str> = .None,
+    pub r#deployment_status_message: Option<str> = .None,
+    pub r#deployment_start_time: Option<AwsTimestamp> = .None,
+    pub r#deployment_end_time: Option<AwsTimestamp> = .None,
+    pub r#deployment_models: Option<Vec<ModelDeploymentModel>> = .None,
+}
+
+impl std.Json for ModelDeploymentResult {
+    fn absent() -> ModelDeploymentResult fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeploymentResult", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeploymentResult fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeploymentResult fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeploymentResult {
+            r#deployment_name: json_optional<str>(bytes, offsets, depth, "DeploymentName")?,
+            r#deployment_status: json_optional<str>(bytes, offsets, depth, "DeploymentStatus")?,
+            r#deployment_status_message: json_optional<str>(bytes, offsets, depth, "DeploymentStatusMessage")?,
+            r#deployment_start_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "DeploymentStartTime")?,
+            r#deployment_end_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "DeploymentEndTime")?,
+            r#deployment_models: json_optional<Vec<ModelDeploymentModel>>(bytes, offsets, depth, "DeploymentModels")?,
+        }
+    }
+    fn to_json(v: ModelDeploymentResult, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#deployment_name, "DeploymentName", mut out, mut at, mut comma)
+        json_write_some(v.r#deployment_status, "DeploymentStatus", mut out, mut at, mut comma)
+        json_write_some(v.r#deployment_status_message, "DeploymentStatusMessage", mut out, mut at, mut comma)
+        json_write_some(v.r#deployment_start_time, "DeploymentStartTime", mut out, mut at, mut comma)
+        json_write_some(v.r#deployment_end_time, "DeploymentEndTime", mut out, mut at, mut comma)
+        json_write_some(v.r#deployment_models, "DeploymentModels", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeploymentModel {
+    pub r#model_handle: Option<str> = .None,
+    pub r#model_name: Option<str> = .None,
+    pub r#model_version: Option<str> = .None,
+    pub r#desired_state: Option<ModelModelState> = .None,
+    pub r#state: Option<ModelModelState> = .None,
+    pub r#status: Option<ModelDeploymentStatus> = .None,
+    pub r#status_reason: Option<str> = .None,
+    pub r#rollback_failure_reason: Option<str> = .None,
+}
+
+impl std.Json for ModelDeploymentModel {
+    fn absent() -> ModelDeploymentModel fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeploymentModel", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeploymentModel fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeploymentModel fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeploymentModel {
+            r#model_handle: json_optional<str>(bytes, offsets, depth, "ModelHandle")?,
+            r#model_name: json_optional<str>(bytes, offsets, depth, "ModelName")?,
+            r#model_version: json_optional<str>(bytes, offsets, depth, "ModelVersion")?,
+            r#desired_state: json_optional<ModelModelState>(bytes, offsets, depth, "DesiredState")?,
+            r#state: json_optional<ModelModelState>(bytes, offsets, depth, "State")?,
+            r#status: json_optional<ModelDeploymentStatus>(bytes, offsets, depth, "Status")?,
+            r#status_reason: json_optional<str>(bytes, offsets, depth, "StatusReason")?,
+            r#rollback_failure_reason: json_optional<str>(bytes, offsets, depth, "RollbackFailureReason")?,
+        }
+    }
+    fn to_json(v: ModelDeploymentModel, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#model_handle, "ModelHandle", mut out, mut at, mut comma)
+        json_write_some(v.r#model_name, "ModelName", mut out, mut at, mut comma)
+        json_write_some(v.r#model_version, "ModelVersion", mut out, mut at, mut comma)
+        json_write_some(v.r#desired_state, "DesiredState", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "State", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "Status", mut out, mut at, mut comma)
+        json_write_some(v.r#status_reason, "StatusReason", mut out, mut at, mut comma)
+        json_write_some(v.r#rollback_failure_reason, "RollbackFailureReason", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelDeploymentStatus {
+    Success,
+    Fail,
+    Unknown(str),
+}
+
+pub fn ModelDeploymentStatus.wire(value: ModelDeploymentStatus) -> str {
+    match value {
+        .Success => "SUCCESS",
+        .Fail => "FAIL",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelDeploymentStatus {
+    fn to_json(value: ModelDeploymentStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeploymentStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelDeploymentStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeploymentStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeploymentStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "SUCCESS" => .Success,
+            "FAIL" => .Fail,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelSendHeartbeatResponse {
+}
+
+impl std.Json for ModelSendHeartbeatResponse {
+    fn absent() -> ModelSendHeartbeatResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSendHeartbeatResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSendHeartbeatResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSendHeartbeatResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelSendHeartbeatResponse {
+        }
+    }
+    fn to_json(v: ModelSendHeartbeatResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /GetDeployments
+pub struct GetDeploymentsRequest {
+    pub r#device_name: str,
+    pub r#device_fleet_name: str,
+}
+
+pub fn prepare_get_deployments(input: GetDeploymentsRequest) -> Request {
+    let path = "/GetDeployments"
+    let body = "{"
+    add_member(mut body, "DeviceName", std.json.encode(input.r#device_name))
+    add_member(mut body, "DeviceFleetName", std.json.encode(input.r#device_fleet_name))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetDeploymentsError { InternalServiceException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws sagemaker-edge.getDeployments (POST /GetDeployments)
+pub fn r#get_deployments(client: AwsClient, input: GetDeploymentsRequest) -> ModelGetDeploymentsResult
+    needs { Transport, std.sys.Clock } fails { GetDeploymentsError } {
+    let req = prepare_get_deployments(input)
+    let res = match (try aws_rest_send(client, "sagemaker", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServiceException" { fail .InternalServiceException }
+            if tag == "InternalService" { fail .InternalServiceException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetDeploymentsResult>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /GetDeviceRegistration
+pub struct GetDeviceRegistrationRequest {
+    pub r#device_name: str,
+    pub r#device_fleet_name: str,
+}
+
+pub fn prepare_get_device_registration(input: GetDeviceRegistrationRequest) -> Request {
+    let path = "/GetDeviceRegistration"
+    let body = "{"
+    add_member(mut body, "DeviceName", std.json.encode(input.r#device_name))
+    add_member(mut body, "DeviceFleetName", std.json.encode(input.r#device_fleet_name))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetDeviceRegistrationError { InternalServiceException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws sagemaker-edge.getDeviceRegistration (POST /GetDeviceRegistration)
+pub fn r#get_device_registration(client: AwsClient, input: GetDeviceRegistrationRequest) -> ModelGetDeviceRegistrationResult
+    needs { Transport, std.sys.Clock } fails { GetDeviceRegistrationError } {
+    let req = prepare_get_device_registration(input)
+    let res = match (try aws_rest_send(client, "sagemaker", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServiceException" { fail .InternalServiceException }
+            if tag == "InternalService" { fail .InternalServiceException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetDeviceRegistrationResult>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /SendHeartbeat
+pub struct SendHeartbeatRequest {
+    pub r#agent_metrics: Option<Vec<ModelEdgeMetric>> = .None,
+    pub r#models: Option<Vec<ModelModel>> = .None,
+    pub r#agent_version: str,
+    pub r#device_name: str,
+    pub r#device_fleet_name: str,
+    pub r#deployment_result: Option<ModelDeploymentResult> = .None,
+}
+
+pub fn prepare_send_heartbeat(input: SendHeartbeatRequest) -> Request {
+    let path = "/SendHeartbeat"
+    let body = "{"
+    if input.r#agent_metrics is .Some(v) { add_member(mut body, "AgentMetrics", std.json.encode(v)) }
+    if input.r#models is .Some(v) { add_member(mut body, "Models", std.json.encode(v)) }
+    add_member(mut body, "AgentVersion", std.json.encode(input.r#agent_version))
+    add_member(mut body, "DeviceName", std.json.encode(input.r#device_name))
+    add_member(mut body, "DeviceFleetName", std.json.encode(input.r#device_fleet_name))
+    if input.r#deployment_result is .Some(v) { add_member(mut body, "DeploymentResult", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum SendHeartbeatError { InternalServiceException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws sagemaker-edge.sendHeartbeat (POST /SendHeartbeat)
+pub fn r#send_heartbeat(client: AwsClient, input: SendHeartbeatRequest) -> ModelSendHeartbeatResponse
+    needs { Transport, std.sys.Clock } fails { SendHeartbeatError } {
+    let req = prepare_send_heartbeat(input)
+    let res = match (try aws_rest_send(client, "sagemaker", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServiceException" { fail .InternalServiceException }
+            if tag == "InternalService" { fail .InternalServiceException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelSendHeartbeatResponse>("{}")? } else { std.json.decode<ModelSendHeartbeatResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

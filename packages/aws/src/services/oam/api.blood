@@ -1,0 +1,1449 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace aws.oam
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelResourceType {
+    AwsCloudwatchMetric,
+    AwsLogsLoggroup,
+    AwsXrayTrace,
+    AwsApplicationinsightsApplication,
+    AwsInternetmonitorMonitor,
+    AwsApplicationSignalsService,
+    AwsApplicationSignalsSlo,
+    Unknown(str),
+}
+
+pub fn ModelResourceType.wire(value: ModelResourceType) -> str {
+    match value {
+        .AwsCloudwatchMetric => "AWS::CloudWatch::Metric",
+        .AwsLogsLoggroup => "AWS::Logs::LogGroup",
+        .AwsXrayTrace => "AWS::XRay::Trace",
+        .AwsApplicationinsightsApplication => "AWS::ApplicationInsights::Application",
+        .AwsInternetmonitorMonitor => "AWS::InternetMonitor::Monitor",
+        .AwsApplicationSignalsService => "AWS::ApplicationSignals::Service",
+        .AwsApplicationSignalsSlo => "AWS::ApplicationSignals::ServiceLevelObjective",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelResourceType {
+    fn to_json(value: ModelResourceType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelResourceType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelResourceType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelResourceType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelResourceType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "AWS::CloudWatch::Metric" => .AwsCloudwatchMetric,
+            "AWS::Logs::LogGroup" => .AwsLogsLoggroup,
+            "AWS::XRay::Trace" => .AwsXrayTrace,
+            "AWS::ApplicationInsights::Application" => .AwsApplicationinsightsApplication,
+            "AWS::InternetMonitor::Monitor" => .AwsInternetmonitorMonitor,
+            "AWS::ApplicationSignals::Service" => .AwsApplicationSignalsService,
+            "AWS::ApplicationSignals::ServiceLevelObjective" => .AwsApplicationSignalsSlo,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelLinkConfiguration {
+    pub r#log_group_configuration: Option<ModelLogGroupConfiguration> = .None,
+    pub r#metric_configuration: Option<ModelMetricConfiguration> = .None,
+}
+
+impl std.Json for ModelLinkConfiguration {
+    fn absent() -> ModelLinkConfiguration fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelLinkConfiguration", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelLinkConfiguration fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelLinkConfiguration fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelLinkConfiguration {
+            r#log_group_configuration: json_optional<ModelLogGroupConfiguration>(bytes, offsets, depth, "LogGroupConfiguration")?,
+            r#metric_configuration: json_optional<ModelMetricConfiguration>(bytes, offsets, depth, "MetricConfiguration")?,
+        }
+    }
+    fn to_json(v: ModelLinkConfiguration, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#log_group_configuration, "LogGroupConfiguration", mut out, mut at, mut comma)
+        json_write_some(v.r#metric_configuration, "MetricConfiguration", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelLogGroupConfiguration {
+    pub r#filter: str,
+}
+
+impl std.Json for ModelLogGroupConfiguration {
+    fn absent() -> ModelLogGroupConfiguration fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelLogGroupConfiguration", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelLogGroupConfiguration fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelLogGroupConfiguration fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelLogGroupConfiguration {
+            r#filter: json_required<str>(bytes, offsets, depth, "Filter", start)?,
+        }
+    }
+    fn to_json(v: ModelLogGroupConfiguration, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#filter, "Filter", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMetricConfiguration {
+    pub r#filter: str,
+}
+
+impl std.Json for ModelMetricConfiguration {
+    fn absent() -> ModelMetricConfiguration fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMetricConfiguration", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMetricConfiguration fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMetricConfiguration fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMetricConfiguration {
+            r#filter: json_required<str>(bytes, offsets, depth, "Filter", start)?,
+        }
+    }
+    fn to_json(v: ModelMetricConfiguration, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#filter, "Filter", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCreateLinkOutput {
+    pub r#arn: Option<str> = .None,
+    pub r#id: Option<str> = .None,
+    pub r#label: Option<str> = .None,
+    pub r#label_template: Option<str> = .None,
+    pub r#resource_types: Option<Vec<str>> = .None,
+    pub r#sink_arn: Option<str> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+    pub r#link_configuration: Option<ModelLinkConfiguration> = .None,
+}
+
+impl std.Json for ModelCreateLinkOutput {
+    fn absent() -> ModelCreateLinkOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateLinkOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateLinkOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateLinkOutput fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateLinkOutput {
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+            r#id: json_optional<str>(bytes, offsets, depth, "Id")?,
+            r#label: json_optional<str>(bytes, offsets, depth, "Label")?,
+            r#label_template: json_optional<str>(bytes, offsets, depth, "LabelTemplate")?,
+            r#resource_types: json_optional<Vec<str>>(bytes, offsets, depth, "ResourceTypes")?,
+            r#sink_arn: json_optional<str>(bytes, offsets, depth, "SinkArn")?,
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "Tags")?,
+            r#link_configuration: json_optional<ModelLinkConfiguration>(bytes, offsets, depth, "LinkConfiguration")?,
+        }
+    }
+    fn to_json(v: ModelCreateLinkOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write_some(v.r#id, "Id", mut out, mut at, mut comma)
+        json_write_some(v.r#label, "Label", mut out, mut at, mut comma)
+        json_write_some(v.r#label_template, "LabelTemplate", mut out, mut at, mut comma)
+        json_write_some(v.r#resource_types, "ResourceTypes", mut out, mut at, mut comma)
+        json_write_some(v.r#sink_arn, "SinkArn", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "Tags", mut out, mut at, mut comma)
+        json_write_some(v.r#link_configuration, "LinkConfiguration", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCreateSinkOutput {
+    pub r#arn: Option<str> = .None,
+    pub r#id: Option<str> = .None,
+    pub r#name: Option<str> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelCreateSinkOutput {
+    fn absent() -> ModelCreateSinkOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateSinkOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateSinkOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateSinkOutput fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateSinkOutput {
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+            r#id: json_optional<str>(bytes, offsets, depth, "Id")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "Name")?,
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "Tags")?,
+        }
+    }
+    fn to_json(v: ModelCreateSinkOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write_some(v.r#id, "Id", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "Name", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "Tags", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteLinkOutput {
+}
+
+impl std.Json for ModelDeleteLinkOutput {
+    fn absent() -> ModelDeleteLinkOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteLinkOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteLinkOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteLinkOutput fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteLinkOutput {
+        }
+    }
+    fn to_json(v: ModelDeleteLinkOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteSinkOutput {
+}
+
+impl std.Json for ModelDeleteSinkOutput {
+    fn absent() -> ModelDeleteSinkOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteSinkOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteSinkOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteSinkOutput fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteSinkOutput {
+        }
+    }
+    fn to_json(v: ModelDeleteSinkOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetLinkOutput {
+    pub r#arn: Option<str> = .None,
+    pub r#id: Option<str> = .None,
+    pub r#label: Option<str> = .None,
+    pub r#label_template: Option<str> = .None,
+    pub r#resource_types: Option<Vec<str>> = .None,
+    pub r#sink_arn: Option<str> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+    pub r#link_configuration: Option<ModelLinkConfiguration> = .None,
+}
+
+impl std.Json for ModelGetLinkOutput {
+    fn absent() -> ModelGetLinkOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetLinkOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetLinkOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetLinkOutput fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetLinkOutput {
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+            r#id: json_optional<str>(bytes, offsets, depth, "Id")?,
+            r#label: json_optional<str>(bytes, offsets, depth, "Label")?,
+            r#label_template: json_optional<str>(bytes, offsets, depth, "LabelTemplate")?,
+            r#resource_types: json_optional<Vec<str>>(bytes, offsets, depth, "ResourceTypes")?,
+            r#sink_arn: json_optional<str>(bytes, offsets, depth, "SinkArn")?,
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "Tags")?,
+            r#link_configuration: json_optional<ModelLinkConfiguration>(bytes, offsets, depth, "LinkConfiguration")?,
+        }
+    }
+    fn to_json(v: ModelGetLinkOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write_some(v.r#id, "Id", mut out, mut at, mut comma)
+        json_write_some(v.r#label, "Label", mut out, mut at, mut comma)
+        json_write_some(v.r#label_template, "LabelTemplate", mut out, mut at, mut comma)
+        json_write_some(v.r#resource_types, "ResourceTypes", mut out, mut at, mut comma)
+        json_write_some(v.r#sink_arn, "SinkArn", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "Tags", mut out, mut at, mut comma)
+        json_write_some(v.r#link_configuration, "LinkConfiguration", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetSinkOutput {
+    pub r#arn: Option<str> = .None,
+    pub r#id: Option<str> = .None,
+    pub r#name: Option<str> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelGetSinkOutput {
+    fn absent() -> ModelGetSinkOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetSinkOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetSinkOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetSinkOutput fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetSinkOutput {
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+            r#id: json_optional<str>(bytes, offsets, depth, "Id")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "Name")?,
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "Tags")?,
+        }
+    }
+    fn to_json(v: ModelGetSinkOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write_some(v.r#id, "Id", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "Name", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "Tags", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetSinkPolicyOutput {
+    pub r#sink_arn: Option<str> = .None,
+    pub r#sink_id: Option<str> = .None,
+    pub r#policy: Option<str> = .None,
+}
+
+impl std.Json for ModelGetSinkPolicyOutput {
+    fn absent() -> ModelGetSinkPolicyOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetSinkPolicyOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetSinkPolicyOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetSinkPolicyOutput fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetSinkPolicyOutput {
+            r#sink_arn: json_optional<str>(bytes, offsets, depth, "SinkArn")?,
+            r#sink_id: json_optional<str>(bytes, offsets, depth, "SinkId")?,
+            r#policy: json_optional<str>(bytes, offsets, depth, "Policy")?,
+        }
+    }
+    fn to_json(v: ModelGetSinkPolicyOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#sink_arn, "SinkArn", mut out, mut at, mut comma)
+        json_write_some(v.r#sink_id, "SinkId", mut out, mut at, mut comma)
+        json_write_some(v.r#policy, "Policy", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListAttachedLinksOutput {
+    pub r#items: Vec<ModelListAttachedLinksItem>,
+    pub r#next_token: Option<str> = .None,
+}
+
+impl std.Json for ModelListAttachedLinksOutput {
+    fn absent() -> ModelListAttachedLinksOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListAttachedLinksOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListAttachedLinksOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListAttachedLinksOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListAttachedLinksOutput {
+            r#items: json_required<Vec<ModelListAttachedLinksItem>>(bytes, offsets, depth, "Items", start)?,
+            r#next_token: json_optional<str>(bytes, offsets, depth, "NextToken")?,
+        }
+    }
+    fn to_json(v: ModelListAttachedLinksOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#items, "Items", mut out, mut at, mut comma)
+        json_write_some(v.r#next_token, "NextToken", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListAttachedLinksItem {
+    pub r#label: Option<str> = .None,
+    pub r#link_arn: Option<str> = .None,
+    pub r#resource_types: Option<Vec<str>> = .None,
+}
+
+impl std.Json for ModelListAttachedLinksItem {
+    fn absent() -> ModelListAttachedLinksItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListAttachedLinksItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListAttachedLinksItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListAttachedLinksItem fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListAttachedLinksItem {
+            r#label: json_optional<str>(bytes, offsets, depth, "Label")?,
+            r#link_arn: json_optional<str>(bytes, offsets, depth, "LinkArn")?,
+            r#resource_types: json_optional<Vec<str>>(bytes, offsets, depth, "ResourceTypes")?,
+        }
+    }
+    fn to_json(v: ModelListAttachedLinksItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#label, "Label", mut out, mut at, mut comma)
+        json_write_some(v.r#link_arn, "LinkArn", mut out, mut at, mut comma)
+        json_write_some(v.r#resource_types, "ResourceTypes", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListLinksOutput {
+    pub r#items: Vec<ModelListLinksItem>,
+    pub r#next_token: Option<str> = .None,
+}
+
+impl std.Json for ModelListLinksOutput {
+    fn absent() -> ModelListLinksOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListLinksOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListLinksOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListLinksOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListLinksOutput {
+            r#items: json_required<Vec<ModelListLinksItem>>(bytes, offsets, depth, "Items", start)?,
+            r#next_token: json_optional<str>(bytes, offsets, depth, "NextToken")?,
+        }
+    }
+    fn to_json(v: ModelListLinksOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#items, "Items", mut out, mut at, mut comma)
+        json_write_some(v.r#next_token, "NextToken", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListLinksItem {
+    pub r#arn: Option<str> = .None,
+    pub r#id: Option<str> = .None,
+    pub r#label: Option<str> = .None,
+    pub r#resource_types: Option<Vec<str>> = .None,
+    pub r#sink_arn: Option<str> = .None,
+}
+
+impl std.Json for ModelListLinksItem {
+    fn absent() -> ModelListLinksItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListLinksItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListLinksItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListLinksItem fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListLinksItem {
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+            r#id: json_optional<str>(bytes, offsets, depth, "Id")?,
+            r#label: json_optional<str>(bytes, offsets, depth, "Label")?,
+            r#resource_types: json_optional<Vec<str>>(bytes, offsets, depth, "ResourceTypes")?,
+            r#sink_arn: json_optional<str>(bytes, offsets, depth, "SinkArn")?,
+        }
+    }
+    fn to_json(v: ModelListLinksItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write_some(v.r#id, "Id", mut out, mut at, mut comma)
+        json_write_some(v.r#label, "Label", mut out, mut at, mut comma)
+        json_write_some(v.r#resource_types, "ResourceTypes", mut out, mut at, mut comma)
+        json_write_some(v.r#sink_arn, "SinkArn", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListSinksOutput {
+    pub r#items: Vec<ModelListSinksItem>,
+    pub r#next_token: Option<str> = .None,
+}
+
+impl std.Json for ModelListSinksOutput {
+    fn absent() -> ModelListSinksOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListSinksOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListSinksOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListSinksOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListSinksOutput {
+            r#items: json_required<Vec<ModelListSinksItem>>(bytes, offsets, depth, "Items", start)?,
+            r#next_token: json_optional<str>(bytes, offsets, depth, "NextToken")?,
+        }
+    }
+    fn to_json(v: ModelListSinksOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#items, "Items", mut out, mut at, mut comma)
+        json_write_some(v.r#next_token, "NextToken", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListSinksItem {
+    pub r#arn: Option<str> = .None,
+    pub r#id: Option<str> = .None,
+    pub r#name: Option<str> = .None,
+}
+
+impl std.Json for ModelListSinksItem {
+    fn absent() -> ModelListSinksItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListSinksItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListSinksItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListSinksItem fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListSinksItem {
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+            r#id: json_optional<str>(bytes, offsets, depth, "Id")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "Name")?,
+        }
+    }
+    fn to_json(v: ModelListSinksItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write_some(v.r#id, "Id", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "Name", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListTagsForResourceOutput {
+    pub r#tags: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelListTagsForResourceOutput {
+    fn absent() -> ModelListTagsForResourceOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListTagsForResourceOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListTagsForResourceOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListTagsForResourceOutput fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListTagsForResourceOutput {
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "Tags")?,
+        }
+    }
+    fn to_json(v: ModelListTagsForResourceOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#tags, "Tags", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPutSinkPolicyOutput {
+    pub r#sink_arn: Option<str> = .None,
+    pub r#sink_id: Option<str> = .None,
+    pub r#policy: Option<str> = .None,
+}
+
+impl std.Json for ModelPutSinkPolicyOutput {
+    fn absent() -> ModelPutSinkPolicyOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPutSinkPolicyOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPutSinkPolicyOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPutSinkPolicyOutput fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPutSinkPolicyOutput {
+            r#sink_arn: json_optional<str>(bytes, offsets, depth, "SinkArn")?,
+            r#sink_id: json_optional<str>(bytes, offsets, depth, "SinkId")?,
+            r#policy: json_optional<str>(bytes, offsets, depth, "Policy")?,
+        }
+    }
+    fn to_json(v: ModelPutSinkPolicyOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#sink_arn, "SinkArn", mut out, mut at, mut comma)
+        json_write_some(v.r#sink_id, "SinkId", mut out, mut at, mut comma)
+        json_write_some(v.r#policy, "Policy", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTagResourceOutput {
+}
+
+impl std.Json for ModelTagResourceOutput {
+    fn absent() -> ModelTagResourceOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTagResourceOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTagResourceOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTagResourceOutput fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelTagResourceOutput {
+        }
+    }
+    fn to_json(v: ModelTagResourceOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUntagResourceOutput {
+}
+
+impl std.Json for ModelUntagResourceOutput {
+    fn absent() -> ModelUntagResourceOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUntagResourceOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUntagResourceOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUntagResourceOutput fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelUntagResourceOutput {
+        }
+    }
+    fn to_json(v: ModelUntagResourceOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateLinkOutput {
+    pub r#arn: Option<str> = .None,
+    pub r#id: Option<str> = .None,
+    pub r#label: Option<str> = .None,
+    pub r#label_template: Option<str> = .None,
+    pub r#resource_types: Option<Vec<str>> = .None,
+    pub r#sink_arn: Option<str> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+    pub r#link_configuration: Option<ModelLinkConfiguration> = .None,
+}
+
+impl std.Json for ModelUpdateLinkOutput {
+    fn absent() -> ModelUpdateLinkOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateLinkOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateLinkOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateLinkOutput fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateLinkOutput {
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+            r#id: json_optional<str>(bytes, offsets, depth, "Id")?,
+            r#label: json_optional<str>(bytes, offsets, depth, "Label")?,
+            r#label_template: json_optional<str>(bytes, offsets, depth, "LabelTemplate")?,
+            r#resource_types: json_optional<Vec<str>>(bytes, offsets, depth, "ResourceTypes")?,
+            r#sink_arn: json_optional<str>(bytes, offsets, depth, "SinkArn")?,
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "Tags")?,
+            r#link_configuration: json_optional<ModelLinkConfiguration>(bytes, offsets, depth, "LinkConfiguration")?,
+        }
+    }
+    fn to_json(v: ModelUpdateLinkOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write_some(v.r#id, "Id", mut out, mut at, mut comma)
+        json_write_some(v.r#label, "Label", mut out, mut at, mut comma)
+        json_write_some(v.r#label_template, "LabelTemplate", mut out, mut at, mut comma)
+        json_write_some(v.r#resource_types, "ResourceTypes", mut out, mut at, mut comma)
+        json_write_some(v.r#sink_arn, "SinkArn", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "Tags", mut out, mut at, mut comma)
+        json_write_some(v.r#link_configuration, "LinkConfiguration", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /CreateLink
+pub struct CreateLinkRequest {
+    pub r#label_template: str,
+    pub r#resource_types: Vec<ModelResourceType>,
+    pub r#sink_identifier: str,
+    pub r#tags: Option<Map<str, str>> = .None,
+    pub r#link_configuration: Option<ModelLinkConfiguration> = .None,
+}
+
+pub fn prepare_create_link(input: CreateLinkRequest) -> Request {
+    let path = "/CreateLink"
+    let body = "{"
+    add_member(mut body, "LabelTemplate", std.json.encode(input.r#label_template))
+    add_member(mut body, "ResourceTypes", std.json.encode(input.r#resource_types))
+    add_member(mut body, "SinkIdentifier", std.json.encode(input.r#sink_identifier))
+    if input.r#tags is .Some(v) { add_member(mut body, "Tags", std.json.encode(v)) }
+    if input.r#link_configuration is .Some(v) { add_member(mut body, "LinkConfiguration", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateLinkError { ConflictException, InternalServiceFault, InvalidParameterException, MissingRequiredParameterException, ServiceQuotaExceededException, TooManyRequestsException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws oam.createLink (POST /CreateLink)
+pub fn r#create_link(client: AwsClient, input: CreateLinkRequest) -> ModelCreateLinkOutput
+    needs { Transport, std.sys.Clock } fails { CreateLinkError } {
+    let req = prepare_create_link(input)
+    let res = match (try aws_rest_send(client, "oam", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServiceFault" { fail .InternalServiceFault }
+            if tag == "InvalidParameterException" { fail .InvalidParameterException }
+            if tag == "InvalidParameter" { fail .InvalidParameterException }
+            if tag == "MissingRequiredParameterException" { fail .MissingRequiredParameterException }
+            if tag == "MissingRequiredParameter" { fail .MissingRequiredParameterException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCreateLinkOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /CreateSink
+pub struct CreateSinkRequest {
+    pub r#name: str,
+    pub r#tags: Option<Map<str, str>> = .None,
+}
+
+pub fn prepare_create_sink(input: CreateSinkRequest) -> Request {
+    let path = "/CreateSink"
+    let body = "{"
+    add_member(mut body, "Name", std.json.encode(input.r#name))
+    if input.r#tags is .Some(v) { add_member(mut body, "Tags", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateSinkError { ConflictException, InternalServiceFault, InvalidParameterException, MissingRequiredParameterException, ServiceQuotaExceededException, TooManyRequestsException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws oam.createSink (POST /CreateSink)
+pub fn r#create_sink(client: AwsClient, input: CreateSinkRequest) -> ModelCreateSinkOutput
+    needs { Transport, std.sys.Clock } fails { CreateSinkError } {
+    let req = prepare_create_sink(input)
+    let res = match (try aws_rest_send(client, "oam", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServiceFault" { fail .InternalServiceFault }
+            if tag == "InvalidParameterException" { fail .InvalidParameterException }
+            if tag == "InvalidParameter" { fail .InvalidParameterException }
+            if tag == "MissingRequiredParameterException" { fail .MissingRequiredParameterException }
+            if tag == "MissingRequiredParameter" { fail .MissingRequiredParameterException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCreateSinkOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /DeleteLink
+pub struct DeleteLinkRequest {
+    pub r#identifier: str,
+}
+
+pub fn prepare_delete_link(input: DeleteLinkRequest) -> Request {
+    let path = "/DeleteLink"
+    let body = "{"
+    add_member(mut body, "Identifier", std.json.encode(input.r#identifier))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteLinkError { InternalServiceFault, InvalidParameterException, MissingRequiredParameterException, ResourceNotFoundException, TooManyRequestsException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws oam.deleteLink (POST /DeleteLink)
+pub fn r#delete_link(client: AwsClient, input: DeleteLinkRequest) -> ModelDeleteLinkOutput
+    needs { Transport, std.sys.Clock } fails { DeleteLinkError } {
+    let req = prepare_delete_link(input)
+    let res = match (try aws_rest_send(client, "oam", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServiceFault" { fail .InternalServiceFault }
+            if tag == "InvalidParameterException" { fail .InvalidParameterException }
+            if tag == "InvalidParameter" { fail .InvalidParameterException }
+            if tag == "MissingRequiredParameterException" { fail .MissingRequiredParameterException }
+            if tag == "MissingRequiredParameter" { fail .MissingRequiredParameterException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteLinkOutput>("{}")? } else { std.json.decode<ModelDeleteLinkOutput>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /DeleteSink
+pub struct DeleteSinkRequest {
+    pub r#identifier: str,
+}
+
+pub fn prepare_delete_sink(input: DeleteSinkRequest) -> Request {
+    let path = "/DeleteSink"
+    let body = "{"
+    add_member(mut body, "Identifier", std.json.encode(input.r#identifier))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteSinkError { ConflictException, InternalServiceFault, InvalidParameterException, MissingRequiredParameterException, ResourceNotFoundException, TooManyRequestsException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws oam.deleteSink (POST /DeleteSink)
+pub fn r#delete_sink(client: AwsClient, input: DeleteSinkRequest) -> ModelDeleteSinkOutput
+    needs { Transport, std.sys.Clock } fails { DeleteSinkError } {
+    let req = prepare_delete_sink(input)
+    let res = match (try aws_rest_send(client, "oam", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServiceFault" { fail .InternalServiceFault }
+            if tag == "InvalidParameterException" { fail .InvalidParameterException }
+            if tag == "InvalidParameter" { fail .InvalidParameterException }
+            if tag == "MissingRequiredParameterException" { fail .MissingRequiredParameterException }
+            if tag == "MissingRequiredParameter" { fail .MissingRequiredParameterException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteSinkOutput>("{}")? } else { std.json.decode<ModelDeleteSinkOutput>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /GetLink
+pub struct GetLinkRequest {
+    pub r#identifier: str,
+    pub r#include_tags: Option<bool> = .None,
+}
+
+pub fn prepare_get_link(input: GetLinkRequest) -> Request {
+    let path = "/GetLink"
+    let body = "{"
+    add_member(mut body, "Identifier", std.json.encode(input.r#identifier))
+    if input.r#include_tags is .Some(v) { add_member(mut body, "IncludeTags", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetLinkError { InternalServiceFault, InvalidParameterException, MissingRequiredParameterException, ResourceNotFoundException, TooManyRequestsException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws oam.getLink (POST /GetLink)
+pub fn r#get_link(client: AwsClient, input: GetLinkRequest) -> ModelGetLinkOutput
+    needs { Transport, std.sys.Clock } fails { GetLinkError } {
+    let req = prepare_get_link(input)
+    let res = match (try aws_rest_send(client, "oam", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServiceFault" { fail .InternalServiceFault }
+            if tag == "InvalidParameterException" { fail .InvalidParameterException }
+            if tag == "InvalidParameter" { fail .InvalidParameterException }
+            if tag == "MissingRequiredParameterException" { fail .MissingRequiredParameterException }
+            if tag == "MissingRequiredParameter" { fail .MissingRequiredParameterException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetLinkOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /GetSink
+pub struct GetSinkRequest {
+    pub r#identifier: str,
+    pub r#include_tags: Option<bool> = .None,
+}
+
+pub fn prepare_get_sink(input: GetSinkRequest) -> Request {
+    let path = "/GetSink"
+    let body = "{"
+    add_member(mut body, "Identifier", std.json.encode(input.r#identifier))
+    if input.r#include_tags is .Some(v) { add_member(mut body, "IncludeTags", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetSinkError { InternalServiceFault, InvalidParameterException, MissingRequiredParameterException, ResourceNotFoundException, TooManyRequestsException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws oam.getSink (POST /GetSink)
+pub fn r#get_sink(client: AwsClient, input: GetSinkRequest) -> ModelGetSinkOutput
+    needs { Transport, std.sys.Clock } fails { GetSinkError } {
+    let req = prepare_get_sink(input)
+    let res = match (try aws_rest_send(client, "oam", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServiceFault" { fail .InternalServiceFault }
+            if tag == "InvalidParameterException" { fail .InvalidParameterException }
+            if tag == "InvalidParameter" { fail .InvalidParameterException }
+            if tag == "MissingRequiredParameterException" { fail .MissingRequiredParameterException }
+            if tag == "MissingRequiredParameter" { fail .MissingRequiredParameterException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetSinkOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /GetSinkPolicy
+pub struct GetSinkPolicyRequest {
+    pub r#sink_identifier: str,
+}
+
+pub fn prepare_get_sink_policy(input: GetSinkPolicyRequest) -> Request {
+    let path = "/GetSinkPolicy"
+    let body = "{"
+    add_member(mut body, "SinkIdentifier", std.json.encode(input.r#sink_identifier))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetSinkPolicyError { InternalServiceFault, InvalidParameterException, MissingRequiredParameterException, ResourceNotFoundException, TooManyRequestsException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws oam.getSinkPolicy (POST /GetSinkPolicy)
+pub fn r#get_sink_policy(client: AwsClient, input: GetSinkPolicyRequest) -> ModelGetSinkPolicyOutput
+    needs { Transport, std.sys.Clock } fails { GetSinkPolicyError } {
+    let req = prepare_get_sink_policy(input)
+    let res = match (try aws_rest_send(client, "oam", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServiceFault" { fail .InternalServiceFault }
+            if tag == "InvalidParameterException" { fail .InvalidParameterException }
+            if tag == "InvalidParameter" { fail .InvalidParameterException }
+            if tag == "MissingRequiredParameterException" { fail .MissingRequiredParameterException }
+            if tag == "MissingRequiredParameter" { fail .MissingRequiredParameterException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetSinkPolicyOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /ListAttachedLinks
+pub struct ListAttachedLinksRequest {
+    pub r#max_results: Option<i32> = .None,
+    pub r#next_token: Option<str> = .None,
+    pub r#sink_identifier: str,
+}
+
+pub fn prepare_list_attached_links(input: ListAttachedLinksRequest) -> Request {
+    let path = "/ListAttachedLinks"
+    let body = "{"
+    if input.r#max_results is .Some(v) { add_member(mut body, "MaxResults", std.json.encode(v)) }
+    if input.r#next_token is .Some(v) { add_member(mut body, "NextToken", std.json.encode(v)) }
+    add_member(mut body, "SinkIdentifier", std.json.encode(input.r#sink_identifier))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListAttachedLinksError { InternalServiceFault, InvalidParameterException, MissingRequiredParameterException, ResourceNotFoundException, TooManyRequestsException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws oam.listAttachedLinks (POST /ListAttachedLinks)
+pub fn r#list_attached_links(client: AwsClient, input: ListAttachedLinksRequest) -> ModelListAttachedLinksOutput
+    needs { Transport, std.sys.Clock } fails { ListAttachedLinksError } {
+    let req = prepare_list_attached_links(input)
+    let res = match (try aws_rest_send(client, "oam", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServiceFault" { fail .InternalServiceFault }
+            if tag == "InvalidParameterException" { fail .InvalidParameterException }
+            if tag == "InvalidParameter" { fail .InvalidParameterException }
+            if tag == "MissingRequiredParameterException" { fail .MissingRequiredParameterException }
+            if tag == "MissingRequiredParameter" { fail .MissingRequiredParameterException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListAttachedLinksOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /ListLinks
+pub struct ListLinksRequest {
+    pub r#max_results: Option<i32> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+pub fn prepare_list_links(input: ListLinksRequest) -> Request {
+    let path = "/ListLinks"
+    let body = "{"
+    if input.r#max_results is .Some(v) { add_member(mut body, "MaxResults", std.json.encode(v)) }
+    if input.r#next_token is .Some(v) { add_member(mut body, "NextToken", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListLinksError { InternalServiceFault, InvalidParameterException, ResourceNotFoundException, TooManyRequestsException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws oam.listLinks (POST /ListLinks)
+pub fn r#list_links(client: AwsClient, input: ListLinksRequest) -> ModelListLinksOutput
+    needs { Transport, std.sys.Clock } fails { ListLinksError } {
+    let req = prepare_list_links(input)
+    let res = match (try aws_rest_send(client, "oam", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServiceFault" { fail .InternalServiceFault }
+            if tag == "InvalidParameterException" { fail .InvalidParameterException }
+            if tag == "InvalidParameter" { fail .InvalidParameterException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListLinksOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /ListSinks
+pub struct ListSinksRequest {
+    pub r#max_results: Option<i32> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+pub fn prepare_list_sinks(input: ListSinksRequest) -> Request {
+    let path = "/ListSinks"
+    let body = "{"
+    if input.r#max_results is .Some(v) { add_member(mut body, "MaxResults", std.json.encode(v)) }
+    if input.r#next_token is .Some(v) { add_member(mut body, "NextToken", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListSinksError { InternalServiceFault, InvalidParameterException, ResourceNotFoundException, TooManyRequestsException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws oam.listSinks (POST /ListSinks)
+pub fn r#list_sinks(client: AwsClient, input: ListSinksRequest) -> ModelListSinksOutput
+    needs { Transport, std.sys.Clock } fails { ListSinksError } {
+    let req = prepare_list_sinks(input)
+    let res = match (try aws_rest_send(client, "oam", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServiceFault" { fail .InternalServiceFault }
+            if tag == "InvalidParameterException" { fail .InvalidParameterException }
+            if tag == "InvalidParameter" { fail .InvalidParameterException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListSinksOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /tags/{ResourceArn}
+pub struct ListTagsForResourceRequest {
+    pub r#resource_arn: str,
+}
+
+pub fn prepare_list_tags_for_resource(input: ListTagsForResourceRequest) -> Request fails { TransportError } {
+    let path = "/tags/{ResourceArn}"
+    if input.r#resource_arn.is_empty() { fail .InvalidRequest }
+    path = path.replace("{ResourceArn}", escape(input.r#resource_arn))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListTagsForResourceError { ResourceNotFoundException, ValidationException, TooManyRequestsException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws oam.listTagsForResource (GET /tags/{ResourceArn})
+pub fn r#list_tags_for_resource(client: AwsClient, input: ListTagsForResourceRequest) -> ModelListTagsForResourceOutput
+    needs { Transport, std.sys.Clock } fails { ListTagsForResourceError } {
+    let req = match (try prepare_list_tags_for_resource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "oam", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListTagsForResourceOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /PutSinkPolicy
+pub struct PutSinkPolicyRequest {
+    pub r#sink_identifier: str,
+    pub r#policy: str,
+}
+
+pub fn prepare_put_sink_policy(input: PutSinkPolicyRequest) -> Request {
+    let path = "/PutSinkPolicy"
+    let body = "{"
+    add_member(mut body, "SinkIdentifier", std.json.encode(input.r#sink_identifier))
+    add_member(mut body, "Policy", std.json.encode(input.r#policy))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PutSinkPolicyError { InternalServiceFault, InvalidParameterException, MissingRequiredParameterException, ResourceNotFoundException, TooManyRequestsException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws oam.putSinkPolicy (POST /PutSinkPolicy)
+pub fn r#put_sink_policy(client: AwsClient, input: PutSinkPolicyRequest) -> ModelPutSinkPolicyOutput
+    needs { Transport, std.sys.Clock } fails { PutSinkPolicyError } {
+    let req = prepare_put_sink_policy(input)
+    let res = match (try aws_rest_send(client, "oam", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServiceFault" { fail .InternalServiceFault }
+            if tag == "InvalidParameterException" { fail .InvalidParameterException }
+            if tag == "InvalidParameter" { fail .InvalidParameterException }
+            if tag == "MissingRequiredParameterException" { fail .MissingRequiredParameterException }
+            if tag == "MissingRequiredParameter" { fail .MissingRequiredParameterException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPutSinkPolicyOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /tags/{ResourceArn}
+pub struct TagResourceRequest {
+    pub r#resource_arn: str,
+    pub r#tags: Map<str, str>,
+}
+
+pub fn prepare_tag_resource(input: TagResourceRequest) -> Request fails { TransportError } {
+    let path = "/tags/{ResourceArn}"
+    if input.r#resource_arn.is_empty() { fail .InvalidRequest }
+    path = path.replace("{ResourceArn}", escape(input.r#resource_arn))
+    let body = "{"
+    add_member(mut body, "Tags", std.json.encode(input.r#tags))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum TagResourceError { ResourceNotFoundException, TooManyTagsException, ValidationException, TooManyRequestsException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws oam.tagResource (PUT /tags/{ResourceArn})
+pub fn r#tag_resource(client: AwsClient, input: TagResourceRequest) -> ModelTagResourceOutput
+    needs { Transport, std.sys.Clock } fails { TagResourceError } {
+    let req = match (try prepare_tag_resource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "oam", "PUT", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "TooManyTagsException" { fail .TooManyTagsException }
+            if tag == "TooManyTags" { fail .TooManyTagsException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelTagResourceOutput>("{}")? } else { std.json.decode<ModelTagResourceOutput>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /tags/{ResourceArn}
+pub struct UntagResourceRequest {
+    pub r#resource_arn: str,
+    pub r#tag_keys: Vec<str>,
+}
+
+pub fn prepare_untag_resource(input: UntagResourceRequest) -> Request fails { TransportError } {
+    let path = "/tags/{ResourceArn}"
+    if input.r#resource_arn.is_empty() { fail .InvalidRequest }
+    path = path.replace("{ResourceArn}", escape(input.r#resource_arn))
+    for item in input.r#tag_keys { append_query_param(mut path, "tagKeys", item) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UntagResourceError { ResourceNotFoundException, ValidationException, TooManyRequestsException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws oam.untagResource (DELETE /tags/{ResourceArn})
+pub fn r#untag_resource(client: AwsClient, input: UntagResourceRequest) -> ModelUntagResourceOutput
+    needs { Transport, std.sys.Clock } fails { UntagResourceError } {
+    let req = match (try prepare_untag_resource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "oam", "DELETE", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelUntagResourceOutput>("{}")? } else { std.json.decode<ModelUntagResourceOutput>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /UpdateLink
+pub struct UpdateLinkRequest {
+    pub r#identifier: str,
+    pub r#resource_types: Vec<ModelResourceType>,
+    pub r#link_configuration: Option<ModelLinkConfiguration> = .None,
+    pub r#include_tags: Option<bool> = .None,
+}
+
+pub fn prepare_update_link(input: UpdateLinkRequest) -> Request {
+    let path = "/UpdateLink"
+    let body = "{"
+    add_member(mut body, "Identifier", std.json.encode(input.r#identifier))
+    add_member(mut body, "ResourceTypes", std.json.encode(input.r#resource_types))
+    if input.r#link_configuration is .Some(v) { add_member(mut body, "LinkConfiguration", std.json.encode(v)) }
+    if input.r#include_tags is .Some(v) { add_member(mut body, "IncludeTags", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateLinkError { InternalServiceFault, InvalidParameterException, MissingRequiredParameterException, ResourceNotFoundException, TooManyRequestsException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws oam.updateLink (POST /UpdateLink)
+pub fn r#update_link(client: AwsClient, input: UpdateLinkRequest) -> ModelUpdateLinkOutput
+    needs { Transport, std.sys.Clock } fails { UpdateLinkError } {
+    let req = prepare_update_link(input)
+    let res = match (try aws_rest_send(client, "oam", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServiceFault" { fail .InternalServiceFault }
+            if tag == "InvalidParameterException" { fail .InvalidParameterException }
+            if tag == "InvalidParameter" { fail .InvalidParameterException }
+            if tag == "MissingRequiredParameterException" { fail .MissingRequiredParameterException }
+            if tag == "MissingRequiredParameter" { fail .MissingRequiredParameterException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelUpdateLinkOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

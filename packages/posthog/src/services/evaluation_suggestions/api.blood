@@ -1,0 +1,948 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace posthog.evaluation_suggestions
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelEvalSuggestionDismissReasonEnum {
+    NotRelevant,
+    AlreadyCovered,
+    TooNoisy,
+    FixedCause,
+    Unknown(str),
+}
+
+pub fn ModelEvalSuggestionDismissReasonEnum.wire(value: ModelEvalSuggestionDismissReasonEnum) -> str {
+    match value {
+        .NotRelevant => "not_relevant",
+        .AlreadyCovered => "already_covered",
+        .TooNoisy => "too_noisy",
+        .FixedCause => "fixed_cause",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelEvalSuggestionDismissReasonEnum {
+    fn to_json(value: ModelEvalSuggestionDismissReasonEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEvalSuggestionDismissReasonEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelEvalSuggestionDismissReasonEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEvalSuggestionDismissReasonEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEvalSuggestionDismissReasonEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "not_relevant" => .NotRelevant,
+            "already_covered" => .AlreadyCovered,
+            "too_noisy" => .TooNoisy,
+            "fixed_cause" => .FixedCause,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelEvalSuggestion {
+    pub r#id: str,
+    pub r#kind: ModelEvalSuggestionKindEnum,
+    pub r#status: ModelEvalSuggestionStatusEnum,
+    pub r#applies: bool,
+    pub r#template_key: str,
+    pub r#headline: str,
+    pub r#outcome: str,
+    pub r#reason: str,
+    pub r#observation: str,
+    pub r#observation_scope: str,
+    pub r#draft: Map<str, std.json.Value>,
+    pub r#filters: Vec<ModelEvalSuggestionFilter>,
+    pub r#rollout_percentage: f64,
+    pub r#measured_failure_rate: Option<f64>,
+    pub r#sample_size: Option<i32>,
+    pub r#evidence: Vec<ModelEvalSuggestionEvidence>,
+    pub r#estimated_weekly_runs: Option<i32>,
+    pub r#estimated_weekly_cost_usd: Option<f64>,
+    pub r#judge_model: str,
+    pub r#created_evaluation: Option<str>,
+    pub r#target_evaluation: Option<str>,
+    pub r#target_evaluation_name: Option<str>,
+    pub r#fix_problem: Option<ModelEvalFixProblemEnum>,
+    pub r#similar_evaluation: Option<str>,
+    pub r#similar_evaluation_name: Option<str>,
+    pub r#dismiss_reason: Option<ModelEvalSuggestionDismissReasonEnum>,
+    pub r#created_at: str,
+}
+
+impl std.Json for ModelEvalSuggestion {
+    fn absent() -> ModelEvalSuggestion fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEvalSuggestion", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEvalSuggestion fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEvalSuggestion fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEvalSuggestion {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#kind: json_required<ModelEvalSuggestionKindEnum>(bytes, offsets, depth, "kind", start)?,
+            r#status: json_required<ModelEvalSuggestionStatusEnum>(bytes, offsets, depth, "status", start)?,
+            r#applies: json_required<bool>(bytes, offsets, depth, "applies", start)?,
+            r#template_key: json_required<str>(bytes, offsets, depth, "template_key", start)?,
+            r#headline: json_required<str>(bytes, offsets, depth, "headline", start)?,
+            r#outcome: json_required<str>(bytes, offsets, depth, "outcome", start)?,
+            r#reason: json_required<str>(bytes, offsets, depth, "reason", start)?,
+            r#observation: json_required<str>(bytes, offsets, depth, "observation", start)?,
+            r#observation_scope: json_required<str>(bytes, offsets, depth, "observation_scope", start)?,
+            r#draft: json_required<Map<str, std.json.Value>>(bytes, offsets, depth, "draft", start)?,
+            r#filters: json_required<Vec<ModelEvalSuggestionFilter>>(bytes, offsets, depth, "filters", start)?,
+            r#rollout_percentage: json_required<f64>(bytes, offsets, depth, "rollout_percentage", start)?,
+            r#measured_failure_rate: json_required<Option<f64>>(bytes, offsets, depth, "measured_failure_rate", start)?,
+            r#sample_size: json_required<Option<i32>>(bytes, offsets, depth, "sample_size", start)?,
+            r#evidence: json_required<Vec<ModelEvalSuggestionEvidence>>(bytes, offsets, depth, "evidence", start)?,
+            r#estimated_weekly_runs: json_required<Option<i32>>(bytes, offsets, depth, "estimated_weekly_runs", start)?,
+            r#estimated_weekly_cost_usd: json_required<Option<f64>>(bytes, offsets, depth, "estimated_weekly_cost_usd", start)?,
+            r#judge_model: json_required<str>(bytes, offsets, depth, "judge_model", start)?,
+            r#created_evaluation: json_required<Option<str>>(bytes, offsets, depth, "created_evaluation", start)?,
+            r#target_evaluation: json_required<Option<str>>(bytes, offsets, depth, "target_evaluation", start)?,
+            r#target_evaluation_name: json_required<Option<str>>(bytes, offsets, depth, "target_evaluation_name", start)?,
+            r#fix_problem: json_required<Option<ModelEvalFixProblemEnum>>(bytes, offsets, depth, "fix_problem", start)?,
+            r#similar_evaluation: json_required<Option<str>>(bytes, offsets, depth, "similar_evaluation", start)?,
+            r#similar_evaluation_name: json_required<Option<str>>(bytes, offsets, depth, "similar_evaluation_name", start)?,
+            r#dismiss_reason: json_required<Option<ModelEvalSuggestionDismissReasonEnum>>(bytes, offsets, depth, "dismiss_reason", start)?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "created_at", start)?,
+        }
+    }
+    fn to_json(v: ModelEvalSuggestion, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#kind, "kind", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#applies, "applies", mut out, mut at, mut comma)
+        json_write(v.r#template_key, "template_key", mut out, mut at, mut comma)
+        json_write(v.r#headline, "headline", mut out, mut at, mut comma)
+        json_write(v.r#outcome, "outcome", mut out, mut at, mut comma)
+        json_write(v.r#reason, "reason", mut out, mut at, mut comma)
+        json_write(v.r#observation, "observation", mut out, mut at, mut comma)
+        json_write(v.r#observation_scope, "observation_scope", mut out, mut at, mut comma)
+        json_write(v.r#draft, "draft", mut out, mut at, mut comma)
+        json_write(v.r#filters, "filters", mut out, mut at, mut comma)
+        json_write(v.r#rollout_percentage, "rollout_percentage", mut out, mut at, mut comma)
+        json_write(v.r#measured_failure_rate, "measured_failure_rate", mut out, mut at, mut comma)
+        json_write(v.r#sample_size, "sample_size", mut out, mut at, mut comma)
+        json_write(v.r#evidence, "evidence", mut out, mut at, mut comma)
+        json_write(v.r#estimated_weekly_runs, "estimated_weekly_runs", mut out, mut at, mut comma)
+        json_write(v.r#estimated_weekly_cost_usd, "estimated_weekly_cost_usd", mut out, mut at, mut comma)
+        json_write(v.r#judge_model, "judge_model", mut out, mut at, mut comma)
+        json_write(v.r#created_evaluation, "created_evaluation", mut out, mut at, mut comma)
+        json_write(v.r#target_evaluation, "target_evaluation", mut out, mut at, mut comma)
+        json_write(v.r#target_evaluation_name, "target_evaluation_name", mut out, mut at, mut comma)
+        json_write(v.r#fix_problem, "fix_problem", mut out, mut at, mut comma)
+        json_write(v.r#similar_evaluation, "similar_evaluation", mut out, mut at, mut comma)
+        json_write(v.r#similar_evaluation_name, "similar_evaluation_name", mut out, mut at, mut comma)
+        json_write(v.r#dismiss_reason, "dismiss_reason", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelEvalSuggestionKindEnum {
+    NewHog,
+    NewLlmJudge,
+    FixEval,
+    FixPrompt,
+    Unknown(str),
+}
+
+pub fn ModelEvalSuggestionKindEnum.wire(value: ModelEvalSuggestionKindEnum) -> str {
+    match value {
+        .NewHog => "new_hog",
+        .NewLlmJudge => "new_llm_judge",
+        .FixEval => "fix_eval",
+        .FixPrompt => "fix_prompt",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelEvalSuggestionKindEnum {
+    fn to_json(value: ModelEvalSuggestionKindEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEvalSuggestionKindEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelEvalSuggestionKindEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEvalSuggestionKindEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEvalSuggestionKindEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "new_hog" => .NewHog,
+            "new_llm_judge" => .NewLlmJudge,
+            "fix_eval" => .FixEval,
+            "fix_prompt" => .FixPrompt,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelEvalSuggestionStatusEnum {
+    Proposed,
+    Accepted,
+    Dismissed,
+    Expired,
+    Unknown(str),
+}
+
+pub fn ModelEvalSuggestionStatusEnum.wire(value: ModelEvalSuggestionStatusEnum) -> str {
+    match value {
+        .Proposed => "proposed",
+        .Accepted => "accepted",
+        .Dismissed => "dismissed",
+        .Expired => "expired",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelEvalSuggestionStatusEnum {
+    fn to_json(value: ModelEvalSuggestionStatusEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEvalSuggestionStatusEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelEvalSuggestionStatusEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEvalSuggestionStatusEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEvalSuggestionStatusEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "proposed" => .Proposed,
+            "accepted" => .Accepted,
+            "dismissed" => .Dismissed,
+            "expired" => .Expired,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelEvalSuggestionFilter {
+    pub r#key: str,
+    pub r#value: Vec<str>,
+    pub r#operator: str,
+    pub r#type: str,
+}
+
+impl std.Json for ModelEvalSuggestionFilter {
+    fn absent() -> ModelEvalSuggestionFilter fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEvalSuggestionFilter", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEvalSuggestionFilter fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEvalSuggestionFilter fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEvalSuggestionFilter {
+            r#key: json_required<str>(bytes, offsets, depth, "key", start)?,
+            r#value: json_required<Vec<str>>(bytes, offsets, depth, "value", start)?,
+            r#operator: json_required<str>(bytes, offsets, depth, "operator", start)?,
+            r#type: json_required<str>(bytes, offsets, depth, "type", start)?,
+        }
+    }
+    fn to_json(v: ModelEvalSuggestionFilter, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#key, "key", mut out, mut at, mut comma)
+        json_write(v.r#value, "value", mut out, mut at, mut comma)
+        json_write(v.r#operator, "operator", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEvalSuggestionEvidence {
+    pub r#trace_id: str,
+    pub r#reason: str,
+}
+
+impl std.Json for ModelEvalSuggestionEvidence {
+    fn absent() -> ModelEvalSuggestionEvidence fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEvalSuggestionEvidence", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEvalSuggestionEvidence fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEvalSuggestionEvidence fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEvalSuggestionEvidence {
+            r#trace_id: json_required<str>(bytes, offsets, depth, "trace_id", start)?,
+            r#reason: json_required<str>(bytes, offsets, depth, "reason", start)?,
+        }
+    }
+    fn to_json(v: ModelEvalSuggestionEvidence, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#trace_id, "trace_id", mut out, mut at, mut comma)
+        json_write(v.r#reason, "reason", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelEvalFixProblemEnum {
+    NoRuns,
+    OneOutcome,
+    Unknown(str),
+}
+
+pub fn ModelEvalFixProblemEnum.wire(value: ModelEvalFixProblemEnum) -> str {
+    match value {
+        .NoRuns => "no_runs",
+        .OneOutcome => "one_outcome",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelEvalFixProblemEnum {
+    fn to_json(value: ModelEvalFixProblemEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEvalFixProblemEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelEvalFixProblemEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEvalFixProblemEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEvalFixProblemEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "no_runs" => .NoRuns,
+            "one_outcome" => .OneOutcome,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelEvalSuggestionAccept {
+    pub r#suggestion: ModelEvalSuggestion,
+    pub r#evaluation_id: str,
+    pub r#backfill_id: Option<str>,
+    pub r#backfill_units: Option<i32>,
+}
+
+impl std.Json for ModelEvalSuggestionAccept {
+    fn absent() -> ModelEvalSuggestionAccept fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEvalSuggestionAccept", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEvalSuggestionAccept fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEvalSuggestionAccept fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEvalSuggestionAccept {
+            r#suggestion: json_required<ModelEvalSuggestion>(bytes, offsets, depth, "suggestion", start)?,
+            r#evaluation_id: json_required<str>(bytes, offsets, depth, "evaluation_id", start)?,
+            r#backfill_id: json_required<Option<str>>(bytes, offsets, depth, "backfill_id", start)?,
+            r#backfill_units: json_required<Option<i32>>(bytes, offsets, depth, "backfill_units", start)?,
+        }
+    }
+    fn to_json(v: ModelEvalSuggestionAccept, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#suggestion, "suggestion", mut out, mut at, mut comma)
+        json_write(v.r#evaluation_id, "evaluation_id", mut out, mut at, mut comma)
+        json_write(v.r#backfill_id, "backfill_id", mut out, mut at, mut comma)
+        json_write(v.r#backfill_units, "backfill_units", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEvalSuggestionEstimate {
+    pub r#target: ModelEvaluationTargetEnum,
+    pub r#units: i32,
+    pub r#window_start: Option<str>,
+    pub r#window_end: Option<str>,
+    pub r#judge_model: Option<str>,
+    pub r#judge_key_id: Option<str>,
+    pub r#judge_key_name: Option<str>,
+    pub r#estimated_cost_usd: Option<f64>,
+}
+
+impl std.Json for ModelEvalSuggestionEstimate {
+    fn absent() -> ModelEvalSuggestionEstimate fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEvalSuggestionEstimate", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEvalSuggestionEstimate fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEvalSuggestionEstimate fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEvalSuggestionEstimate {
+            r#target: json_required<ModelEvaluationTargetEnum>(bytes, offsets, depth, "target", start)?,
+            r#units: json_required<i32>(bytes, offsets, depth, "units", start)?,
+            r#window_start: json_required<Option<str>>(bytes, offsets, depth, "window_start", start)?,
+            r#window_end: json_required<Option<str>>(bytes, offsets, depth, "window_end", start)?,
+            r#judge_model: json_required<Option<str>>(bytes, offsets, depth, "judge_model", start)?,
+            r#judge_key_id: json_required<Option<str>>(bytes, offsets, depth, "judge_key_id", start)?,
+            r#judge_key_name: json_required<Option<str>>(bytes, offsets, depth, "judge_key_name", start)?,
+            r#estimated_cost_usd: json_required<Option<f64>>(bytes, offsets, depth, "estimated_cost_usd", start)?,
+        }
+    }
+    fn to_json(v: ModelEvalSuggestionEstimate, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#target, "target", mut out, mut at, mut comma)
+        json_write(v.r#units, "units", mut out, mut at, mut comma)
+        json_write(v.r#window_start, "window_start", mut out, mut at, mut comma)
+        json_write(v.r#window_end, "window_end", mut out, mut at, mut comma)
+        json_write(v.r#judge_model, "judge_model", mut out, mut at, mut comma)
+        json_write(v.r#judge_key_id, "judge_key_id", mut out, mut at, mut comma)
+        json_write(v.r#judge_key_name, "judge_key_name", mut out, mut at, mut comma)
+        json_write(v.r#estimated_cost_usd, "estimated_cost_usd", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelEvaluationTargetEnum {
+    Generation,
+    Trace,
+    Session,
+    Unknown(str),
+}
+
+pub fn ModelEvaluationTargetEnum.wire(value: ModelEvaluationTargetEnum) -> str {
+    match value {
+        .Generation => "generation",
+        .Trace => "trace",
+        .Session => "session",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelEvaluationTargetEnum {
+    fn to_json(value: ModelEvaluationTargetEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEvaluationTargetEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelEvaluationTargetEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEvaluationTargetEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEvaluationTargetEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "generation" => .Generation,
+            "trace" => .Trace,
+            "session" => .Session,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelEvalSuggestionSettings {
+    pub r#enabled: bool,
+}
+
+impl std.Json for ModelEvalSuggestionSettings {
+    fn absent() -> ModelEvalSuggestionSettings fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEvalSuggestionSettings", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEvalSuggestionSettings fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEvalSuggestionSettings fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEvalSuggestionSettings {
+            r#enabled: json_required<bool>(bytes, offsets, depth, "enabled", start)?,
+        }
+    }
+    fn to_json(v: ModelEvalSuggestionSettings, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#enabled, "enabled", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEvalSuggestionList {
+    pub r#run: Option<ModelEvalSuggestionRun>,
+    pub r#pending: bool,
+    pub r#results: Vec<ModelEvalSuggestion>,
+}
+
+impl std.Json for ModelEvalSuggestionList {
+    fn absent() -> ModelEvalSuggestionList fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEvalSuggestionList", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEvalSuggestionList fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEvalSuggestionList fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEvalSuggestionList {
+            r#run: json_required<Option<ModelEvalSuggestionRun>>(bytes, offsets, depth, "run", start)?,
+            r#pending: json_required<bool>(bytes, offsets, depth, "pending", start)?,
+            r#results: json_required<Vec<ModelEvalSuggestion>>(bytes, offsets, depth, "results", start)?,
+        }
+    }
+    fn to_json(v: ModelEvalSuggestionList, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#run, "run", mut out, mut at, mut comma)
+        json_write(v.r#pending, "pending", mut out, mut at, mut comma)
+        json_write(v.r#results, "results", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEvalSuggestionRun {
+    pub r#id: str,
+    pub r#trigger: ModelEvalSuggestionRunTriggerEnum,
+    pub r#created_at: str,
+    pub r#completed_at: Option<str>,
+}
+
+impl std.Json for ModelEvalSuggestionRun {
+    fn absent() -> ModelEvalSuggestionRun fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEvalSuggestionRun", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEvalSuggestionRun fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEvalSuggestionRun fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEvalSuggestionRun {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#trigger: json_required<ModelEvalSuggestionRunTriggerEnum>(bytes, offsets, depth, "trigger", start)?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "created_at", start)?,
+            r#completed_at: json_required<Option<str>>(bytes, offsets, depth, "completed_at", start)?,
+        }
+    }
+    fn to_json(v: ModelEvalSuggestionRun, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#trigger, "trigger", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        json_write(v.r#completed_at, "completed_at", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelEvalSuggestionRunTriggerEnum {
+    Scheduled,
+    FirstVisit,
+    Manual,
+    Unknown(str),
+}
+
+pub fn ModelEvalSuggestionRunTriggerEnum.wire(value: ModelEvalSuggestionRunTriggerEnum) -> str {
+    match value {
+        .Scheduled => "scheduled",
+        .FirstVisit => "first_visit",
+        .Manual => "manual",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelEvalSuggestionRunTriggerEnum {
+    fn to_json(value: ModelEvalSuggestionRunTriggerEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEvalSuggestionRunTriggerEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelEvalSuggestionRunTriggerEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEvalSuggestionRunTriggerEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEvalSuggestionRunTriggerEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "scheduled" => .Scheduled,
+            "first_visit" => .FirstVisit,
+            "manual" => .Manual,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+/// POST /api/projects/{project_id}/evaluation_suggestions/{id}/dismiss/
+pub struct CreateEvaluationSuggestionsDismissRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#reason: Option<Option<ModelEvalSuggestionDismissReasonEnum>> = .None,
+}
+
+pub fn prepare_create_evaluation_suggestions_dismiss(input: CreateEvaluationSuggestionsDismissRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/evaluation_suggestions/{id}/dismiss/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = "{"
+    if input.r#reason is .Some(v) { add_member(mut body, "reason", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateEvaluationSuggestionsDismissError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog evaluation_suggestions.createEvaluationSuggestionsDismiss (POST /api/projects/{project_id}/evaluation_suggestions/{id}/dismiss/)
+pub fn r#create_evaluation_suggestions_dismiss(client: Client, input: CreateEvaluationSuggestionsDismissRequest) -> ModelEvalSuggestion
+    needs { Transport } fails { CreateEvaluationSuggestionsDismissError } {
+    let req = match (try prepare_create_evaluation_suggestions_dismiss(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEvalSuggestion>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/projects/{project_id}/evaluation_suggestions/{id}/accept/
+pub struct EvaluationSuggestionsAcceptCreateRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#provider_key_id: Option<Option<str>> = .None,
+}
+
+pub fn prepare_evaluation_suggestions_accept_create(input: EvaluationSuggestionsAcceptCreateRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/evaluation_suggestions/{id}/accept/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = "{"
+    if input.r#provider_key_id is .Some(v) { add_member(mut body, "provider_key_id", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum EvaluationSuggestionsAcceptCreateError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog evaluation_suggestions.evaluationSuggestionsAcceptCreate (POST /api/projects/{project_id}/evaluation_suggestions/{id}/accept/)
+pub fn r#evaluation_suggestions_accept_create(client: Client, input: EvaluationSuggestionsAcceptCreateRequest) -> ModelEvalSuggestionAccept
+    needs { Transport } fails { EvaluationSuggestionsAcceptCreateError } {
+    let req = match (try prepare_evaluation_suggestions_accept_create(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEvalSuggestionAccept>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/evaluation_suggestions/{id}/accept_estimate/
+pub struct EvaluationSuggestionsAcceptEstimateRetrieveRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_evaluation_suggestions_accept_estimate_retrieve(input: EvaluationSuggestionsAcceptEstimateRetrieveRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/evaluation_suggestions/{id}/accept_estimate/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum EvaluationSuggestionsAcceptEstimateRetrieveError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog evaluation_suggestions.evaluationSuggestionsAcceptEstimateRetrieve (GET /api/projects/{project_id}/evaluation_suggestions/{id}/accept_estimate/)
+pub fn r#evaluation_suggestions_accept_estimate_retrieve(client: Client, input: EvaluationSuggestionsAcceptEstimateRetrieveRequest) -> ModelEvalSuggestionEstimate
+    needs { Transport } fails { EvaluationSuggestionsAcceptEstimateRetrieveError } {
+    let req = match (try prepare_evaluation_suggestions_accept_estimate_retrieve(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEvalSuggestionEstimate>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/projects/{project_id}/evaluation_suggestions/{id}/apply_fix/
+pub struct EvaluationSuggestionsApplyFixCreateRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_evaluation_suggestions_apply_fix_create(input: EvaluationSuggestionsApplyFixCreateRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/evaluation_suggestions/{id}/apply_fix/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum EvaluationSuggestionsApplyFixCreateError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog evaluation_suggestions.evaluationSuggestionsApplyFixCreate (POST /api/projects/{project_id}/evaluation_suggestions/{id}/apply_fix/)
+pub fn r#evaluation_suggestions_apply_fix_create(client: Client, input: EvaluationSuggestionsApplyFixCreateRequest) -> ModelEvalSuggestion
+    needs { Transport } fails { EvaluationSuggestionsApplyFixCreateError } {
+    let req = match (try prepare_evaluation_suggestions_apply_fix_create(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEvalSuggestion>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/evaluation_suggestions/{id}/
+pub struct GetEvaluationSuggestionRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_get_evaluation_suggestion(input: GetEvaluationSuggestionRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/evaluation_suggestions/{id}/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetEvaluationSuggestionError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog evaluation_suggestions.getEvaluationSuggestion (GET /api/projects/{project_id}/evaluation_suggestions/{id}/)
+pub fn r#get_evaluation_suggestion(client: Client, input: GetEvaluationSuggestionRequest) -> ModelEvalSuggestion
+    needs { Transport } fails { GetEvaluationSuggestionError } {
+    let req = match (try prepare_get_evaluation_suggestion(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEvalSuggestion>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/evaluation_suggestions/settings/
+pub struct GetEvaluationSuggestionsSettingsRequest {
+    pub r#project_id: str,
+}
+
+pub fn prepare_get_evaluation_suggestions_settings(input: GetEvaluationSuggestionsSettingsRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/evaluation_suggestions/settings/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetEvaluationSuggestionsSettingsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog evaluation_suggestions.getEvaluationSuggestionsSettings (GET /api/projects/{project_id}/evaluation_suggestions/settings/)
+pub fn r#get_evaluation_suggestions_settings(client: Client, input: GetEvaluationSuggestionsSettingsRequest) -> ModelEvalSuggestionSettings
+    needs { Transport } fails { GetEvaluationSuggestionsSettingsError } {
+    let req = match (try prepare_get_evaluation_suggestions_settings(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEvalSuggestionSettings>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/evaluation_suggestions/
+pub struct ListEvaluationSuggestionsRequest {
+    pub r#project_id: str,
+}
+
+pub fn prepare_list_evaluation_suggestions(input: ListEvaluationSuggestionsRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/evaluation_suggestions/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListEvaluationSuggestionsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog evaluation_suggestions.listEvaluationSuggestions (GET /api/projects/{project_id}/evaluation_suggestions/)
+pub fn r#list_evaluation_suggestions(client: Client, input: ListEvaluationSuggestionsRequest) -> ModelEvalSuggestionList
+    needs { Transport } fails { ListEvaluationSuggestionsError } {
+    let req = match (try prepare_list_evaluation_suggestions(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEvalSuggestionList>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /api/projects/{project_id}/evaluation_suggestions/settings/
+pub struct UpdateEvaluationSuggestionsSettingsPartialRequest {
+    pub r#project_id: str,
+    pub r#enabled: Option<bool> = .None,
+}
+
+pub fn prepare_update_evaluation_suggestions_settings_partial(input: UpdateEvaluationSuggestionsSettingsPartialRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/evaluation_suggestions/settings/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = "{"
+    if input.r#enabled is .Some(v) { add_member(mut body, "enabled", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateEvaluationSuggestionsSettingsPartialError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog evaluation_suggestions.updateEvaluationSuggestionsSettingsPartial (PATCH /api/projects/{project_id}/evaluation_suggestions/settings/)
+pub fn r#update_evaluation_suggestions_settings_partial(client: Client, input: UpdateEvaluationSuggestionsSettingsPartialRequest) -> ModelEvalSuggestionSettings
+    needs { Transport } fails { UpdateEvaluationSuggestionsSettingsPartialError } {
+    let req = match (try prepare_update_evaluation_suggestions_settings_partial(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEvalSuggestionSettings>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

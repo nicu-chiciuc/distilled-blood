@@ -1,0 +1,786 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace posthog.reverse_proxy
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelProxyRecord {
+    pub r#id: Option<str> = .None,
+    pub r#domain: Option<str> = .None,
+    pub r#target_cname: Option<str> = .None,
+    pub r#root_redirect_url: Option<Option<str>> = .None,
+    pub r#root_redirect_supported: Option<bool> = .None,
+    pub r#status: Option<ModelProxyRecordStatusEnum> = .None,
+    pub r#message: Option<Option<str>> = .None,
+    pub r#created_at: Option<str> = .None,
+    pub r#updated_at: Option<str> = .None,
+    pub r#created_by: Option<i32> = .None,
+}
+
+impl std.Json for ModelProxyRecord {
+    fn absent() -> ModelProxyRecord fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelProxyRecord", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelProxyRecord fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelProxyRecord fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelProxyRecord {
+            r#id: json_optional<str>(bytes, offsets, depth, "id")?,
+            r#domain: json_optional<str>(bytes, offsets, depth, "domain")?,
+            r#target_cname: json_optional<str>(bytes, offsets, depth, "target_cname")?,
+            r#root_redirect_url: json_present<Option<str>>(bytes, offsets, depth, "root_redirect_url")?,
+            r#root_redirect_supported: json_optional<bool>(bytes, offsets, depth, "root_redirect_supported")?,
+            r#status: json_optional<ModelProxyRecordStatusEnum>(bytes, offsets, depth, "status")?,
+            r#message: json_present<Option<str>>(bytes, offsets, depth, "message")?,
+            r#created_at: json_optional<str>(bytes, offsets, depth, "created_at")?,
+            r#updated_at: json_optional<str>(bytes, offsets, depth, "updated_at")?,
+            r#created_by: json_optional<i32>(bytes, offsets, depth, "created_by")?,
+        }
+    }
+    fn to_json(v: ModelProxyRecord, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#domain, "domain", mut out, mut at, mut comma)
+        json_write_some(v.r#target_cname, "target_cname", mut out, mut at, mut comma)
+        json_write_some(v.r#root_redirect_url, "root_redirect_url", mut out, mut at, mut comma)
+        json_write_some(v.r#root_redirect_supported, "root_redirect_supported", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#message, "message", mut out, mut at, mut comma)
+        json_write_some(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        json_write_some(v.r#updated_at, "updated_at", mut out, mut at, mut comma)
+        json_write_some(v.r#created_by, "created_by", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelProxyRecordStatusEnum {
+    Waiting,
+    Issuing,
+    Valid,
+    Warning,
+    Erroring,
+    Deleting,
+    TimedOut,
+    Unknown(str),
+}
+
+pub fn ModelProxyRecordStatusEnum.wire(value: ModelProxyRecordStatusEnum) -> str {
+    match value {
+        .Waiting => "waiting",
+        .Issuing => "issuing",
+        .Valid => "valid",
+        .Warning => "warning",
+        .Erroring => "erroring",
+        .Deleting => "deleting",
+        .TimedOut => "timed_out",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelProxyRecordStatusEnum {
+    fn to_json(value: ModelProxyRecordStatusEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelProxyRecordStatusEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelProxyRecordStatusEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelProxyRecordStatusEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelProxyRecordStatusEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "waiting" => .Waiting,
+            "issuing" => .Issuing,
+            "valid" => .Valid,
+            "warning" => .Warning,
+            "erroring" => .Erroring,
+            "deleting" => .Deleting,
+            "timed_out" => .TimedOut,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelDiagnosticReport {
+    pub r#ran_at: str,
+    pub r#summary: ModelDiagnosticReportSummary,
+    pub r#checks: Vec<ModelDiagnosticCheckResult>,
+}
+
+impl std.Json for ModelDiagnosticReport {
+    fn absent() -> ModelDiagnosticReport fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDiagnosticReport", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDiagnosticReport fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDiagnosticReport fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDiagnosticReport {
+            r#ran_at: json_required<str>(bytes, offsets, depth, "ran_at", start)?,
+            r#summary: json_required<ModelDiagnosticReportSummary>(bytes, offsets, depth, "summary", start)?,
+            r#checks: json_required<Vec<ModelDiagnosticCheckResult>>(bytes, offsets, depth, "checks", start)?,
+        }
+    }
+    fn to_json(v: ModelDiagnosticReport, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#ran_at, "ran_at", mut out, mut at, mut comma)
+        json_write(v.r#summary, "summary", mut out, mut at, mut comma)
+        json_write(v.r#checks, "checks", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDiagnosticReportSummary {
+    pub r#status: ModelDiagnosticReportSummaryStatusEnum,
+    pub r#primary_issue: Option<str>,
+    pub r#next_action: Option<str>,
+}
+
+impl std.Json for ModelDiagnosticReportSummary {
+    fn absent() -> ModelDiagnosticReportSummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDiagnosticReportSummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDiagnosticReportSummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDiagnosticReportSummary fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDiagnosticReportSummary {
+            r#status: json_required<ModelDiagnosticReportSummaryStatusEnum>(bytes, offsets, depth, "status", start)?,
+            r#primary_issue: json_required<Option<str>>(bytes, offsets, depth, "primary_issue", start)?,
+            r#next_action: json_required<Option<str>>(bytes, offsets, depth, "next_action", start)?,
+        }
+    }
+    fn to_json(v: ModelDiagnosticReportSummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#primary_issue, "primary_issue", mut out, mut at, mut comma)
+        json_write(v.r#next_action, "next_action", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelDiagnosticReportSummaryStatusEnum {
+    Healthy,
+    Warn,
+    Fail,
+    Unknown(str),
+}
+
+pub fn ModelDiagnosticReportSummaryStatusEnum.wire(value: ModelDiagnosticReportSummaryStatusEnum) -> str {
+    match value {
+        .Healthy => "healthy",
+        .Warn => "warn",
+        .Fail => "fail",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelDiagnosticReportSummaryStatusEnum {
+    fn to_json(value: ModelDiagnosticReportSummaryStatusEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDiagnosticReportSummaryStatusEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelDiagnosticReportSummaryStatusEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDiagnosticReportSummaryStatusEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDiagnosticReportSummaryStatusEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "healthy" => .Healthy,
+            "warn" => .Warn,
+            "fail" => .Fail,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelDiagnosticCheckResult {
+    pub r#id: str,
+    pub r#name: str,
+    pub r#status: ModelDiagnosticCheckResultStatusEnum,
+    pub r#detail: str,
+    pub r#remediation: Option<Option<ModelDiagnosticRemediation>> = .None,
+}
+
+impl std.Json for ModelDiagnosticCheckResult {
+    fn absent() -> ModelDiagnosticCheckResult fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDiagnosticCheckResult", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDiagnosticCheckResult fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDiagnosticCheckResult fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDiagnosticCheckResult {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#status: json_required<ModelDiagnosticCheckResultStatusEnum>(bytes, offsets, depth, "status", start)?,
+            r#detail: json_required<str>(bytes, offsets, depth, "detail", start)?,
+            r#remediation: json_present<Option<ModelDiagnosticRemediation>>(bytes, offsets, depth, "remediation")?,
+        }
+    }
+    fn to_json(v: ModelDiagnosticCheckResult, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#detail, "detail", mut out, mut at, mut comma)
+        json_write_some(v.r#remediation, "remediation", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelDiagnosticCheckResultStatusEnum {
+    Passed,
+    Warned,
+    Failed,
+    Skipped,
+    Unknown(str),
+}
+
+pub fn ModelDiagnosticCheckResultStatusEnum.wire(value: ModelDiagnosticCheckResultStatusEnum) -> str {
+    match value {
+        .Passed => "passed",
+        .Warned => "warned",
+        .Failed => "failed",
+        .Skipped => "skipped",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelDiagnosticCheckResultStatusEnum {
+    fn to_json(value: ModelDiagnosticCheckResultStatusEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDiagnosticCheckResultStatusEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelDiagnosticCheckResultStatusEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDiagnosticCheckResultStatusEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDiagnosticCheckResultStatusEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "passed" => .Passed,
+            "warned" => .Warned,
+            "failed" => .Failed,
+            "skipped" => .Skipped,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelDiagnosticRemediation {
+    pub r#type: ModelDiagnosticRemediationTypeEnum,
+    pub r#summary: str,
+    pub r#records: Vec<ModelDiagnosticDnsRecord>,
+}
+
+impl std.Json for ModelDiagnosticRemediation {
+    fn absent() -> ModelDiagnosticRemediation fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDiagnosticRemediation", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDiagnosticRemediation fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDiagnosticRemediation fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDiagnosticRemediation {
+            r#type: json_required<ModelDiagnosticRemediationTypeEnum>(bytes, offsets, depth, "type", start)?,
+            r#summary: json_required<str>(bytes, offsets, depth, "summary", start)?,
+            r#records: json_required<Vec<ModelDiagnosticDnsRecord>>(bytes, offsets, depth, "records", start)?,
+        }
+    }
+    fn to_json(v: ModelDiagnosticRemediation, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#summary, "summary", mut out, mut at, mut comma)
+        json_write(v.r#records, "records", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelDiagnosticRemediationTypeEnum {
+    Dns,
+    Config,
+    Wait,
+    Retry,
+    Unknown(str),
+}
+
+pub fn ModelDiagnosticRemediationTypeEnum.wire(value: ModelDiagnosticRemediationTypeEnum) -> str {
+    match value {
+        .Dns => "dns",
+        .Config => "config",
+        .Wait => "wait",
+        .Retry => "retry",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelDiagnosticRemediationTypeEnum {
+    fn to_json(value: ModelDiagnosticRemediationTypeEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDiagnosticRemediationTypeEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelDiagnosticRemediationTypeEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDiagnosticRemediationTypeEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDiagnosticRemediationTypeEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "dns" => .Dns,
+            "config" => .Config,
+            "wait" => .Wait,
+            "retry" => .Retry,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelDiagnosticDnsRecord {
+    pub r#name: str,
+    pub r#type: str,
+    pub r#value: str,
+}
+
+impl std.Json for ModelDiagnosticDnsRecord {
+    fn absent() -> ModelDiagnosticDnsRecord fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDiagnosticDnsRecord", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDiagnosticDnsRecord fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDiagnosticDnsRecord fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDiagnosticDnsRecord {
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#type: json_required<str>(bytes, offsets, depth, "type", start)?,
+            r#value: json_required<str>(bytes, offsets, depth, "value", start)?,
+        }
+    }
+    fn to_json(v: ModelDiagnosticDnsRecord, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#value, "value", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelProxyRecordListResponse {
+    pub r#results: Option<Vec<ModelProxyRecord>> = .None,
+    pub r#max_proxy_records: Option<i32> = .None,
+}
+
+impl std.Json for ModelProxyRecordListResponse {
+    fn absent() -> ModelProxyRecordListResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelProxyRecordListResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelProxyRecordListResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelProxyRecordListResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelProxyRecordListResponse {
+            r#results: json_optional<Vec<ModelProxyRecord>>(bytes, offsets, depth, "results")?,
+            r#max_proxy_records: json_optional<i32>(bytes, offsets, depth, "max_proxy_records")?,
+        }
+    }
+    fn to_json(v: ModelProxyRecordListResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#results, "results", mut out, mut at, mut comma)
+        json_write_some(v.r#max_proxy_records, "max_proxy_records", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelProxyRecordsDestroyResponse {
+}
+
+impl std.Json for ModelProxyRecordsDestroyResponse {
+    fn absent() -> ModelProxyRecordsDestroyResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelProxyRecordsDestroyResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelProxyRecordsDestroyResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelProxyRecordsDestroyResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelProxyRecordsDestroyResponse {
+        }
+    }
+    fn to_json(v: ModelProxyRecordsDestroyResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /api/organizations/{organization_id}/proxy_records/
+pub struct CreateProxyRecordRequest {
+    pub r#organization_id: str,
+    pub r#domain: Option<str> = .None,
+}
+
+pub fn prepare_create_proxy_record(input: CreateProxyRecordRequest) -> Request fails { TransportError } {
+    let path = "/api/organizations/{organization_id}/proxy_records/"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organization_id}", escape(input.r#organization_id))
+    let body = "{"
+    if input.r#domain is .Some(v) { add_member(mut body, "domain", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateProxyRecordError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog reverse_proxy.createProxyRecord (POST /api/organizations/{organization_id}/proxy_records/)
+pub fn r#create_proxy_record(client: Client, input: CreateProxyRecordRequest) -> ModelProxyRecord
+    needs { Transport } fails { CreateProxyRecordError } {
+    let req = match (try prepare_create_proxy_record(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelProxyRecord>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/organizations/{organization_id}/proxy_records/{id}/diagnose/
+pub struct CreateProxyRecordsDiagnoseRequest {
+    pub r#organization_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_create_proxy_records_diagnose(input: CreateProxyRecordsDiagnoseRequest) -> Request fails { TransportError } {
+    let path = "/api/organizations/{organization_id}/proxy_records/{id}/diagnose/"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organization_id}", escape(input.r#organization_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateProxyRecordsDiagnoseError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog reverse_proxy.createProxyRecordsDiagnose (POST /api/organizations/{organization_id}/proxy_records/{id}/diagnose/)
+pub fn r#create_proxy_records_diagnose(client: Client, input: CreateProxyRecordsDiagnoseRequest) -> ModelDiagnosticReport
+    needs { Transport } fails { CreateProxyRecordsDiagnoseError } {
+    let req = match (try prepare_create_proxy_records_diagnose(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelDiagnosticReport>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/organizations/{organization_id}/proxy_records/{id}/
+pub struct GetProxyRecordRequest {
+    pub r#organization_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_get_proxy_record(input: GetProxyRecordRequest) -> Request fails { TransportError } {
+    let path = "/api/organizations/{organization_id}/proxy_records/{id}/"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organization_id}", escape(input.r#organization_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetProxyRecordError { Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog reverse_proxy.getProxyRecord (GET /api/organizations/{organization_id}/proxy_records/{id}/)
+pub fn r#get_proxy_record(client: Client, input: GetProxyRecordRequest) -> ModelProxyRecord
+    needs { Transport } fails { GetProxyRecordError } {
+    let req = match (try prepare_get_proxy_record(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelProxyRecord>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/organizations/{organization_id}/proxy_records/
+pub struct ListProxyRecordsRequest {
+    pub r#organization_id: str,
+}
+
+pub fn prepare_list_proxy_records(input: ListProxyRecordsRequest) -> Request fails { TransportError } {
+    let path = "/api/organizations/{organization_id}/proxy_records/"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organization_id}", escape(input.r#organization_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListProxyRecordsError { Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog reverse_proxy.listProxyRecords (GET /api/organizations/{organization_id}/proxy_records/)
+pub fn r#list_proxy_records(client: Client, input: ListProxyRecordsRequest) -> ModelProxyRecordListResponse
+    needs { Transport } fails { ListProxyRecordsError } {
+    let req = match (try prepare_list_proxy_records(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelProxyRecordListResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /api/organizations/{organization_id}/proxy_records/{id}/
+pub struct ProxyRecordsDestroyRequest {
+    pub r#organization_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_proxy_records_destroy(input: ProxyRecordsDestroyRequest) -> Request fails { TransportError } {
+    let path = "/api/organizations/{organization_id}/proxy_records/{id}/"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organization_id}", escape(input.r#organization_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ProxyRecordsDestroyError { Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog reverse_proxy.proxyRecordsDestroy (DELETE /api/organizations/{organization_id}/proxy_records/{id}/)
+pub fn r#proxy_records_destroy(client: Client, input: ProxyRecordsDestroyRequest) -> ModelProxyRecordsDestroyResponse
+    needs { Transport } fails { ProxyRecordsDestroyError } {
+    let req = match (try prepare_proxy_records_destroy(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelProxyRecordsDestroyResponse>("{}")? } else { std.json.decode<ModelProxyRecordsDestroyResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/organizations/{organization_id}/proxy_records/{id}/retry/
+pub struct ProxyRecordsRetryCreateRequest {
+    pub r#organization_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_proxy_records_retry_create(input: ProxyRecordsRetryCreateRequest) -> Request fails { TransportError } {
+    let path = "/api/organizations/{organization_id}/proxy_records/{id}/retry/"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organization_id}", escape(input.r#organization_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ProxyRecordsRetryCreateError { Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog reverse_proxy.proxyRecordsRetryCreate (POST /api/organizations/{organization_id}/proxy_records/{id}/retry/)
+pub fn r#proxy_records_retry_create(client: Client, input: ProxyRecordsRetryCreateRequest) -> ModelProxyRecord
+    needs { Transport } fails { ProxyRecordsRetryCreateError } {
+    let req = match (try prepare_proxy_records_retry_create(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelProxyRecord>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /api/organizations/{organization_id}/proxy_records/{id}/
+pub struct UpdateProxyRecordsPartialRequest {
+    pub r#organization_id: str,
+    pub r#id: str,
+    pub r#root_redirect_url: Option<str> = .None,
+}
+
+pub fn prepare_update_proxy_records_partial(input: UpdateProxyRecordsPartialRequest) -> Request fails { TransportError } {
+    let path = "/api/organizations/{organization_id}/proxy_records/{id}/"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organization_id}", escape(input.r#organization_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = "{"
+    if input.r#root_redirect_url is .Some(v) { add_member(mut body, "root_redirect_url", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateProxyRecordsPartialError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog reverse_proxy.updateProxyRecordsPartial (PATCH /api/organizations/{organization_id}/proxy_records/{id}/)
+pub fn r#update_proxy_records_partial(client: Client, input: UpdateProxyRecordsPartialRequest) -> ModelProxyRecord
+    needs { Transport } fails { UpdateProxyRecordsPartialError } {
+    let req = match (try prepare_update_proxy_records_partial(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelProxyRecord>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

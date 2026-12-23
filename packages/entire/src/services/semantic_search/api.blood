@@ -1,0 +1,1852 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace entire.semantic_search
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelHealthResponse {
+    pub r#status: str,
+    pub r#service: str,
+    pub r#timestamp: i32,
+}
+
+impl std.Json for ModelHealthResponse {
+    fn absent() -> ModelHealthResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHealthResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHealthResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHealthResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelHealthResponse {
+            r#status: json_required<str>(bytes, offsets, depth, "status", start)?,
+            r#service: json_required<str>(bytes, offsets, depth, "service", start)?,
+            r#timestamp: json_required<i32>(bytes, offsets, depth, "timestamp", start)?,
+        }
+    }
+    fn to_json(v: ModelHealthResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#service, "service", mut out, mut at, mut comma)
+        json_write(v.r#timestamp, "timestamp", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSearchSemanticRequestDate {
+    Week,
+    Month,
+    Unknown(str),
+}
+
+pub fn ModelSearchSemanticRequestDate.wire(value: ModelSearchSemanticRequestDate) -> str {
+    match value {
+        .Week => "week",
+        .Month => "month",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSearchSemanticRequestDate {
+    fn to_json(value: ModelSearchSemanticRequestDate, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchSemanticRequestDate fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSearchSemanticRequestDate fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchSemanticRequestDate", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchSemanticRequestDate fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "week" => .Week,
+            "month" => .Month,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelSearchSemanticRequestMode {
+    Hybrid,
+    Keyword,
+    Unknown(str),
+}
+
+pub fn ModelSearchSemanticRequestMode.wire(value: ModelSearchSemanticRequestMode) -> str {
+    match value {
+        .Hybrid => "hybrid",
+        .Keyword => "keyword",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSearchSemanticRequestMode {
+    fn to_json(value: ModelSearchSemanticRequestMode, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchSemanticRequestMode fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSearchSemanticRequestMode fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchSemanticRequestMode", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchSemanticRequestMode fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "hybrid" => .Hybrid,
+            "keyword" => .Keyword,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelSearchSemanticRequestFilterType {
+    Checkpoints,
+    Commits,
+    Sessions,
+    Unknown(str),
+}
+
+pub fn ModelSearchSemanticRequestFilterType.wire(value: ModelSearchSemanticRequestFilterType) -> str {
+    match value {
+        .Checkpoints => "checkpoints",
+        .Commits => "commits",
+        .Sessions => "sessions",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSearchSemanticRequestFilterType {
+    fn to_json(value: ModelSearchSemanticRequestFilterType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchSemanticRequestFilterType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSearchSemanticRequestFilterType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchSemanticRequestFilterType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchSemanticRequestFilterType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "checkpoints" => .Checkpoints,
+            "commits" => .Commits,
+            "sessions" => .Sessions,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelSearchSemanticRequestTrailStatusItem {
+    Open,
+    Closed,
+    Unknown(str),
+}
+
+pub fn ModelSearchSemanticRequestTrailStatusItem.wire(value: ModelSearchSemanticRequestTrailStatusItem) -> str {
+    match value {
+        .Open => "open",
+        .Closed => "closed",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSearchSemanticRequestTrailStatusItem {
+    fn to_json(value: ModelSearchSemanticRequestTrailStatusItem, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchSemanticRequestTrailStatusItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSearchSemanticRequestTrailStatusItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchSemanticRequestTrailStatusItem", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchSemanticRequestTrailStatusItem fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "open" => .Open,
+            "closed" => .Closed,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelEntireSearchSearchResponse {
+    pub r#results: Vec<ModelSearchResult>,
+    pub r#total: i32,
+    pub r#page: i32,
+    pub r#timing: ModelSearchTiming,
+    pub r#reranked: Option<bool> = .None,
+    pub r#truncated: Option<bool> = .None,
+    pub r#truncated_types: Option<ModelSearchTypeTruncated> = .None,
+    pub r#counts: Option<ModelSearchTypeCounts> = .None,
+    pub r#returned_counts: Option<ModelSearchTypeCounts> = .None,
+    pub r#counts_lower_bound: Option<ModelSearchTypeCountsLowerBound> = .None,
+    pub r#partial: Option<bool> = .None,
+    pub r#fanout: Option<ModelFanoutStats> = .None,
+    pub r#missing_repos: Option<Vec<str>> = .None,
+    pub r#grouping: Option<ModelEntireSearchSearchResponseGrouping> = .None,
+    pub r#accessible_repos: Option<Vec<ModelAccessibleRepo>> = .None,
+}
+
+impl std.Json for ModelEntireSearchSearchResponse {
+    fn absent() -> ModelEntireSearchSearchResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEntireSearchSearchResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEntireSearchSearchResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEntireSearchSearchResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEntireSearchSearchResponse {
+            r#results: json_required<Vec<ModelSearchResult>>(bytes, offsets, depth, "results", start)?,
+            r#total: json_required<i32>(bytes, offsets, depth, "total", start)?,
+            r#page: json_required<i32>(bytes, offsets, depth, "page", start)?,
+            r#timing: json_required<ModelSearchTiming>(bytes, offsets, depth, "timing", start)?,
+            r#reranked: json_optional<bool>(bytes, offsets, depth, "reranked")?,
+            r#truncated: json_optional<bool>(bytes, offsets, depth, "truncated")?,
+            r#truncated_types: json_optional<ModelSearchTypeTruncated>(bytes, offsets, depth, "truncated_types")?,
+            r#counts: json_optional<ModelSearchTypeCounts>(bytes, offsets, depth, "counts")?,
+            r#returned_counts: json_optional<ModelSearchTypeCounts>(bytes, offsets, depth, "returned_counts")?,
+            r#counts_lower_bound: json_optional<ModelSearchTypeCountsLowerBound>(bytes, offsets, depth, "counts_lower_bound")?,
+            r#partial: json_optional<bool>(bytes, offsets, depth, "partial")?,
+            r#fanout: json_optional<ModelFanoutStats>(bytes, offsets, depth, "fanout")?,
+            r#missing_repos: json_optional<Vec<str>>(bytes, offsets, depth, "missing_repos")?,
+            r#grouping: json_optional<ModelEntireSearchSearchResponseGrouping>(bytes, offsets, depth, "grouping")?,
+            r#accessible_repos: json_optional<Vec<ModelAccessibleRepo>>(bytes, offsets, depth, "accessible_repos")?,
+        }
+    }
+    fn to_json(v: ModelEntireSearchSearchResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#results, "results", mut out, mut at, mut comma)
+        json_write(v.r#total, "total", mut out, mut at, mut comma)
+        json_write(v.r#page, "page", mut out, mut at, mut comma)
+        json_write(v.r#timing, "timing", mut out, mut at, mut comma)
+        json_write_some(v.r#reranked, "reranked", mut out, mut at, mut comma)
+        json_write_some(v.r#truncated, "truncated", mut out, mut at, mut comma)
+        json_write_some(v.r#truncated_types, "truncated_types", mut out, mut at, mut comma)
+        json_write_some(v.r#counts, "counts", mut out, mut at, mut comma)
+        json_write_some(v.r#returned_counts, "returned_counts", mut out, mut at, mut comma)
+        json_write_some(v.r#counts_lower_bound, "counts_lower_bound", mut out, mut at, mut comma)
+        json_write_some(v.r#partial, "partial", mut out, mut at, mut comma)
+        json_write_some(v.r#fanout, "fanout", mut out, mut at, mut comma)
+        json_write_some(v.r#missing_repos, "missing_repos", mut out, mut at, mut comma)
+        json_write_some(v.r#grouping, "grouping", mut out, mut at, mut comma)
+        json_write_some(v.r#accessible_repos, "accessible_repos", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSearchResult {
+    pub r#type: ModelSearchResultType,
+    pub r#data: ModelSearchResultData,
+    pub r#search_meta: ModelSearchMeta,
+}
+
+impl std.Json for ModelSearchResult {
+    fn absent() -> ModelSearchResult fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchResult", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchResult fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchResult fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSearchResult {
+            r#type: json_required<ModelSearchResultType>(bytes, offsets, depth, "type", start)?,
+            r#data: json_required<ModelSearchResultData>(bytes, offsets, depth, "data", start)?,
+            r#search_meta: json_required<ModelSearchMeta>(bytes, offsets, depth, "searchMeta", start)?,
+        }
+    }
+    fn to_json(v: ModelSearchResult, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#data, "data", mut out, mut at, mut comma)
+        json_write(v.r#search_meta, "searchMeta", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSearchResultType {
+    Repo,
+    Checkpoint,
+    Commit,
+    Pr,
+    Session,
+    Trail,
+    Unknown(str),
+}
+
+pub fn ModelSearchResultType.wire(value: ModelSearchResultType) -> str {
+    match value {
+        .Repo => "repo",
+        .Checkpoint => "checkpoint",
+        .Commit => "commit",
+        .Pr => "pr",
+        .Session => "session",
+        .Trail => "trail",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSearchResultType {
+    fn to_json(value: ModelSearchResultType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchResultType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSearchResultType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchResultType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchResultType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "repo" => .Repo,
+            "checkpoint" => .Checkpoint,
+            "commit" => .Commit,
+            "pr" => .Pr,
+            "session" => .Session,
+            "trail" => .Trail,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelSearchResultData {
+    RepoResult(ModelRepoResult),
+    CheckpointResult(ModelCheckpointResult),
+    CommitResult(ModelCommitResult),
+    PRResult(ModelPrResult),
+    SessionResult(ModelSessionResult),
+    TrailResult(ModelTrailResult),
+}
+
+impl std.Json for ModelSearchResultData {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchResultData", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .RepoResult(v) => std.Json.to_json(v, mut out, mut at),
+            .CheckpointResult(v) => std.Json.to_json(v, mut out, mut at),
+            .CommitResult(v) => std.Json.to_json(v, mut out, mut at),
+            .PRResult(v) => std.Json.to_json(v, mut out, mut at),
+            .SessionResult(v) => std.Json.to_json(v, mut out, mut at),
+            .TrailResult(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelSearchResultData>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let chosen_0: Option<ModelSearchResultData> = .None
+            if (try c.decode<ModelRepoResult>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelSearchResultData", found: .Other } }
+                chosen_0 = .Some(.RepoResult(move v))
+            }
+            if (try c.decode<ModelCheckpointResult>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelSearchResultData", found: .Other } }
+                chosen_0 = .Some(.CheckpointResult(move v))
+            }
+            if (try c.decode<ModelCommitResult>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelSearchResultData", found: .Other } }
+                chosen_0 = .Some(.CommitResult(move v))
+            }
+            if (try c.decode<ModelPrResult>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelSearchResultData", found: .Other } }
+                chosen_0 = .Some(.PRResult(move v))
+            }
+            if (try c.decode<ModelSessionResult>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelSearchResultData", found: .Other } }
+                chosen_0 = .Some(.SessionResult(move v))
+            }
+            if (try c.decode<ModelTrailResult>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelSearchResultData", found: .Other } }
+                chosen_0 = .Some(.TrailResult(move v))
+            }
+            if move chosen_0 is .Some(v) { at = end; return move v }
+        }
+        fail std.json.Bad { at, expected: "ModelSearchResultData", found: .Other }
+    }
+}
+
+pub struct ModelRepoResult {
+    pub r#id: str,
+    pub r#github_repo_id: i32,
+    pub r#org: str,
+    pub r#name: str,
+    pub r#full_name: str,
+    pub r#provider: ModelRepoResultProvider,
+    pub r#description: Option<Option<str>> = .None,
+    pub r#checkpoint_count: i32,
+}
+
+impl std.Json for ModelRepoResult {
+    fn absent() -> ModelRepoResult fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRepoResult", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRepoResult fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRepoResult fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelRepoResult {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#github_repo_id: json_required<i32>(bytes, offsets, depth, "githubRepoId", start)?,
+            r#org: json_required<str>(bytes, offsets, depth, "org", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#full_name: json_required<str>(bytes, offsets, depth, "fullName", start)?,
+            r#provider: json_required<ModelRepoResultProvider>(bytes, offsets, depth, "provider", start)?,
+            r#description: json_present<Option<str>>(bytes, offsets, depth, "description")?,
+            r#checkpoint_count: json_required<i32>(bytes, offsets, depth, "checkpointCount", start)?,
+        }
+    }
+    fn to_json(v: ModelRepoResult, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#github_repo_id, "githubRepoId", mut out, mut at, mut comma)
+        json_write(v.r#org, "org", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#full_name, "fullName", mut out, mut at, mut comma)
+        json_write(v.r#provider, "provider", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#checkpoint_count, "checkpointCount", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelRepoResultProvider {
+    Github,
+    Entire,
+    Unknown(str),
+}
+
+pub fn ModelRepoResultProvider.wire(value: ModelRepoResultProvider) -> str {
+    match value {
+        .Github => "github",
+        .Entire => "entire",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelRepoResultProvider {
+    fn to_json(value: ModelRepoResultProvider, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRepoResultProvider fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelRepoResultProvider fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRepoResultProvider", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRepoResultProvider fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "github" => .Github,
+            "entire" => .Entire,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCheckpointResult {
+    pub r#id: str,
+    pub r#prompt: str,
+    pub r#commit_message: Option<Option<str>> = .None,
+    pub r#commit_subject: Option<Option<str>> = .None,
+    pub r#commit_sha: Option<Option<str>> = .None,
+    pub r#branch: str,
+    pub r#org: str,
+    pub r#repo: str,
+    pub r#provider: ModelCheckpointResultProvider,
+    pub r#author: str,
+    pub r#author_username: Option<Option<str>> = .None,
+    pub r#created_at: str,
+    pub r#files_touched: Vec<str>,
+    pub r#session_id: Option<Option<str>> = .None,
+}
+
+impl std.Json for ModelCheckpointResult {
+    fn absent() -> ModelCheckpointResult fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCheckpointResult", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCheckpointResult fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCheckpointResult fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCheckpointResult {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#prompt: json_required<str>(bytes, offsets, depth, "prompt", start)?,
+            r#commit_message: json_present<Option<str>>(bytes, offsets, depth, "commitMessage")?,
+            r#commit_subject: json_present<Option<str>>(bytes, offsets, depth, "commitSubject")?,
+            r#commit_sha: json_present<Option<str>>(bytes, offsets, depth, "commitSha")?,
+            r#branch: json_required<str>(bytes, offsets, depth, "branch", start)?,
+            r#org: json_required<str>(bytes, offsets, depth, "org", start)?,
+            r#repo: json_required<str>(bytes, offsets, depth, "repo", start)?,
+            r#provider: json_required<ModelCheckpointResultProvider>(bytes, offsets, depth, "provider", start)?,
+            r#author: json_required<str>(bytes, offsets, depth, "author", start)?,
+            r#author_username: json_present<Option<str>>(bytes, offsets, depth, "authorUsername")?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "createdAt", start)?,
+            r#files_touched: json_required<Vec<str>>(bytes, offsets, depth, "filesTouched", start)?,
+            r#session_id: json_present<Option<str>>(bytes, offsets, depth, "sessionId")?,
+        }
+    }
+    fn to_json(v: ModelCheckpointResult, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#prompt, "prompt", mut out, mut at, mut comma)
+        json_write_some(v.r#commit_message, "commitMessage", mut out, mut at, mut comma)
+        json_write_some(v.r#commit_subject, "commitSubject", mut out, mut at, mut comma)
+        json_write_some(v.r#commit_sha, "commitSha", mut out, mut at, mut comma)
+        json_write(v.r#branch, "branch", mut out, mut at, mut comma)
+        json_write(v.r#org, "org", mut out, mut at, mut comma)
+        json_write(v.r#repo, "repo", mut out, mut at, mut comma)
+        json_write(v.r#provider, "provider", mut out, mut at, mut comma)
+        json_write(v.r#author, "author", mut out, mut at, mut comma)
+        json_write_some(v.r#author_username, "authorUsername", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write(v.r#files_touched, "filesTouched", mut out, mut at, mut comma)
+        json_write_some(v.r#session_id, "sessionId", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCheckpointResultProvider {
+    Github,
+    Entire,
+    Unknown(str),
+}
+
+pub fn ModelCheckpointResultProvider.wire(value: ModelCheckpointResultProvider) -> str {
+    match value {
+        .Github => "github",
+        .Entire => "entire",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCheckpointResultProvider {
+    fn to_json(value: ModelCheckpointResultProvider, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCheckpointResultProvider fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCheckpointResultProvider fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCheckpointResultProvider", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCheckpointResultProvider fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "github" => .Github,
+            "entire" => .Entire,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCommitResult {
+    pub r#id: str,
+    pub r#commit_sha: str,
+    pub r#commit_message: str,
+    pub r#commit_subject: str,
+    pub r#branch: str,
+    pub r#org: str,
+    pub r#repo: str,
+    pub r#provider: ModelCommitResultProvider,
+    pub r#author: str,
+    pub r#author_username: Option<Option<str>> = .None,
+    pub r#created_at: str,
+    pub r#additions: i32,
+    pub r#deletions: i32,
+    pub r#files_changed: i32,
+    pub r#html_url: Option<Option<str>> = .None,
+}
+
+impl std.Json for ModelCommitResult {
+    fn absent() -> ModelCommitResult fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCommitResult", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCommitResult fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCommitResult fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCommitResult {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#commit_sha: json_required<str>(bytes, offsets, depth, "commitSha", start)?,
+            r#commit_message: json_required<str>(bytes, offsets, depth, "commitMessage", start)?,
+            r#commit_subject: json_required<str>(bytes, offsets, depth, "commitSubject", start)?,
+            r#branch: json_required<str>(bytes, offsets, depth, "branch", start)?,
+            r#org: json_required<str>(bytes, offsets, depth, "org", start)?,
+            r#repo: json_required<str>(bytes, offsets, depth, "repo", start)?,
+            r#provider: json_required<ModelCommitResultProvider>(bytes, offsets, depth, "provider", start)?,
+            r#author: json_required<str>(bytes, offsets, depth, "author", start)?,
+            r#author_username: json_present<Option<str>>(bytes, offsets, depth, "authorUsername")?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "createdAt", start)?,
+            r#additions: json_required<i32>(bytes, offsets, depth, "additions", start)?,
+            r#deletions: json_required<i32>(bytes, offsets, depth, "deletions", start)?,
+            r#files_changed: json_required<i32>(bytes, offsets, depth, "filesChanged", start)?,
+            r#html_url: json_present<Option<str>>(bytes, offsets, depth, "htmlUrl")?,
+        }
+    }
+    fn to_json(v: ModelCommitResult, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#commit_sha, "commitSha", mut out, mut at, mut comma)
+        json_write(v.r#commit_message, "commitMessage", mut out, mut at, mut comma)
+        json_write(v.r#commit_subject, "commitSubject", mut out, mut at, mut comma)
+        json_write(v.r#branch, "branch", mut out, mut at, mut comma)
+        json_write(v.r#org, "org", mut out, mut at, mut comma)
+        json_write(v.r#repo, "repo", mut out, mut at, mut comma)
+        json_write(v.r#provider, "provider", mut out, mut at, mut comma)
+        json_write(v.r#author, "author", mut out, mut at, mut comma)
+        json_write_some(v.r#author_username, "authorUsername", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write(v.r#additions, "additions", mut out, mut at, mut comma)
+        json_write(v.r#deletions, "deletions", mut out, mut at, mut comma)
+        json_write(v.r#files_changed, "filesChanged", mut out, mut at, mut comma)
+        json_write_some(v.r#html_url, "htmlUrl", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCommitResultProvider {
+    Github,
+    Entire,
+    Unknown(str),
+}
+
+pub fn ModelCommitResultProvider.wire(value: ModelCommitResultProvider) -> str {
+    match value {
+        .Github => "github",
+        .Entire => "entire",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCommitResultProvider {
+    fn to_json(value: ModelCommitResultProvider, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCommitResultProvider fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCommitResultProvider fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCommitResultProvider", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCommitResultProvider fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "github" => .Github,
+            "entire" => .Entire,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelPrResult {
+    pub r#id: str,
+    pub r#github_pr_id: i32,
+    pub r#number: i32,
+    pub r#title: str,
+    pub r#html_url: Option<Option<str>> = .None,
+    pub r#state: str,
+    pub r#draft: bool,
+    pub r#head_branch: Option<Option<str>> = .None,
+    pub r#user_login: Option<Option<str>> = .None,
+    pub r#org: str,
+    pub r#repo: str,
+    pub r#provider: ModelPrResultProvider,
+    pub r#created_at: str,
+    pub r#merged_at: Option<Option<str>> = .None,
+}
+
+impl std.Json for ModelPrResult {
+    fn absent() -> ModelPrResult fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPrResult", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPrResult fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPrResult fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPrResult {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#github_pr_id: json_required<i32>(bytes, offsets, depth, "githubPrId", start)?,
+            r#number: json_required<i32>(bytes, offsets, depth, "number", start)?,
+            r#title: json_required<str>(bytes, offsets, depth, "title", start)?,
+            r#html_url: json_present<Option<str>>(bytes, offsets, depth, "htmlUrl")?,
+            r#state: json_required<str>(bytes, offsets, depth, "state", start)?,
+            r#draft: json_required<bool>(bytes, offsets, depth, "draft", start)?,
+            r#head_branch: json_present<Option<str>>(bytes, offsets, depth, "headBranch")?,
+            r#user_login: json_present<Option<str>>(bytes, offsets, depth, "userLogin")?,
+            r#org: json_required<str>(bytes, offsets, depth, "org", start)?,
+            r#repo: json_required<str>(bytes, offsets, depth, "repo", start)?,
+            r#provider: json_required<ModelPrResultProvider>(bytes, offsets, depth, "provider", start)?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "createdAt", start)?,
+            r#merged_at: json_present<Option<str>>(bytes, offsets, depth, "mergedAt")?,
+        }
+    }
+    fn to_json(v: ModelPrResult, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#github_pr_id, "githubPrId", mut out, mut at, mut comma)
+        json_write(v.r#number, "number", mut out, mut at, mut comma)
+        json_write(v.r#title, "title", mut out, mut at, mut comma)
+        json_write_some(v.r#html_url, "htmlUrl", mut out, mut at, mut comma)
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        json_write(v.r#draft, "draft", mut out, mut at, mut comma)
+        json_write_some(v.r#head_branch, "headBranch", mut out, mut at, mut comma)
+        json_write_some(v.r#user_login, "userLogin", mut out, mut at, mut comma)
+        json_write(v.r#org, "org", mut out, mut at, mut comma)
+        json_write(v.r#repo, "repo", mut out, mut at, mut comma)
+        json_write(v.r#provider, "provider", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#merged_at, "mergedAt", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelPrResultProvider {
+    Github,
+    Entire,
+    Unknown(str),
+}
+
+pub fn ModelPrResultProvider.wire(value: ModelPrResultProvider) -> str {
+    match value {
+        .Github => "github",
+        .Entire => "entire",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPrResultProvider {
+    fn to_json(value: ModelPrResultProvider, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPrResultProvider fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPrResultProvider fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPrResultProvider", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPrResultProvider fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "github" => .Github,
+            "entire" => .Entire,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelSessionResult {
+    pub r#session_id: str,
+    pub r#commit_sha: Option<Option<str>> = .None,
+    pub r#display_name: str,
+    pub r#prompt: Option<Option<str>> = .None,
+    pub r#agent: Option<Option<str>> = .None,
+    pub r#model: Option<Option<str>> = .None,
+    pub r#step_count: i32,
+    pub r#org: str,
+    pub r#repo: str,
+    pub r#provider: ModelSessionResultProvider,
+    pub r#branch: Option<Option<str>> = .None,
+    pub r#author_username: Option<Option<str>> = .None,
+    pub r#created_at: str,
+    pub r#checkpoint_count: Option<Option<i32>> = .None,
+    pub r#kind: Option<Option<str>> = .None,
+    pub r#is_public: Option<Option<bool>> = .None,
+}
+
+impl std.Json for ModelSessionResult {
+    fn absent() -> ModelSessionResult fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSessionResult", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSessionResult fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSessionResult fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSessionResult {
+            r#session_id: json_required<str>(bytes, offsets, depth, "sessionId", start)?,
+            r#commit_sha: json_present<Option<str>>(bytes, offsets, depth, "commitSha")?,
+            r#display_name: json_required<str>(bytes, offsets, depth, "displayName", start)?,
+            r#prompt: json_present<Option<str>>(bytes, offsets, depth, "prompt")?,
+            r#agent: json_present<Option<str>>(bytes, offsets, depth, "agent")?,
+            r#model: json_present<Option<str>>(bytes, offsets, depth, "model")?,
+            r#step_count: json_required<i32>(bytes, offsets, depth, "stepCount", start)?,
+            r#org: json_required<str>(bytes, offsets, depth, "org", start)?,
+            r#repo: json_required<str>(bytes, offsets, depth, "repo", start)?,
+            r#provider: json_required<ModelSessionResultProvider>(bytes, offsets, depth, "provider", start)?,
+            r#branch: json_present<Option<str>>(bytes, offsets, depth, "branch")?,
+            r#author_username: json_present<Option<str>>(bytes, offsets, depth, "authorUsername")?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "createdAt", start)?,
+            r#checkpoint_count: json_present<Option<i32>>(bytes, offsets, depth, "checkpointCount")?,
+            r#kind: json_present<Option<str>>(bytes, offsets, depth, "kind")?,
+            r#is_public: json_present<Option<bool>>(bytes, offsets, depth, "isPublic")?,
+        }
+    }
+    fn to_json(v: ModelSessionResult, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#session_id, "sessionId", mut out, mut at, mut comma)
+        json_write_some(v.r#commit_sha, "commitSha", mut out, mut at, mut comma)
+        json_write(v.r#display_name, "displayName", mut out, mut at, mut comma)
+        json_write_some(v.r#prompt, "prompt", mut out, mut at, mut comma)
+        json_write_some(v.r#agent, "agent", mut out, mut at, mut comma)
+        json_write_some(v.r#model, "model", mut out, mut at, mut comma)
+        json_write(v.r#step_count, "stepCount", mut out, mut at, mut comma)
+        json_write(v.r#org, "org", mut out, mut at, mut comma)
+        json_write(v.r#repo, "repo", mut out, mut at, mut comma)
+        json_write(v.r#provider, "provider", mut out, mut at, mut comma)
+        json_write_some(v.r#branch, "branch", mut out, mut at, mut comma)
+        json_write_some(v.r#author_username, "authorUsername", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#checkpoint_count, "checkpointCount", mut out, mut at, mut comma)
+        json_write_some(v.r#kind, "kind", mut out, mut at, mut comma)
+        json_write_some(v.r#is_public, "isPublic", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSessionResultProvider {
+    Github,
+    Entire,
+    Unknown(str),
+}
+
+pub fn ModelSessionResultProvider.wire(value: ModelSessionResultProvider) -> str {
+    match value {
+        .Github => "github",
+        .Entire => "entire",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSessionResultProvider {
+    fn to_json(value: ModelSessionResultProvider, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSessionResultProvider fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSessionResultProvider fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSessionResultProvider", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSessionResultProvider fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "github" => .Github,
+            "entire" => .Entire,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelTrailResult {
+    pub r#project_trail: Option<ModelTrailResultProjectTrail>,
+    pub r#changes: Vec<ModelTrailChange>,
+    pub r#changes_complete: bool,
+}
+
+impl std.Json for ModelTrailResult {
+    fn absent() -> ModelTrailResult fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTrailResult", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTrailResult fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTrailResult fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTrailResult {
+            r#project_trail: json_required<Option<ModelTrailResultProjectTrail>>(bytes, offsets, depth, "projectTrail", start)?,
+            r#changes: json_required<Vec<ModelTrailChange>>(bytes, offsets, depth, "changes", start)?,
+            r#changes_complete: json_required<bool>(bytes, offsets, depth, "changesComplete", start)?,
+        }
+    }
+    fn to_json(v: ModelTrailResult, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#project_trail, "projectTrail", mut out, mut at, mut comma)
+        json_write(v.r#changes, "changes", mut out, mut at, mut comma)
+        json_write(v.r#changes_complete, "changesComplete", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTrailResultProjectTrail {
+    pub r#id: str,
+    pub r#number: i32,
+    pub r#status: Option<ModelTrailResultProjectTrailStatus> = .None,
+    pub r#title: str,
+    pub r#body: str,
+    pub r#body_truncated: bool,
+}
+
+impl std.Json for ModelTrailResultProjectTrail {
+    fn absent() -> ModelTrailResultProjectTrail fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTrailResultProjectTrail", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTrailResultProjectTrail fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTrailResultProjectTrail fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTrailResultProjectTrail {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#number: json_required<i32>(bytes, offsets, depth, "number", start)?,
+            r#status: json_optional<ModelTrailResultProjectTrailStatus>(bytes, offsets, depth, "status")?,
+            r#title: json_required<str>(bytes, offsets, depth, "title", start)?,
+            r#body: json_required<str>(bytes, offsets, depth, "body", start)?,
+            r#body_truncated: json_required<bool>(bytes, offsets, depth, "bodyTruncated", start)?,
+        }
+    }
+    fn to_json(v: ModelTrailResultProjectTrail, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#number, "number", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#title, "title", mut out, mut at, mut comma)
+        json_write(v.r#body, "body", mut out, mut at, mut comma)
+        json_write(v.r#body_truncated, "bodyTruncated", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelTrailResultProjectTrailStatus {
+    Open,
+    Closed,
+    Unknown(str),
+}
+
+pub fn ModelTrailResultProjectTrailStatus.wire(value: ModelTrailResultProjectTrailStatus) -> str {
+    match value {
+        .Open => "open",
+        .Closed => "closed",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelTrailResultProjectTrailStatus {
+    fn to_json(value: ModelTrailResultProjectTrailStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTrailResultProjectTrailStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelTrailResultProjectTrailStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTrailResultProjectTrailStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTrailResultProjectTrailStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "open" => .Open,
+            "closed" => .Closed,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelTrailChange {
+    pub r#id: str,
+    pub r#number: i32,
+    pub r#title: str,
+    pub r#html_url: str,
+    pub r#status: ModelTrailChangeStatus,
+    pub r#branch: Option<str> = .None,
+    pub r#base: Option<str> = .None,
+    pub r#head_sha: Option<str> = .None,
+    pub r#merged_at: Option<Option<str>> = .None,
+    pub r#author: ModelTrailChangeAuthor,
+    pub r#org: Option<str> = .None,
+    pub r#repo: str,
+    pub r#provider: Option<ModelTrailChangeProvider> = .None,
+    pub r#repo_id: Option<str> = .None,
+    pub r#created_at: Option<str> = .None,
+    pub r#files_touched: Option<Vec<str>> = .None,
+    pub r#files_touched_complete: Option<bool> = .None,
+    pub r#commit_shas: Option<Vec<str>> = .None,
+    pub r#checkpoint_ids: Option<Vec<str>> = .None,
+    pub r#links_complete: Option<bool> = .None,
+    pub r#matched_sections: Vec<ModelTrailChangeMatchedSectionsItem>,
+    pub r#search_meta: ModelSearchMeta,
+}
+
+impl std.Json for ModelTrailChange {
+    fn absent() -> ModelTrailChange fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTrailChange", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTrailChange fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTrailChange fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTrailChange {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#number: json_required<i32>(bytes, offsets, depth, "number", start)?,
+            r#title: json_required<str>(bytes, offsets, depth, "title", start)?,
+            r#html_url: json_required<str>(bytes, offsets, depth, "htmlUrl", start)?,
+            r#status: json_required<ModelTrailChangeStatus>(bytes, offsets, depth, "status", start)?,
+            r#branch: json_optional<str>(bytes, offsets, depth, "branch")?,
+            r#base: json_optional<str>(bytes, offsets, depth, "base")?,
+            r#head_sha: json_optional<str>(bytes, offsets, depth, "headSha")?,
+            r#merged_at: json_present<Option<str>>(bytes, offsets, depth, "mergedAt")?,
+            r#author: json_required<ModelTrailChangeAuthor>(bytes, offsets, depth, "author", start)?,
+            r#org: json_optional<str>(bytes, offsets, depth, "org")?,
+            r#repo: json_required<str>(bytes, offsets, depth, "repo", start)?,
+            r#provider: json_optional<ModelTrailChangeProvider>(bytes, offsets, depth, "provider")?,
+            r#repo_id: json_optional<str>(bytes, offsets, depth, "repoId")?,
+            r#created_at: json_optional<str>(bytes, offsets, depth, "createdAt")?,
+            r#files_touched: json_optional<Vec<str>>(bytes, offsets, depth, "filesTouched")?,
+            r#files_touched_complete: json_optional<bool>(bytes, offsets, depth, "filesTouchedComplete")?,
+            r#commit_shas: json_optional<Vec<str>>(bytes, offsets, depth, "commitShas")?,
+            r#checkpoint_ids: json_optional<Vec<str>>(bytes, offsets, depth, "checkpointIds")?,
+            r#links_complete: json_optional<bool>(bytes, offsets, depth, "linksComplete")?,
+            r#matched_sections: json_required<Vec<ModelTrailChangeMatchedSectionsItem>>(bytes, offsets, depth, "matchedSections", start)?,
+            r#search_meta: json_required<ModelSearchMeta>(bytes, offsets, depth, "searchMeta", start)?,
+        }
+    }
+    fn to_json(v: ModelTrailChange, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#number, "number", mut out, mut at, mut comma)
+        json_write(v.r#title, "title", mut out, mut at, mut comma)
+        json_write(v.r#html_url, "htmlUrl", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#branch, "branch", mut out, mut at, mut comma)
+        json_write_some(v.r#base, "base", mut out, mut at, mut comma)
+        json_write_some(v.r#head_sha, "headSha", mut out, mut at, mut comma)
+        json_write_some(v.r#merged_at, "mergedAt", mut out, mut at, mut comma)
+        json_write(v.r#author, "author", mut out, mut at, mut comma)
+        json_write_some(v.r#org, "org", mut out, mut at, mut comma)
+        json_write(v.r#repo, "repo", mut out, mut at, mut comma)
+        json_write_some(v.r#provider, "provider", mut out, mut at, mut comma)
+        json_write_some(v.r#repo_id, "repoId", mut out, mut at, mut comma)
+        json_write_some(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#files_touched, "filesTouched", mut out, mut at, mut comma)
+        json_write_some(v.r#files_touched_complete, "filesTouchedComplete", mut out, mut at, mut comma)
+        json_write_some(v.r#commit_shas, "commitShas", mut out, mut at, mut comma)
+        json_write_some(v.r#checkpoint_ids, "checkpointIds", mut out, mut at, mut comma)
+        json_write_some(v.r#links_complete, "linksComplete", mut out, mut at, mut comma)
+        json_write(v.r#matched_sections, "matchedSections", mut out, mut at, mut comma)
+        json_write(v.r#search_meta, "searchMeta", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelTrailChangeStatus {
+    Draft,
+    Open,
+    Closed,
+    Merged,
+    Unknown(str),
+}
+
+pub fn ModelTrailChangeStatus.wire(value: ModelTrailChangeStatus) -> str {
+    match value {
+        .Draft => "draft",
+        .Open => "open",
+        .Closed => "closed",
+        .Merged => "merged",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelTrailChangeStatus {
+    fn to_json(value: ModelTrailChangeStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTrailChangeStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelTrailChangeStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTrailChangeStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTrailChangeStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "draft" => .Draft,
+            "open" => .Open,
+            "closed" => .Closed,
+            "merged" => .Merged,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelTrailChangeAuthor {
+    pub r#account_id: Option<str> = .None,
+    pub r#login: Option<str> = .None,
+}
+
+impl std.Json for ModelTrailChangeAuthor {
+    fn absent() -> ModelTrailChangeAuthor fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTrailChangeAuthor", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTrailChangeAuthor fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTrailChangeAuthor fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTrailChangeAuthor {
+            r#account_id: json_optional<str>(bytes, offsets, depth, "accountId")?,
+            r#login: json_optional<str>(bytes, offsets, depth, "login")?,
+        }
+    }
+    fn to_json(v: ModelTrailChangeAuthor, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#account_id, "accountId", mut out, mut at, mut comma)
+        json_write_some(v.r#login, "login", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelTrailChangeProvider {
+    Github,
+    Entire,
+    Unknown(str),
+}
+
+pub fn ModelTrailChangeProvider.wire(value: ModelTrailChangeProvider) -> str {
+    match value {
+        .Github => "github",
+        .Entire => "entire",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelTrailChangeProvider {
+    fn to_json(value: ModelTrailChangeProvider, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTrailChangeProvider fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelTrailChangeProvider fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTrailChangeProvider", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTrailChangeProvider fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "github" => .Github,
+            "entire" => .Entire,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelTrailChangeMatchedSectionsItem {
+    pub r#section: ModelTrailChangeMatchedSectionsItemSection,
+    pub r#snippet: str,
+    pub r#score: f64,
+}
+
+impl std.Json for ModelTrailChangeMatchedSectionsItem {
+    fn absent() -> ModelTrailChangeMatchedSectionsItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTrailChangeMatchedSectionsItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTrailChangeMatchedSectionsItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTrailChangeMatchedSectionsItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTrailChangeMatchedSectionsItem {
+            r#section: json_required<ModelTrailChangeMatchedSectionsItemSection>(bytes, offsets, depth, "section", start)?,
+            r#snippet: json_required<str>(bytes, offsets, depth, "snippet", start)?,
+            r#score: json_required<f64>(bytes, offsets, depth, "score", start)?,
+        }
+    }
+    fn to_json(v: ModelTrailChangeMatchedSectionsItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#section, "section", mut out, mut at, mut comma)
+        json_write(v.r#snippet, "snippet", mut out, mut at, mut comma)
+        json_write(v.r#score, "score", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelTrailChangeMatchedSectionsItemSection {
+    Title,
+    Body,
+    Discussion,
+    Unknown(str),
+}
+
+pub fn ModelTrailChangeMatchedSectionsItemSection.wire(value: ModelTrailChangeMatchedSectionsItemSection) -> str {
+    match value {
+        .Title => "title",
+        .Body => "body",
+        .Discussion => "discussion",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelTrailChangeMatchedSectionsItemSection {
+    fn to_json(value: ModelTrailChangeMatchedSectionsItemSection, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTrailChangeMatchedSectionsItemSection fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelTrailChangeMatchedSectionsItemSection fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTrailChangeMatchedSectionsItemSection", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTrailChangeMatchedSectionsItemSection fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "title" => .Title,
+            "body" => .Body,
+            "discussion" => .Discussion,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelSearchMeta {
+    pub r#match_type: ModelSearchMetaMatchType,
+    pub r#score: f64,
+    pub r#tier: i32,
+    pub r#snippet: Option<str> = .None,
+    pub r#rerank_score: Option<f64> = .None,
+    pub r#bm25_score: Option<f64> = .None,
+    pub r#ann_score: Option<f64> = .None,
+    pub r#bm25_rank: Option<i32> = .None,
+    pub r#ann_rank: Option<i32> = .None,
+    pub r#projected: Option<bool> = .None,
+    pub r#matched_in: Option<ModelSearchMetaMatchedIn> = .None,
+}
+
+impl std.Json for ModelSearchMeta {
+    fn absent() -> ModelSearchMeta fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchMeta", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchMeta fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchMeta fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSearchMeta {
+            r#match_type: json_required<ModelSearchMetaMatchType>(bytes, offsets, depth, "matchType", start)?,
+            r#score: json_required<f64>(bytes, offsets, depth, "score", start)?,
+            r#tier: json_required<i32>(bytes, offsets, depth, "tier", start)?,
+            r#snippet: json_optional<str>(bytes, offsets, depth, "snippet")?,
+            r#rerank_score: json_optional<f64>(bytes, offsets, depth, "rerankScore")?,
+            r#bm25_score: json_optional<f64>(bytes, offsets, depth, "bm25Score")?,
+            r#ann_score: json_optional<f64>(bytes, offsets, depth, "annScore")?,
+            r#bm25_rank: json_optional<i32>(bytes, offsets, depth, "bm25Rank")?,
+            r#ann_rank: json_optional<i32>(bytes, offsets, depth, "annRank")?,
+            r#projected: json_optional<bool>(bytes, offsets, depth, "projected")?,
+            r#matched_in: json_optional<ModelSearchMetaMatchedIn>(bytes, offsets, depth, "matchedIn")?,
+        }
+    }
+    fn to_json(v: ModelSearchMeta, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#match_type, "matchType", mut out, mut at, mut comma)
+        json_write(v.r#score, "score", mut out, mut at, mut comma)
+        json_write(v.r#tier, "tier", mut out, mut at, mut comma)
+        json_write_some(v.r#snippet, "snippet", mut out, mut at, mut comma)
+        json_write_some(v.r#rerank_score, "rerankScore", mut out, mut at, mut comma)
+        json_write_some(v.r#bm25_score, "bm25Score", mut out, mut at, mut comma)
+        json_write_some(v.r#ann_score, "annScore", mut out, mut at, mut comma)
+        json_write_some(v.r#bm25_rank, "bm25Rank", mut out, mut at, mut comma)
+        json_write_some(v.r#ann_rank, "annRank", mut out, mut at, mut comma)
+        json_write_some(v.r#projected, "projected", mut out, mut at, mut comma)
+        json_write_some(v.r#matched_in, "matchedIn", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSearchMetaMatchType {
+    Keyword,
+    Semantic,
+    Both,
+    Exact,
+    Filter,
+    Unknown(str),
+}
+
+pub fn ModelSearchMetaMatchType.wire(value: ModelSearchMetaMatchType) -> str {
+    match value {
+        .Keyword => "keyword",
+        .Semantic => "semantic",
+        .Both => "both",
+        .Exact => "exact",
+        .Filter => "filter",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSearchMetaMatchType {
+    fn to_json(value: ModelSearchMetaMatchType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchMetaMatchType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSearchMetaMatchType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchMetaMatchType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchMetaMatchType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "keyword" => .Keyword,
+            "semantic" => .Semantic,
+            "both" => .Both,
+            "exact" => .Exact,
+            "filter" => .Filter,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelSearchMetaMatchedIn {
+    Title,
+    Transcript,
+    Both,
+    Unknown(str),
+}
+
+pub fn ModelSearchMetaMatchedIn.wire(value: ModelSearchMetaMatchedIn) -> str {
+    match value {
+        .Title => "title",
+        .Transcript => "transcript",
+        .Both => "both",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSearchMetaMatchedIn {
+    fn to_json(value: ModelSearchMetaMatchedIn, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchMetaMatchedIn fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSearchMetaMatchedIn fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchMetaMatchedIn", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchMetaMatchedIn fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "title" => .Title,
+            "transcript" => .Transcript,
+            "both" => .Both,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelSearchTiming {
+    pub r#total_ms: i32,
+    pub r#keyword_ms: Option<Option<i32>> = .None,
+    pub r#embedding_ms: Option<Option<i32>> = .None,
+    pub r#vector_ms: Option<Option<i32>> = .None,
+    pub r#rerank_ms: Option<Option<i32>> = .None,
+    pub r#fanout_ms: Option<Option<i32>> = .None,
+    pub r#session_hydration_ms: Option<Option<i32>> = .None,
+    pub r#session_names_ms: Option<Option<i32>> = .None,
+}
+
+impl std.Json for ModelSearchTiming {
+    fn absent() -> ModelSearchTiming fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchTiming", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchTiming fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchTiming fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSearchTiming {
+            r#total_ms: json_required<i32>(bytes, offsets, depth, "total_ms", start)?,
+            r#keyword_ms: json_present<Option<i32>>(bytes, offsets, depth, "keyword_ms")?,
+            r#embedding_ms: json_present<Option<i32>>(bytes, offsets, depth, "embedding_ms")?,
+            r#vector_ms: json_present<Option<i32>>(bytes, offsets, depth, "vector_ms")?,
+            r#rerank_ms: json_present<Option<i32>>(bytes, offsets, depth, "rerank_ms")?,
+            r#fanout_ms: json_present<Option<i32>>(bytes, offsets, depth, "fanout_ms")?,
+            r#session_hydration_ms: json_present<Option<i32>>(bytes, offsets, depth, "session_hydration_ms")?,
+            r#session_names_ms: json_present<Option<i32>>(bytes, offsets, depth, "session_names_ms")?,
+        }
+    }
+    fn to_json(v: ModelSearchTiming, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#total_ms, "total_ms", mut out, mut at, mut comma)
+        json_write_some(v.r#keyword_ms, "keyword_ms", mut out, mut at, mut comma)
+        json_write_some(v.r#embedding_ms, "embedding_ms", mut out, mut at, mut comma)
+        json_write_some(v.r#vector_ms, "vector_ms", mut out, mut at, mut comma)
+        json_write_some(v.r#rerank_ms, "rerank_ms", mut out, mut at, mut comma)
+        json_write_some(v.r#fanout_ms, "fanout_ms", mut out, mut at, mut comma)
+        json_write_some(v.r#session_hydration_ms, "session_hydration_ms", mut out, mut at, mut comma)
+        json_write_some(v.r#session_names_ms, "session_names_ms", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSearchTypeTruncated {
+    pub r#repos: Option<bool> = .None,
+    pub r#checkpoints: Option<bool> = .None,
+    pub r#commits: Option<bool> = .None,
+    pub r#prs: Option<bool> = .None,
+    pub r#sessions: Option<bool> = .None,
+    pub r#trails: Option<bool> = .None,
+}
+
+impl std.Json for ModelSearchTypeTruncated {
+    fn absent() -> ModelSearchTypeTruncated fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchTypeTruncated", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchTypeTruncated fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchTypeTruncated fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSearchTypeTruncated {
+            r#repos: json_optional<bool>(bytes, offsets, depth, "repos")?,
+            r#checkpoints: json_optional<bool>(bytes, offsets, depth, "checkpoints")?,
+            r#commits: json_optional<bool>(bytes, offsets, depth, "commits")?,
+            r#prs: json_optional<bool>(bytes, offsets, depth, "prs")?,
+            r#sessions: json_optional<bool>(bytes, offsets, depth, "sessions")?,
+            r#trails: json_optional<bool>(bytes, offsets, depth, "trails")?,
+        }
+    }
+    fn to_json(v: ModelSearchTypeTruncated, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#repos, "repos", mut out, mut at, mut comma)
+        json_write_some(v.r#checkpoints, "checkpoints", mut out, mut at, mut comma)
+        json_write_some(v.r#commits, "commits", mut out, mut at, mut comma)
+        json_write_some(v.r#prs, "prs", mut out, mut at, mut comma)
+        json_write_some(v.r#sessions, "sessions", mut out, mut at, mut comma)
+        json_write_some(v.r#trails, "trails", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSearchTypeCounts {
+    pub r#repos: Option<i32> = .None,
+    pub r#checkpoints: Option<i32> = .None,
+    pub r#commits: Option<i32> = .None,
+    pub r#prs: Option<i32> = .None,
+    pub r#sessions: Option<i32> = .None,
+    pub r#trails: Option<i32> = .None,
+}
+
+impl std.Json for ModelSearchTypeCounts {
+    fn absent() -> ModelSearchTypeCounts fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchTypeCounts", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchTypeCounts fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchTypeCounts fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSearchTypeCounts {
+            r#repos: json_optional<i32>(bytes, offsets, depth, "repos")?,
+            r#checkpoints: json_optional<i32>(bytes, offsets, depth, "checkpoints")?,
+            r#commits: json_optional<i32>(bytes, offsets, depth, "commits")?,
+            r#prs: json_optional<i32>(bytes, offsets, depth, "prs")?,
+            r#sessions: json_optional<i32>(bytes, offsets, depth, "sessions")?,
+            r#trails: json_optional<i32>(bytes, offsets, depth, "trails")?,
+        }
+    }
+    fn to_json(v: ModelSearchTypeCounts, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#repos, "repos", mut out, mut at, mut comma)
+        json_write_some(v.r#checkpoints, "checkpoints", mut out, mut at, mut comma)
+        json_write_some(v.r#commits, "commits", mut out, mut at, mut comma)
+        json_write_some(v.r#prs, "prs", mut out, mut at, mut comma)
+        json_write_some(v.r#sessions, "sessions", mut out, mut at, mut comma)
+        json_write_some(v.r#trails, "trails", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSearchTypeCountsLowerBound {
+    pub r#repos: Option<bool> = .None,
+    pub r#checkpoints: Option<bool> = .None,
+    pub r#commits: Option<bool> = .None,
+    pub r#prs: Option<bool> = .None,
+    pub r#sessions: Option<bool> = .None,
+    pub r#trails: Option<bool> = .None,
+}
+
+impl std.Json for ModelSearchTypeCountsLowerBound {
+    fn absent() -> ModelSearchTypeCountsLowerBound fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchTypeCountsLowerBound", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchTypeCountsLowerBound fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchTypeCountsLowerBound fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSearchTypeCountsLowerBound {
+            r#repos: json_optional<bool>(bytes, offsets, depth, "repos")?,
+            r#checkpoints: json_optional<bool>(bytes, offsets, depth, "checkpoints")?,
+            r#commits: json_optional<bool>(bytes, offsets, depth, "commits")?,
+            r#prs: json_optional<bool>(bytes, offsets, depth, "prs")?,
+            r#sessions: json_optional<bool>(bytes, offsets, depth, "sessions")?,
+            r#trails: json_optional<bool>(bytes, offsets, depth, "trails")?,
+        }
+    }
+    fn to_json(v: ModelSearchTypeCountsLowerBound, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#repos, "repos", mut out, mut at, mut comma)
+        json_write_some(v.r#checkpoints, "checkpoints", mut out, mut at, mut comma)
+        json_write_some(v.r#commits, "commits", mut out, mut at, mut comma)
+        json_write_some(v.r#prs, "prs", mut out, mut at, mut comma)
+        json_write_some(v.r#sessions, "sessions", mut out, mut at, mut comma)
+        json_write_some(v.r#trails, "trails", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelFanoutStats {
+    pub r#attempted: i32,
+    pub r#succeeded: i32,
+    pub r#errored: i32,
+    pub r#missing: i32,
+    pub r#timeout: i32,
+}
+
+impl std.Json for ModelFanoutStats {
+    fn absent() -> ModelFanoutStats fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelFanoutStats", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelFanoutStats fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelFanoutStats fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelFanoutStats {
+            r#attempted: json_required<i32>(bytes, offsets, depth, "attempted", start)?,
+            r#succeeded: json_required<i32>(bytes, offsets, depth, "succeeded", start)?,
+            r#errored: json_required<i32>(bytes, offsets, depth, "errored", start)?,
+            r#missing: json_required<i32>(bytes, offsets, depth, "missing", start)?,
+            r#timeout: json_required<i32>(bytes, offsets, depth, "timeout", start)?,
+        }
+    }
+    fn to_json(v: ModelFanoutStats, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#attempted, "attempted", mut out, mut at, mut comma)
+        json_write(v.r#succeeded, "succeeded", mut out, mut at, mut comma)
+        json_write(v.r#errored, "errored", mut out, mut at, mut comma)
+        json_write(v.r#missing, "missing", mut out, mut at, mut comma)
+        json_write(v.r#timeout, "timeout", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelEntireSearchSearchResponseGrouping {
+    Page,
+    Unknown(str),
+}
+
+pub fn ModelEntireSearchSearchResponseGrouping.wire(value: ModelEntireSearchSearchResponseGrouping) -> str {
+    match value {
+        .Page => "page",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelEntireSearchSearchResponseGrouping {
+    fn to_json(value: ModelEntireSearchSearchResponseGrouping, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEntireSearchSearchResponseGrouping fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelEntireSearchSearchResponseGrouping fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEntireSearchSearchResponseGrouping", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEntireSearchSearchResponseGrouping fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "page" => .Page,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelAccessibleRepo {
+    pub r#repo: str,
+    pub r#repo_id: str,
+    pub r#provider: ModelAccessibleRepoProvider,
+}
+
+impl std.Json for ModelAccessibleRepo {
+    fn absent() -> ModelAccessibleRepo fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAccessibleRepo", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAccessibleRepo fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAccessibleRepo fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAccessibleRepo {
+            r#repo: json_required<str>(bytes, offsets, depth, "repo", start)?,
+            r#repo_id: json_required<str>(bytes, offsets, depth, "repo_id", start)?,
+            r#provider: json_required<ModelAccessibleRepoProvider>(bytes, offsets, depth, "provider", start)?,
+        }
+    }
+    fn to_json(v: ModelAccessibleRepo, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#repo, "repo", mut out, mut at, mut comma)
+        json_write(v.r#repo_id, "repo_id", mut out, mut at, mut comma)
+        json_write(v.r#provider, "provider", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelAccessibleRepoProvider {
+    Github,
+    Entire,
+    Unknown(str),
+}
+
+pub fn ModelAccessibleRepoProvider.wire(value: ModelAccessibleRepoProvider) -> str {
+    match value {
+        .Github => "github",
+        .Entire => "entire",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelAccessibleRepoProvider {
+    fn to_json(value: ModelAccessibleRepoProvider, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAccessibleRepoProvider fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelAccessibleRepoProvider fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAccessibleRepoProvider", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAccessibleRepoProvider fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "github" => .Github,
+            "entire" => .Entire,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+/// GET /api/v1/semantic-search/search/v1/health
+pub struct GetSemanticSearchHealthRequest {
+}
+
+pub fn prepare_get_semantic_search_health(input: GetSemanticSearchHealthRequest) -> Request {
+    let path = "/api/v1/semantic-search/search/v1/health"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetSemanticSearchHealthError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// entire semantic_search.getSemanticSearchHealth (GET /api/v1/semantic-search/search/v1/health)
+pub fn r#get_semantic_search_health(client: Client, input: GetSemanticSearchHealthRequest) -> ModelHealthResponse
+    needs { Transport } fails { GetSemanticSearchHealthError } {
+    let req = prepare_get_semantic_search_health(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelHealthResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/v1/semantic-search/search/v1/search
+pub struct SearchSemanticRequest {
+    pub r#q: str,
+    pub r#types: Option<str> = .None,
+    pub r#repo: Option<Vec<str>> = .None,
+    pub r#project: Option<Vec<str>> = .None,
+    pub r#branch: Option<str> = .None,
+    pub r#author: Option<str> = .None,
+    pub r#date: Option<ModelSearchSemanticRequestDate> = .None,
+    pub r#mode: Option<ModelSearchSemanticRequestMode> = .None,
+    pub r#filter_type: Option<ModelSearchSemanticRequestFilterType> = .None,
+    pub r#limit: Option<i32> = .None,
+    pub r#page: Option<i32> = .None,
+    pub r#file_path: Option<Vec<str>> = .None,
+    pub r#trail_status: Option<Vec<ModelSearchSemanticRequestTrailStatusItem>> = .None,
+}
+
+pub fn prepare_search_semantic(input: SearchSemanticRequest) -> Request {
+    let path = "/api/v1/semantic-search/search/v1/search"
+    append_query_param(mut path, "q", input.r#q)
+    if input.r#types is .Some(v) { append_query_param(mut path, "types", v) }
+    if input.r#repo is .Some(v) { for item in v { append_query_param(mut path, "repo", item) } }
+    if input.r#project is .Some(v) { for item in v { append_query_param(mut path, "project", item) } }
+    if input.r#branch is .Some(v) { append_query_param(mut path, "branch", v) }
+    if input.r#author is .Some(v) { append_query_param(mut path, "author", v) }
+    if input.r#date is .Some(v) { append_query_param(mut path, "date", ModelSearchSemanticRequestDate.wire(v)) }
+    if input.r#mode is .Some(v) { append_query_param(mut path, "mode", ModelSearchSemanticRequestMode.wire(v)) }
+    if input.r#filter_type is .Some(v) { append_query_param(mut path, "filter_type", ModelSearchSemanticRequestFilterType.wire(v)) }
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    if input.r#page is .Some(v) { append_query_param(mut path, "page", std.json.encode(v)) }
+    if input.r#file_path is .Some(v) { for item in v { append_query_param(mut path, "file_path", item) } }
+    if input.r#trail_status is .Some(v) { for item in v { append_query_param(mut path, "trail_status", ModelSearchSemanticRequestTrailStatusItem.wire(item)) } }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum SearchSemanticError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// entire semantic_search.searchSemantic (GET /api/v1/semantic-search/search/v1/search)
+pub fn r#search_semantic(client: Client, input: SearchSemanticRequest) -> ModelEntireSearchSearchResponse
+    needs { Transport } fails { SearchSemanticError } {
+    let req = prepare_search_semantic(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEntireSearchSearchResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

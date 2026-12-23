@@ -1,0 +1,3426 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace aws.lambda_microvms
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelPortSpecification {
+    Port(i32),
+    Range(ModelPortRange),
+    AllPorts(UnitObject),
+}
+
+impl std.Json for ModelPortSpecification {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPortSpecification", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Port(v) => {
+                std.json.put(mut out, mut at, "{")
+                std.json.put_str(mut out, mut at, "port")
+                std.json.put(mut out, mut at, ":")
+                std.Json.to_json(v, mut out, mut at)
+                std.json.put(mut out, mut at, "}")
+            },
+            .Range(v) => {
+                std.json.put(mut out, mut at, "{")
+                std.json.put_str(mut out, mut at, "range")
+                std.json.put(mut out, mut at, ":")
+                std.Json.to_json(v, mut out, mut at)
+                std.json.put(mut out, mut at, "}")
+            },
+            .AllPorts(v) => {
+                std.json.put(mut out, mut at, "{")
+                std.json.put_str(mut out, mut at, "allPorts")
+                std.json.put(mut out, mut at, ":")
+                std.Json.to_json(v, mut out, mut at)
+                std.json.put(mut out, mut at, "}")
+            },
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelPortSpecification>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let .Some(field) = c.next_field()? else { fail std.json.Bad { at, expected: "ModelPortSpecification", found: .Other } }
+        let selected: ModelPortSpecification = if field.key_eq("port") { .Port(field.value.decode<i32>()?) } else if field.key_eq("range") { .Range(field.value.decode<ModelPortRange>()?) } else if field.key_eq("allPorts") { .AllPorts(field.value.decode<UnitObject>()?) } else { fail std.json.Bad { at, expected: "ModelPortSpecification", found: .Other } }
+        if c.next_field()? is .Some(_) { fail std.json.Bad { at, expected: "ModelPortSpecification", found: .Other } }
+        at = end
+        move selected
+        
+    }
+}
+
+pub struct ModelPortRange {
+    pub r#start_port: i32,
+    pub r#end_port: i32,
+}
+
+impl std.Json for ModelPortRange {
+    fn absent() -> ModelPortRange fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPortRange", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPortRange fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPortRange fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPortRange {
+            r#start_port: json_required<i32>(bytes, offsets, depth, "startPort", start)?,
+            r#end_port: json_required<i32>(bytes, offsets, depth, "endPort", start)?,
+        }
+    }
+    fn to_json(v: ModelPortRange, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#start_port, "startPort", mut out, mut at, mut comma)
+        json_write(v.r#end_port, "endPort", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCreateMicrovmAuthTokenResponse {
+    pub r#auth_token: Map<str, str>,
+}
+
+impl std.Json for ModelCreateMicrovmAuthTokenResponse {
+    fn absent() -> ModelCreateMicrovmAuthTokenResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateMicrovmAuthTokenResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateMicrovmAuthTokenResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateMicrovmAuthTokenResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateMicrovmAuthTokenResponse {
+            r#auth_token: json_required<Map<str, str>>(bytes, offsets, depth, "authToken", start)?,
+        }
+    }
+    fn to_json(v: ModelCreateMicrovmAuthTokenResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#auth_token, "authToken", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCodeArtifact {
+    Uri(str),
+}
+
+impl std.Json for ModelCodeArtifact {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCodeArtifact", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Uri(v) => {
+                std.json.put(mut out, mut at, "{")
+                std.json.put_str(mut out, mut at, "uri")
+                std.json.put(mut out, mut at, ":")
+                std.Json.to_json(v, mut out, mut at)
+                std.json.put(mut out, mut at, "}")
+            },
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelCodeArtifact>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let .Some(field) = c.next_field()? else { fail std.json.Bad { at, expected: "ModelCodeArtifact", found: .Other } }
+        let selected: ModelCodeArtifact = if field.key_eq("uri") { .Uri(field.value.decode<str>()?) } else { fail std.json.Bad { at, expected: "ModelCodeArtifact", found: .Other } }
+        if c.next_field()? is .Some(_) { fail std.json.Bad { at, expected: "ModelCodeArtifact", found: .Other } }
+        at = end
+        move selected
+        
+    }
+}
+
+pub enum ModelLogging {
+    Disabled(ModelLoggingDisabled),
+    CloudWatch(ModelCloudWatchLogging),
+}
+
+impl std.Json for ModelLogging {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelLogging", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Disabled(v) => {
+                std.json.put(mut out, mut at, "{")
+                std.json.put_str(mut out, mut at, "disabled")
+                std.json.put(mut out, mut at, ":")
+                std.Json.to_json(v, mut out, mut at)
+                std.json.put(mut out, mut at, "}")
+            },
+            .CloudWatch(v) => {
+                std.json.put(mut out, mut at, "{")
+                std.json.put_str(mut out, mut at, "cloudWatch")
+                std.json.put(mut out, mut at, ":")
+                std.Json.to_json(v, mut out, mut at)
+                std.json.put(mut out, mut at, "}")
+            },
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelLogging>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let .Some(field) = c.next_field()? else { fail std.json.Bad { at, expected: "ModelLogging", found: .Other } }
+        let selected: ModelLogging = if field.key_eq("disabled") { .Disabled(field.value.decode<ModelLoggingDisabled>()?) } else if field.key_eq("cloudWatch") { .CloudWatch(field.value.decode<ModelCloudWatchLogging>()?) } else { fail std.json.Bad { at, expected: "ModelLogging", found: .Other } }
+        if c.next_field()? is .Some(_) { fail std.json.Bad { at, expected: "ModelLogging", found: .Other } }
+        at = end
+        move selected
+        
+    }
+}
+
+pub struct ModelLoggingDisabled {
+}
+
+impl std.Json for ModelLoggingDisabled {
+    fn absent() -> ModelLoggingDisabled fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelLoggingDisabled", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelLoggingDisabled fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelLoggingDisabled fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelLoggingDisabled {
+        }
+    }
+    fn to_json(v: ModelLoggingDisabled, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCloudWatchLogging {
+    pub r#log_group: Option<str> = .None,
+    pub r#log_stream: Option<str> = .None,
+}
+
+impl std.Json for ModelCloudWatchLogging {
+    fn absent() -> ModelCloudWatchLogging fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCloudWatchLogging", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCloudWatchLogging fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCloudWatchLogging fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCloudWatchLogging {
+            r#log_group: json_optional<str>(bytes, offsets, depth, "logGroup")?,
+            r#log_stream: json_optional<str>(bytes, offsets, depth, "logStream")?,
+        }
+    }
+    fn to_json(v: ModelCloudWatchLogging, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#log_group, "logGroup", mut out, mut at, mut comma)
+        json_write_some(v.r#log_stream, "logStream", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCpuConfiguration {
+    pub r#architecture: ModelArchitecture,
+}
+
+impl std.Json for ModelCpuConfiguration {
+    fn absent() -> ModelCpuConfiguration fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCpuConfiguration", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCpuConfiguration fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCpuConfiguration fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCpuConfiguration {
+            r#architecture: json_required<ModelArchitecture>(bytes, offsets, depth, "architecture", start)?,
+        }
+    }
+    fn to_json(v: ModelCpuConfiguration, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#architecture, "architecture", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelArchitecture {
+    Arm64,
+    X8664,
+    Unknown(str),
+}
+
+pub fn ModelArchitecture.wire(value: ModelArchitecture) -> str {
+    match value {
+        .Arm64 => "ARM_64",
+        .X8664 => "X86_64",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelArchitecture {
+    fn to_json(value: ModelArchitecture, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelArchitecture fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelArchitecture fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelArchitecture", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelArchitecture fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "ARM_64" => .Arm64,
+            "X86_64" => .X8664,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelResources {
+    pub r#minimum_memory_in_mi_b: i32,
+}
+
+impl std.Json for ModelResources {
+    fn absent() -> ModelResources fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelResources", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelResources fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelResources fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelResources {
+            r#minimum_memory_in_mi_b: json_required<i32>(bytes, offsets, depth, "minimumMemoryInMiB", start)?,
+        }
+    }
+    fn to_json(v: ModelResources, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#minimum_memory_in_mi_b, "minimumMemoryInMiB", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCapability {
+    All,
+    Unknown(str),
+}
+
+pub fn ModelCapability.wire(value: ModelCapability) -> str {
+    match value {
+        .All => "ALL",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCapability {
+    fn to_json(value: ModelCapability, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCapability fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCapability fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCapability", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCapability fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "ALL" => .All,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelHooks {
+    pub r#port: Option<i32> = .None,
+    pub r#microvm_hooks: Option<ModelMicrovmHooks> = .None,
+    pub r#microvm_image_hooks: Option<ModelMicrovmImageHooks> = .None,
+}
+
+impl std.Json for ModelHooks {
+    fn absent() -> ModelHooks fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHooks", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHooks fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHooks fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelHooks {
+            r#port: json_optional<i32>(bytes, offsets, depth, "port")?,
+            r#microvm_hooks: json_optional<ModelMicrovmHooks>(bytes, offsets, depth, "microvmHooks")?,
+            r#microvm_image_hooks: json_optional<ModelMicrovmImageHooks>(bytes, offsets, depth, "microvmImageHooks")?,
+        }
+    }
+    fn to_json(v: ModelHooks, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#port, "port", mut out, mut at, mut comma)
+        json_write_some(v.r#microvm_hooks, "microvmHooks", mut out, mut at, mut comma)
+        json_write_some(v.r#microvm_image_hooks, "microvmImageHooks", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMicrovmHooks {
+    pub r#run: Option<ModelHookState> = .None,
+    pub r#run_timeout_in_seconds: Option<i32> = .None,
+    pub r#resume: Option<ModelHookState> = .None,
+    pub r#resume_timeout_in_seconds: Option<i32> = .None,
+    pub r#suspend: Option<ModelHookState> = .None,
+    pub r#suspend_timeout_in_seconds: Option<i32> = .None,
+    pub r#terminate: Option<ModelHookState> = .None,
+    pub r#terminate_timeout_in_seconds: Option<i32> = .None,
+}
+
+impl std.Json for ModelMicrovmHooks {
+    fn absent() -> ModelMicrovmHooks fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMicrovmHooks", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMicrovmHooks fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMicrovmHooks fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMicrovmHooks {
+            r#run: json_optional<ModelHookState>(bytes, offsets, depth, "run")?,
+            r#run_timeout_in_seconds: json_optional<i32>(bytes, offsets, depth, "runTimeoutInSeconds")?,
+            r#resume: json_optional<ModelHookState>(bytes, offsets, depth, "resume")?,
+            r#resume_timeout_in_seconds: json_optional<i32>(bytes, offsets, depth, "resumeTimeoutInSeconds")?,
+            r#suspend: json_optional<ModelHookState>(bytes, offsets, depth, "suspend")?,
+            r#suspend_timeout_in_seconds: json_optional<i32>(bytes, offsets, depth, "suspendTimeoutInSeconds")?,
+            r#terminate: json_optional<ModelHookState>(bytes, offsets, depth, "terminate")?,
+            r#terminate_timeout_in_seconds: json_optional<i32>(bytes, offsets, depth, "terminateTimeoutInSeconds")?,
+        }
+    }
+    fn to_json(v: ModelMicrovmHooks, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#run, "run", mut out, mut at, mut comma)
+        json_write_some(v.r#run_timeout_in_seconds, "runTimeoutInSeconds", mut out, mut at, mut comma)
+        json_write_some(v.r#resume, "resume", mut out, mut at, mut comma)
+        json_write_some(v.r#resume_timeout_in_seconds, "resumeTimeoutInSeconds", mut out, mut at, mut comma)
+        json_write_some(v.r#suspend, "suspend", mut out, mut at, mut comma)
+        json_write_some(v.r#suspend_timeout_in_seconds, "suspendTimeoutInSeconds", mut out, mut at, mut comma)
+        json_write_some(v.r#terminate, "terminate", mut out, mut at, mut comma)
+        json_write_some(v.r#terminate_timeout_in_seconds, "terminateTimeoutInSeconds", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelHookState {
+    Disabled,
+    Enabled,
+    Unknown(str),
+}
+
+pub fn ModelHookState.wire(value: ModelHookState) -> str {
+    match value {
+        .Disabled => "DISABLED",
+        .Enabled => "ENABLED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelHookState {
+    fn to_json(value: ModelHookState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHookState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelHookState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHookState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHookState fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "DISABLED" => .Disabled,
+            "ENABLED" => .Enabled,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelMicrovmImageHooks {
+    pub r#ready: Option<ModelHookState> = .None,
+    pub r#ready_timeout_in_seconds: Option<i32> = .None,
+    pub r#validate: Option<ModelHookState> = .None,
+    pub r#validate_timeout_in_seconds: Option<i32> = .None,
+}
+
+impl std.Json for ModelMicrovmImageHooks {
+    fn absent() -> ModelMicrovmImageHooks fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMicrovmImageHooks", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMicrovmImageHooks fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMicrovmImageHooks fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMicrovmImageHooks {
+            r#ready: json_optional<ModelHookState>(bytes, offsets, depth, "ready")?,
+            r#ready_timeout_in_seconds: json_optional<i32>(bytes, offsets, depth, "readyTimeoutInSeconds")?,
+            r#validate: json_optional<ModelHookState>(bytes, offsets, depth, "validate")?,
+            r#validate_timeout_in_seconds: json_optional<i32>(bytes, offsets, depth, "validateTimeoutInSeconds")?,
+        }
+    }
+    fn to_json(v: ModelMicrovmImageHooks, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#ready, "ready", mut out, mut at, mut comma)
+        json_write_some(v.r#ready_timeout_in_seconds, "readyTimeoutInSeconds", mut out, mut at, mut comma)
+        json_write_some(v.r#validate, "validate", mut out, mut at, mut comma)
+        json_write_some(v.r#validate_timeout_in_seconds, "validateTimeoutInSeconds", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCreateMicrovmImageResponse {
+    pub r#image_arn: str,
+    pub r#name: str,
+    pub r#state: ModelMicrovmImageState,
+    pub r#latest_active_image_version: Option<str> = .None,
+    pub r#latest_failed_image_version: Option<str> = .None,
+    pub r#created_at: AwsTimestamp,
+    pub r#base_image_arn: str,
+    pub r#base_image_version: Option<str> = .None,
+    pub r#build_role_arn: str,
+    pub r#description: Option<str> = .None,
+    pub r#code_artifact: ModelCodeArtifact,
+    pub r#logging: Option<ModelLogging> = .None,
+    pub r#egress_network_connectors: Option<Vec<str>> = .None,
+    pub r#cpu_configurations: Option<Vec<ModelCpuConfiguration>> = .None,
+    pub r#resources: Option<Vec<ModelResources>> = .None,
+    pub r#additional_os_capabilities: Option<Vec<ModelCapability>> = .None,
+    pub r#hooks: Option<ModelHooks> = .None,
+    pub r#environment_variables: Option<Map<str, str>> = .None,
+    pub r#kms_key_identifier: Option<str> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+    pub r#updated_at: Option<AwsTimestamp> = .None,
+    pub r#image_version: str,
+}
+
+impl std.Json for ModelCreateMicrovmImageResponse {
+    fn absent() -> ModelCreateMicrovmImageResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateMicrovmImageResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateMicrovmImageResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateMicrovmImageResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateMicrovmImageResponse {
+            r#image_arn: json_required<str>(bytes, offsets, depth, "imageArn", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#state: json_required<ModelMicrovmImageState>(bytes, offsets, depth, "state", start)?,
+            r#latest_active_image_version: json_optional<str>(bytes, offsets, depth, "latestActiveImageVersion")?,
+            r#latest_failed_image_version: json_optional<str>(bytes, offsets, depth, "latestFailedImageVersion")?,
+            r#created_at: json_required<AwsTimestamp>(bytes, offsets, depth, "createdAt", start)?,
+            r#base_image_arn: json_required<str>(bytes, offsets, depth, "baseImageArn", start)?,
+            r#base_image_version: json_optional<str>(bytes, offsets, depth, "baseImageVersion")?,
+            r#build_role_arn: json_required<str>(bytes, offsets, depth, "buildRoleArn", start)?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#code_artifact: json_required<ModelCodeArtifact>(bytes, offsets, depth, "codeArtifact", start)?,
+            r#logging: json_optional<ModelLogging>(bytes, offsets, depth, "logging")?,
+            r#egress_network_connectors: json_optional<Vec<str>>(bytes, offsets, depth, "egressNetworkConnectors")?,
+            r#cpu_configurations: json_optional<Vec<ModelCpuConfiguration>>(bytes, offsets, depth, "cpuConfigurations")?,
+            r#resources: json_optional<Vec<ModelResources>>(bytes, offsets, depth, "resources")?,
+            r#additional_os_capabilities: json_optional<Vec<ModelCapability>>(bytes, offsets, depth, "additionalOsCapabilities")?,
+            r#hooks: json_optional<ModelHooks>(bytes, offsets, depth, "hooks")?,
+            r#environment_variables: json_optional<Map<str, str>>(bytes, offsets, depth, "environmentVariables")?,
+            r#kms_key_identifier: json_optional<str>(bytes, offsets, depth, "kmsKeyIdentifier")?,
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "tags")?,
+            r#updated_at: json_optional<AwsTimestamp>(bytes, offsets, depth, "updatedAt")?,
+            r#image_version: json_required<str>(bytes, offsets, depth, "imageVersion", start)?,
+        }
+    }
+    fn to_json(v: ModelCreateMicrovmImageResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#image_arn, "imageArn", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        json_write_some(v.r#latest_active_image_version, "latestActiveImageVersion", mut out, mut at, mut comma)
+        json_write_some(v.r#latest_failed_image_version, "latestFailedImageVersion", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write(v.r#base_image_arn, "baseImageArn", mut out, mut at, mut comma)
+        json_write_some(v.r#base_image_version, "baseImageVersion", mut out, mut at, mut comma)
+        json_write(v.r#build_role_arn, "buildRoleArn", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#code_artifact, "codeArtifact", mut out, mut at, mut comma)
+        json_write_some(v.r#logging, "logging", mut out, mut at, mut comma)
+        json_write_some(v.r#egress_network_connectors, "egressNetworkConnectors", mut out, mut at, mut comma)
+        json_write_some(v.r#cpu_configurations, "cpuConfigurations", mut out, mut at, mut comma)
+        json_write_some(v.r#resources, "resources", mut out, mut at, mut comma)
+        json_write_some(v.r#additional_os_capabilities, "additionalOsCapabilities", mut out, mut at, mut comma)
+        json_write_some(v.r#hooks, "hooks", mut out, mut at, mut comma)
+        json_write_some(v.r#environment_variables, "environmentVariables", mut out, mut at, mut comma)
+        json_write_some(v.r#kms_key_identifier, "kmsKeyIdentifier", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "tags", mut out, mut at, mut comma)
+        json_write_some(v.r#updated_at, "updatedAt", mut out, mut at, mut comma)
+        json_write(v.r#image_version, "imageVersion", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelMicrovmImageState {
+    Creating,
+    Created,
+    CreateFailed,
+    Updating,
+    Updated,
+    UpdateFailed,
+    Deleting,
+    DeleteFailed,
+    Deleted,
+    Unknown(str),
+}
+
+pub fn ModelMicrovmImageState.wire(value: ModelMicrovmImageState) -> str {
+    match value {
+        .Creating => "CREATING",
+        .Created => "CREATED",
+        .CreateFailed => "CREATE_FAILED",
+        .Updating => "UPDATING",
+        .Updated => "UPDATED",
+        .UpdateFailed => "UPDATE_FAILED",
+        .Deleting => "DELETING",
+        .DeleteFailed => "DELETE_FAILED",
+        .Deleted => "DELETED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelMicrovmImageState {
+    fn to_json(value: ModelMicrovmImageState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMicrovmImageState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelMicrovmImageState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMicrovmImageState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMicrovmImageState fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "CREATING" => .Creating,
+            "CREATED" => .Created,
+            "CREATE_FAILED" => .CreateFailed,
+            "UPDATING" => .Updating,
+            "UPDATED" => .Updated,
+            "UPDATE_FAILED" => .UpdateFailed,
+            "DELETING" => .Deleting,
+            "DELETE_FAILED" => .DeleteFailed,
+            "DELETED" => .Deleted,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCreateMicrovmShellAuthTokenResponse {
+    pub r#auth_token: Map<str, str>,
+}
+
+impl std.Json for ModelCreateMicrovmShellAuthTokenResponse {
+    fn absent() -> ModelCreateMicrovmShellAuthTokenResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateMicrovmShellAuthTokenResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateMicrovmShellAuthTokenResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateMicrovmShellAuthTokenResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateMicrovmShellAuthTokenResponse {
+            r#auth_token: json_required<Map<str, str>>(bytes, offsets, depth, "authToken", start)?,
+        }
+    }
+    fn to_json(v: ModelCreateMicrovmShellAuthTokenResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#auth_token, "authToken", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteMicrovmImageOutput {
+    pub r#image_identifier: str,
+    pub r#state: ModelMicrovmImageState,
+}
+
+impl std.Json for ModelDeleteMicrovmImageOutput {
+    fn absent() -> ModelDeleteMicrovmImageOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteMicrovmImageOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteMicrovmImageOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteMicrovmImageOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteMicrovmImageOutput {
+            r#image_identifier: json_required<str>(bytes, offsets, depth, "imageIdentifier", start)?,
+            r#state: json_required<ModelMicrovmImageState>(bytes, offsets, depth, "state", start)?,
+        }
+    }
+    fn to_json(v: ModelDeleteMicrovmImageOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#image_identifier, "imageIdentifier", mut out, mut at, mut comma)
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteMicrovmImageVersionOutput {
+    pub r#image_identifier: str,
+    pub r#image_version: str,
+    pub r#state: ModelMicrovmImageVersionState,
+}
+
+impl std.Json for ModelDeleteMicrovmImageVersionOutput {
+    fn absent() -> ModelDeleteMicrovmImageVersionOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteMicrovmImageVersionOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteMicrovmImageVersionOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteMicrovmImageVersionOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteMicrovmImageVersionOutput {
+            r#image_identifier: json_required<str>(bytes, offsets, depth, "imageIdentifier", start)?,
+            r#image_version: json_required<str>(bytes, offsets, depth, "imageVersion", start)?,
+            r#state: json_required<ModelMicrovmImageVersionState>(bytes, offsets, depth, "state", start)?,
+        }
+    }
+    fn to_json(v: ModelDeleteMicrovmImageVersionOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#image_identifier, "imageIdentifier", mut out, mut at, mut comma)
+        json_write(v.r#image_version, "imageVersion", mut out, mut at, mut comma)
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelMicrovmImageVersionState {
+    Pending,
+    InProgress,
+    Successful,
+    Failed,
+    Deleting,
+    Deleted,
+    DeleteFailed,
+    Unknown(str),
+}
+
+pub fn ModelMicrovmImageVersionState.wire(value: ModelMicrovmImageVersionState) -> str {
+    match value {
+        .Pending => "PENDING",
+        .InProgress => "IN_PROGRESS",
+        .Successful => "SUCCESSFUL",
+        .Failed => "FAILED",
+        .Deleting => "DELETING",
+        .Deleted => "DELETED",
+        .DeleteFailed => "DELETE_FAILED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelMicrovmImageVersionState {
+    fn to_json(value: ModelMicrovmImageVersionState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMicrovmImageVersionState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelMicrovmImageVersionState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMicrovmImageVersionState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMicrovmImageVersionState fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "PENDING" => .Pending,
+            "IN_PROGRESS" => .InProgress,
+            "SUCCESSFUL" => .Successful,
+            "FAILED" => .Failed,
+            "DELETING" => .Deleting,
+            "DELETED" => .Deleted,
+            "DELETE_FAILED" => .DeleteFailed,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelGetMicrovmResponse {
+    pub r#microvm_id: str,
+    pub r#state: ModelMicrovmState,
+    pub r#endpoint: str,
+    pub r#image_arn: str,
+    pub r#image_version: str,
+    pub r#execution_role_arn: Option<str> = .None,
+    pub r#idle_policy: Option<ModelIdlePolicy> = .None,
+    pub r#maximum_duration_in_seconds: i32,
+    pub r#started_at: AwsTimestamp,
+    pub r#terminated_at: Option<AwsTimestamp> = .None,
+    pub r#state_reason: Option<str> = .None,
+    pub r#kms_key_identifier: Option<str> = .None,
+    pub r#ingress_network_connectors: Option<Vec<str>> = .None,
+    pub r#egress_network_connectors: Option<Vec<str>> = .None,
+}
+
+impl std.Json for ModelGetMicrovmResponse {
+    fn absent() -> ModelGetMicrovmResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetMicrovmResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetMicrovmResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetMicrovmResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetMicrovmResponse {
+            r#microvm_id: json_required<str>(bytes, offsets, depth, "microvmId", start)?,
+            r#state: json_required<ModelMicrovmState>(bytes, offsets, depth, "state", start)?,
+            r#endpoint: json_required<str>(bytes, offsets, depth, "endpoint", start)?,
+            r#image_arn: json_required<str>(bytes, offsets, depth, "imageArn", start)?,
+            r#image_version: json_required<str>(bytes, offsets, depth, "imageVersion", start)?,
+            r#execution_role_arn: json_optional<str>(bytes, offsets, depth, "executionRoleArn")?,
+            r#idle_policy: json_optional<ModelIdlePolicy>(bytes, offsets, depth, "idlePolicy")?,
+            r#maximum_duration_in_seconds: json_required<i32>(bytes, offsets, depth, "maximumDurationInSeconds", start)?,
+            r#started_at: json_required<AwsTimestamp>(bytes, offsets, depth, "startedAt", start)?,
+            r#terminated_at: json_optional<AwsTimestamp>(bytes, offsets, depth, "terminatedAt")?,
+            r#state_reason: json_optional<str>(bytes, offsets, depth, "stateReason")?,
+            r#kms_key_identifier: json_optional<str>(bytes, offsets, depth, "kmsKeyIdentifier")?,
+            r#ingress_network_connectors: json_optional<Vec<str>>(bytes, offsets, depth, "ingressNetworkConnectors")?,
+            r#egress_network_connectors: json_optional<Vec<str>>(bytes, offsets, depth, "egressNetworkConnectors")?,
+        }
+    }
+    fn to_json(v: ModelGetMicrovmResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#microvm_id, "microvmId", mut out, mut at, mut comma)
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        json_write(v.r#endpoint, "endpoint", mut out, mut at, mut comma)
+        json_write(v.r#image_arn, "imageArn", mut out, mut at, mut comma)
+        json_write(v.r#image_version, "imageVersion", mut out, mut at, mut comma)
+        json_write_some(v.r#execution_role_arn, "executionRoleArn", mut out, mut at, mut comma)
+        json_write_some(v.r#idle_policy, "idlePolicy", mut out, mut at, mut comma)
+        json_write(v.r#maximum_duration_in_seconds, "maximumDurationInSeconds", mut out, mut at, mut comma)
+        json_write(v.r#started_at, "startedAt", mut out, mut at, mut comma)
+        json_write_some(v.r#terminated_at, "terminatedAt", mut out, mut at, mut comma)
+        json_write_some(v.r#state_reason, "stateReason", mut out, mut at, mut comma)
+        json_write_some(v.r#kms_key_identifier, "kmsKeyIdentifier", mut out, mut at, mut comma)
+        json_write_some(v.r#ingress_network_connectors, "ingressNetworkConnectors", mut out, mut at, mut comma)
+        json_write_some(v.r#egress_network_connectors, "egressNetworkConnectors", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelMicrovmState {
+    Pending,
+    Running,
+    Suspending,
+    Suspended,
+    Terminating,
+    Terminated,
+    Unknown(str),
+}
+
+pub fn ModelMicrovmState.wire(value: ModelMicrovmState) -> str {
+    match value {
+        .Pending => "PENDING",
+        .Running => "RUNNING",
+        .Suspending => "SUSPENDING",
+        .Suspended => "SUSPENDED",
+        .Terminating => "TERMINATING",
+        .Terminated => "TERMINATED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelMicrovmState {
+    fn to_json(value: ModelMicrovmState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMicrovmState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelMicrovmState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMicrovmState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMicrovmState fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "PENDING" => .Pending,
+            "RUNNING" => .Running,
+            "SUSPENDING" => .Suspending,
+            "SUSPENDED" => .Suspended,
+            "TERMINATING" => .Terminating,
+            "TERMINATED" => .Terminated,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelIdlePolicy {
+    pub r#max_idle_duration_seconds: i32,
+    pub r#suspended_duration_seconds: i32,
+    pub r#auto_resume_enabled: bool,
+}
+
+impl std.Json for ModelIdlePolicy {
+    fn absent() -> ModelIdlePolicy fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelIdlePolicy", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelIdlePolicy fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelIdlePolicy fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelIdlePolicy {
+            r#max_idle_duration_seconds: json_required<i32>(bytes, offsets, depth, "maxIdleDurationSeconds", start)?,
+            r#suspended_duration_seconds: json_required<i32>(bytes, offsets, depth, "suspendedDurationSeconds", start)?,
+            r#auto_resume_enabled: json_required<bool>(bytes, offsets, depth, "autoResumeEnabled", start)?,
+        }
+    }
+    fn to_json(v: ModelIdlePolicy, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#max_idle_duration_seconds, "maxIdleDurationSeconds", mut out, mut at, mut comma)
+        json_write(v.r#suspended_duration_seconds, "suspendedDurationSeconds", mut out, mut at, mut comma)
+        json_write(v.r#auto_resume_enabled, "autoResumeEnabled", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetMicrovmImageOutput {
+    pub r#image_arn: str,
+    pub r#name: str,
+    pub r#state: ModelMicrovmImageState,
+    pub r#latest_active_image_version: Option<str> = .None,
+    pub r#latest_failed_image_version: Option<str> = .None,
+    pub r#created_at: AwsTimestamp,
+    pub r#tags: Option<Map<str, str>> = .None,
+    pub r#updated_at: Option<AwsTimestamp> = .None,
+}
+
+impl std.Json for ModelGetMicrovmImageOutput {
+    fn absent() -> ModelGetMicrovmImageOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetMicrovmImageOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetMicrovmImageOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetMicrovmImageOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetMicrovmImageOutput {
+            r#image_arn: json_required<str>(bytes, offsets, depth, "imageArn", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#state: json_required<ModelMicrovmImageState>(bytes, offsets, depth, "state", start)?,
+            r#latest_active_image_version: json_optional<str>(bytes, offsets, depth, "latestActiveImageVersion")?,
+            r#latest_failed_image_version: json_optional<str>(bytes, offsets, depth, "latestFailedImageVersion")?,
+            r#created_at: json_required<AwsTimestamp>(bytes, offsets, depth, "createdAt", start)?,
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "tags")?,
+            r#updated_at: json_optional<AwsTimestamp>(bytes, offsets, depth, "updatedAt")?,
+        }
+    }
+    fn to_json(v: ModelGetMicrovmImageOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#image_arn, "imageArn", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        json_write_some(v.r#latest_active_image_version, "latestActiveImageVersion", mut out, mut at, mut comma)
+        json_write_some(v.r#latest_failed_image_version, "latestFailedImageVersion", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "tags", mut out, mut at, mut comma)
+        json_write_some(v.r#updated_at, "updatedAt", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetMicrovmImageBuildOutput {
+    pub r#image_arn: str,
+    pub r#image_version: str,
+    pub r#build_id: str,
+    pub r#build_state: ModelBuildState,
+    pub r#architecture: ModelArchitecture,
+    pub r#chipset: ModelChipset,
+    pub r#chipset_generation: str,
+    pub r#state_reason: Option<str> = .None,
+    pub r#created_at: AwsTimestamp,
+    pub r#snapshot_build: Option<ModelSnapshotBuild> = .None,
+}
+
+impl std.Json for ModelGetMicrovmImageBuildOutput {
+    fn absent() -> ModelGetMicrovmImageBuildOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetMicrovmImageBuildOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetMicrovmImageBuildOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetMicrovmImageBuildOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetMicrovmImageBuildOutput {
+            r#image_arn: json_required<str>(bytes, offsets, depth, "imageArn", start)?,
+            r#image_version: json_required<str>(bytes, offsets, depth, "imageVersion", start)?,
+            r#build_id: json_required<str>(bytes, offsets, depth, "buildId", start)?,
+            r#build_state: json_required<ModelBuildState>(bytes, offsets, depth, "buildState", start)?,
+            r#architecture: json_required<ModelArchitecture>(bytes, offsets, depth, "architecture", start)?,
+            r#chipset: json_required<ModelChipset>(bytes, offsets, depth, "chipset", start)?,
+            r#chipset_generation: json_required<str>(bytes, offsets, depth, "chipsetGeneration", start)?,
+            r#state_reason: json_optional<str>(bytes, offsets, depth, "stateReason")?,
+            r#created_at: json_required<AwsTimestamp>(bytes, offsets, depth, "createdAt", start)?,
+            r#snapshot_build: json_optional<ModelSnapshotBuild>(bytes, offsets, depth, "snapshotBuild")?,
+        }
+    }
+    fn to_json(v: ModelGetMicrovmImageBuildOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#image_arn, "imageArn", mut out, mut at, mut comma)
+        json_write(v.r#image_version, "imageVersion", mut out, mut at, mut comma)
+        json_write(v.r#build_id, "buildId", mut out, mut at, mut comma)
+        json_write(v.r#build_state, "buildState", mut out, mut at, mut comma)
+        json_write(v.r#architecture, "architecture", mut out, mut at, mut comma)
+        json_write(v.r#chipset, "chipset", mut out, mut at, mut comma)
+        json_write(v.r#chipset_generation, "chipsetGeneration", mut out, mut at, mut comma)
+        json_write_some(v.r#state_reason, "stateReason", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#snapshot_build, "snapshotBuild", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelBuildState {
+    Pending,
+    InProgress,
+    Successful,
+    Failed,
+    Unknown(str),
+}
+
+pub fn ModelBuildState.wire(value: ModelBuildState) -> str {
+    match value {
+        .Pending => "PENDING",
+        .InProgress => "IN_PROGRESS",
+        .Successful => "SUCCESSFUL",
+        .Failed => "FAILED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelBuildState {
+    fn to_json(value: ModelBuildState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBuildState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelBuildState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBuildState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBuildState fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "PENDING" => .Pending,
+            "IN_PROGRESS" => .InProgress,
+            "SUCCESSFUL" => .Successful,
+            "FAILED" => .Failed,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelChipset {
+    Graviton,
+    Intel,
+    Unknown(str),
+}
+
+pub fn ModelChipset.wire(value: ModelChipset) -> str {
+    match value {
+        .Graviton => "GRAVITON",
+        .Intel => "INTEL",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelChipset {
+    fn to_json(value: ModelChipset, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelChipset fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelChipset fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelChipset", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelChipset fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "GRAVITON" => .Graviton,
+            "INTEL" => .Intel,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelSnapshotBuild {
+    pub r#memory_snapshot_size_in_bytes: Option<i64> = .None,
+    pub r#code_install_size_in_bytes: Option<i64> = .None,
+    pub r#disk_snapshot_size_in_bytes: Option<i64> = .None,
+}
+
+impl std.Json for ModelSnapshotBuild {
+    fn absent() -> ModelSnapshotBuild fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSnapshotBuild", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSnapshotBuild fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSnapshotBuild fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSnapshotBuild {
+            r#memory_snapshot_size_in_bytes: json_optional<i64>(bytes, offsets, depth, "memorySnapshotSizeInBytes")?,
+            r#code_install_size_in_bytes: json_optional<i64>(bytes, offsets, depth, "codeInstallSizeInBytes")?,
+            r#disk_snapshot_size_in_bytes: json_optional<i64>(bytes, offsets, depth, "diskSnapshotSizeInBytes")?,
+        }
+    }
+    fn to_json(v: ModelSnapshotBuild, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#memory_snapshot_size_in_bytes, "memorySnapshotSizeInBytes", mut out, mut at, mut comma)
+        json_write_some(v.r#code_install_size_in_bytes, "codeInstallSizeInBytes", mut out, mut at, mut comma)
+        json_write_some(v.r#disk_snapshot_size_in_bytes, "diskSnapshotSizeInBytes", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetMicrovmImageVersionOutput {
+    pub r#base_image_arn: str,
+    pub r#base_image_version: Option<str> = .None,
+    pub r#build_role_arn: str,
+    pub r#description: Option<str> = .None,
+    pub r#code_artifact: ModelCodeArtifact,
+    pub r#logging: Option<ModelLogging> = .None,
+    pub r#egress_network_connectors: Option<Vec<str>> = .None,
+    pub r#cpu_configurations: Option<Vec<ModelCpuConfiguration>> = .None,
+    pub r#resources: Option<Vec<ModelResources>> = .None,
+    pub r#additional_os_capabilities: Option<Vec<ModelCapability>> = .None,
+    pub r#hooks: Option<ModelHooks> = .None,
+    pub r#environment_variables: Option<Map<str, str>> = .None,
+    pub r#kms_key_identifier: Option<str> = .None,
+    pub r#image_arn: str,
+    pub r#image_version: str,
+    pub r#state: ModelMicrovmImageVersionState,
+    pub r#status: ModelMicrovmImageVersionStatus,
+    pub r#created_at: AwsTimestamp,
+    pub r#updated_at: Option<AwsTimestamp> = .None,
+    pub r#state_reason: Option<str> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelGetMicrovmImageVersionOutput {
+    fn absent() -> ModelGetMicrovmImageVersionOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetMicrovmImageVersionOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetMicrovmImageVersionOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetMicrovmImageVersionOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetMicrovmImageVersionOutput {
+            r#base_image_arn: json_required<str>(bytes, offsets, depth, "baseImageArn", start)?,
+            r#base_image_version: json_optional<str>(bytes, offsets, depth, "baseImageVersion")?,
+            r#build_role_arn: json_required<str>(bytes, offsets, depth, "buildRoleArn", start)?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#code_artifact: json_required<ModelCodeArtifact>(bytes, offsets, depth, "codeArtifact", start)?,
+            r#logging: json_optional<ModelLogging>(bytes, offsets, depth, "logging")?,
+            r#egress_network_connectors: json_optional<Vec<str>>(bytes, offsets, depth, "egressNetworkConnectors")?,
+            r#cpu_configurations: json_optional<Vec<ModelCpuConfiguration>>(bytes, offsets, depth, "cpuConfigurations")?,
+            r#resources: json_optional<Vec<ModelResources>>(bytes, offsets, depth, "resources")?,
+            r#additional_os_capabilities: json_optional<Vec<ModelCapability>>(bytes, offsets, depth, "additionalOsCapabilities")?,
+            r#hooks: json_optional<ModelHooks>(bytes, offsets, depth, "hooks")?,
+            r#environment_variables: json_optional<Map<str, str>>(bytes, offsets, depth, "environmentVariables")?,
+            r#kms_key_identifier: json_optional<str>(bytes, offsets, depth, "kmsKeyIdentifier")?,
+            r#image_arn: json_required<str>(bytes, offsets, depth, "imageArn", start)?,
+            r#image_version: json_required<str>(bytes, offsets, depth, "imageVersion", start)?,
+            r#state: json_required<ModelMicrovmImageVersionState>(bytes, offsets, depth, "state", start)?,
+            r#status: json_required<ModelMicrovmImageVersionStatus>(bytes, offsets, depth, "status", start)?,
+            r#created_at: json_required<AwsTimestamp>(bytes, offsets, depth, "createdAt", start)?,
+            r#updated_at: json_optional<AwsTimestamp>(bytes, offsets, depth, "updatedAt")?,
+            r#state_reason: json_optional<str>(bytes, offsets, depth, "stateReason")?,
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "tags")?,
+        }
+    }
+    fn to_json(v: ModelGetMicrovmImageVersionOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#base_image_arn, "baseImageArn", mut out, mut at, mut comma)
+        json_write_some(v.r#base_image_version, "baseImageVersion", mut out, mut at, mut comma)
+        json_write(v.r#build_role_arn, "buildRoleArn", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#code_artifact, "codeArtifact", mut out, mut at, mut comma)
+        json_write_some(v.r#logging, "logging", mut out, mut at, mut comma)
+        json_write_some(v.r#egress_network_connectors, "egressNetworkConnectors", mut out, mut at, mut comma)
+        json_write_some(v.r#cpu_configurations, "cpuConfigurations", mut out, mut at, mut comma)
+        json_write_some(v.r#resources, "resources", mut out, mut at, mut comma)
+        json_write_some(v.r#additional_os_capabilities, "additionalOsCapabilities", mut out, mut at, mut comma)
+        json_write_some(v.r#hooks, "hooks", mut out, mut at, mut comma)
+        json_write_some(v.r#environment_variables, "environmentVariables", mut out, mut at, mut comma)
+        json_write_some(v.r#kms_key_identifier, "kmsKeyIdentifier", mut out, mut at, mut comma)
+        json_write(v.r#image_arn, "imageArn", mut out, mut at, mut comma)
+        json_write(v.r#image_version, "imageVersion", mut out, mut at, mut comma)
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#updated_at, "updatedAt", mut out, mut at, mut comma)
+        json_write_some(v.r#state_reason, "stateReason", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "tags", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelMicrovmImageVersionStatus {
+    Active,
+    Inactive,
+    Unknown(str),
+}
+
+pub fn ModelMicrovmImageVersionStatus.wire(value: ModelMicrovmImageVersionStatus) -> str {
+    match value {
+        .Active => "ACTIVE",
+        .Inactive => "INACTIVE",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelMicrovmImageVersionStatus {
+    fn to_json(value: ModelMicrovmImageVersionStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMicrovmImageVersionStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelMicrovmImageVersionStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMicrovmImageVersionStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMicrovmImageVersionStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "ACTIVE" => .Active,
+            "INACTIVE" => .Inactive,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelListManagedMicrovmImagesOutput {
+    pub r#next_token: Option<str> = .None,
+    pub r#items: Vec<ModelManagedMicrovmImageSummary>,
+}
+
+impl std.Json for ModelListManagedMicrovmImagesOutput {
+    fn absent() -> ModelListManagedMicrovmImagesOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListManagedMicrovmImagesOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListManagedMicrovmImagesOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListManagedMicrovmImagesOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListManagedMicrovmImagesOutput {
+            r#next_token: json_optional<str>(bytes, offsets, depth, "nextToken")?,
+            r#items: json_required<Vec<ModelManagedMicrovmImageSummary>>(bytes, offsets, depth, "items", start)?,
+        }
+    }
+    fn to_json(v: ModelListManagedMicrovmImagesOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#next_token, "nextToken", mut out, mut at, mut comma)
+        json_write(v.r#items, "items", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelManagedMicrovmImageSummary {
+    pub r#image_arn: str,
+    pub r#created_at: AwsTimestamp,
+    pub r#updated_at: Option<AwsTimestamp> = .None,
+}
+
+impl std.Json for ModelManagedMicrovmImageSummary {
+    fn absent() -> ModelManagedMicrovmImageSummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelManagedMicrovmImageSummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelManagedMicrovmImageSummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelManagedMicrovmImageSummary fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelManagedMicrovmImageSummary {
+            r#image_arn: json_required<str>(bytes, offsets, depth, "imageArn", start)?,
+            r#created_at: json_required<AwsTimestamp>(bytes, offsets, depth, "createdAt", start)?,
+            r#updated_at: json_optional<AwsTimestamp>(bytes, offsets, depth, "updatedAt")?,
+        }
+    }
+    fn to_json(v: ModelManagedMicrovmImageSummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#image_arn, "imageArn", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#updated_at, "updatedAt", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListManagedMicrovmImageVersionsOutput {
+    pub r#next_token: Option<str> = .None,
+    pub r#items: Vec<ModelManagedMicrovmImageVersion>,
+}
+
+impl std.Json for ModelListManagedMicrovmImageVersionsOutput {
+    fn absent() -> ModelListManagedMicrovmImageVersionsOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListManagedMicrovmImageVersionsOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListManagedMicrovmImageVersionsOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListManagedMicrovmImageVersionsOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListManagedMicrovmImageVersionsOutput {
+            r#next_token: json_optional<str>(bytes, offsets, depth, "nextToken")?,
+            r#items: json_required<Vec<ModelManagedMicrovmImageVersion>>(bytes, offsets, depth, "items", start)?,
+        }
+    }
+    fn to_json(v: ModelListManagedMicrovmImageVersionsOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#next_token, "nextToken", mut out, mut at, mut comma)
+        json_write(v.r#items, "items", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelManagedMicrovmImageVersion {
+    pub r#image_arn: str,
+    pub r#image_version: str,
+    pub r#status: Option<ModelManagedMicrovmImageVersionStatus> = .None,
+    pub r#supported_cpu_configurations: Option<Vec<ModelCpuConfiguration>> = .None,
+    pub r#created_at: AwsTimestamp,
+    pub r#updated_at: Option<AwsTimestamp> = .None,
+}
+
+impl std.Json for ModelManagedMicrovmImageVersion {
+    fn absent() -> ModelManagedMicrovmImageVersion fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelManagedMicrovmImageVersion", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelManagedMicrovmImageVersion fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelManagedMicrovmImageVersion fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelManagedMicrovmImageVersion {
+            r#image_arn: json_required<str>(bytes, offsets, depth, "imageArn", start)?,
+            r#image_version: json_required<str>(bytes, offsets, depth, "imageVersion", start)?,
+            r#status: json_optional<ModelManagedMicrovmImageVersionStatus>(bytes, offsets, depth, "status")?,
+            r#supported_cpu_configurations: json_optional<Vec<ModelCpuConfiguration>>(bytes, offsets, depth, "supportedCpuConfigurations")?,
+            r#created_at: json_required<AwsTimestamp>(bytes, offsets, depth, "createdAt", start)?,
+            r#updated_at: json_optional<AwsTimestamp>(bytes, offsets, depth, "updatedAt")?,
+        }
+    }
+    fn to_json(v: ModelManagedMicrovmImageVersion, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#image_arn, "imageArn", mut out, mut at, mut comma)
+        json_write(v.r#image_version, "imageVersion", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#supported_cpu_configurations, "supportedCpuConfigurations", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#updated_at, "updatedAt", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelManagedMicrovmImageVersionStatus {
+    Available,
+    Deprecated,
+    Recalled,
+    Unknown(str),
+}
+
+pub fn ModelManagedMicrovmImageVersionStatus.wire(value: ModelManagedMicrovmImageVersionStatus) -> str {
+    match value {
+        .Available => "AVAILABLE",
+        .Deprecated => "DEPRECATED",
+        .Recalled => "RECALLED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelManagedMicrovmImageVersionStatus {
+    fn to_json(value: ModelManagedMicrovmImageVersionStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelManagedMicrovmImageVersionStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelManagedMicrovmImageVersionStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelManagedMicrovmImageVersionStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelManagedMicrovmImageVersionStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "AVAILABLE" => .Available,
+            "DEPRECATED" => .Deprecated,
+            "RECALLED" => .Recalled,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelListMicrovmImageBuildsOutput {
+    pub r#next_token: Option<str> = .None,
+    pub r#items: Vec<ModelMicrovmImageBuildSummary>,
+}
+
+impl std.Json for ModelListMicrovmImageBuildsOutput {
+    fn absent() -> ModelListMicrovmImageBuildsOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListMicrovmImageBuildsOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListMicrovmImageBuildsOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListMicrovmImageBuildsOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListMicrovmImageBuildsOutput {
+            r#next_token: json_optional<str>(bytes, offsets, depth, "nextToken")?,
+            r#items: json_required<Vec<ModelMicrovmImageBuildSummary>>(bytes, offsets, depth, "items", start)?,
+        }
+    }
+    fn to_json(v: ModelListMicrovmImageBuildsOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#next_token, "nextToken", mut out, mut at, mut comma)
+        json_write(v.r#items, "items", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMicrovmImageBuildSummary {
+    pub r#image_arn: str,
+    pub r#image_version: str,
+    pub r#build_id: str,
+    pub r#build_state: ModelBuildState,
+    pub r#architecture: ModelArchitecture,
+    pub r#chipset: ModelChipset,
+    pub r#chipset_generation: str,
+    pub r#state_reason: Option<str> = .None,
+    pub r#created_at: AwsTimestamp,
+}
+
+impl std.Json for ModelMicrovmImageBuildSummary {
+    fn absent() -> ModelMicrovmImageBuildSummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMicrovmImageBuildSummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMicrovmImageBuildSummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMicrovmImageBuildSummary fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMicrovmImageBuildSummary {
+            r#image_arn: json_required<str>(bytes, offsets, depth, "imageArn", start)?,
+            r#image_version: json_required<str>(bytes, offsets, depth, "imageVersion", start)?,
+            r#build_id: json_required<str>(bytes, offsets, depth, "buildId", start)?,
+            r#build_state: json_required<ModelBuildState>(bytes, offsets, depth, "buildState", start)?,
+            r#architecture: json_required<ModelArchitecture>(bytes, offsets, depth, "architecture", start)?,
+            r#chipset: json_required<ModelChipset>(bytes, offsets, depth, "chipset", start)?,
+            r#chipset_generation: json_required<str>(bytes, offsets, depth, "chipsetGeneration", start)?,
+            r#state_reason: json_optional<str>(bytes, offsets, depth, "stateReason")?,
+            r#created_at: json_required<AwsTimestamp>(bytes, offsets, depth, "createdAt", start)?,
+        }
+    }
+    fn to_json(v: ModelMicrovmImageBuildSummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#image_arn, "imageArn", mut out, mut at, mut comma)
+        json_write(v.r#image_version, "imageVersion", mut out, mut at, mut comma)
+        json_write(v.r#build_id, "buildId", mut out, mut at, mut comma)
+        json_write(v.r#build_state, "buildState", mut out, mut at, mut comma)
+        json_write(v.r#architecture, "architecture", mut out, mut at, mut comma)
+        json_write(v.r#chipset, "chipset", mut out, mut at, mut comma)
+        json_write(v.r#chipset_generation, "chipsetGeneration", mut out, mut at, mut comma)
+        json_write_some(v.r#state_reason, "stateReason", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListMicrovmImagesResponse {
+    pub r#next_token: Option<str> = .None,
+    pub r#items: Vec<ModelMicrovmImageSummary>,
+}
+
+impl std.Json for ModelListMicrovmImagesResponse {
+    fn absent() -> ModelListMicrovmImagesResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListMicrovmImagesResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListMicrovmImagesResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListMicrovmImagesResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListMicrovmImagesResponse {
+            r#next_token: json_optional<str>(bytes, offsets, depth, "nextToken")?,
+            r#items: json_required<Vec<ModelMicrovmImageSummary>>(bytes, offsets, depth, "items", start)?,
+        }
+    }
+    fn to_json(v: ModelListMicrovmImagesResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#next_token, "nextToken", mut out, mut at, mut comma)
+        json_write(v.r#items, "items", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMicrovmImageSummary {
+    pub r#image_arn: str,
+    pub r#name: str,
+    pub r#state: ModelMicrovmImageState,
+    pub r#latest_active_image_version: Option<str> = .None,
+    pub r#latest_failed_image_version: Option<str> = .None,
+    pub r#created_at: AwsTimestamp,
+}
+
+impl std.Json for ModelMicrovmImageSummary {
+    fn absent() -> ModelMicrovmImageSummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMicrovmImageSummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMicrovmImageSummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMicrovmImageSummary fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMicrovmImageSummary {
+            r#image_arn: json_required<str>(bytes, offsets, depth, "imageArn", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#state: json_required<ModelMicrovmImageState>(bytes, offsets, depth, "state", start)?,
+            r#latest_active_image_version: json_optional<str>(bytes, offsets, depth, "latestActiveImageVersion")?,
+            r#latest_failed_image_version: json_optional<str>(bytes, offsets, depth, "latestFailedImageVersion")?,
+            r#created_at: json_required<AwsTimestamp>(bytes, offsets, depth, "createdAt", start)?,
+        }
+    }
+    fn to_json(v: ModelMicrovmImageSummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#image_arn, "imageArn", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        json_write_some(v.r#latest_active_image_version, "latestActiveImageVersion", mut out, mut at, mut comma)
+        json_write_some(v.r#latest_failed_image_version, "latestFailedImageVersion", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListMicrovmImageVersionsOutput {
+    pub r#next_token: Option<str> = .None,
+    pub r#items: Vec<ModelMicrovmImageVersionSummary>,
+}
+
+impl std.Json for ModelListMicrovmImageVersionsOutput {
+    fn absent() -> ModelListMicrovmImageVersionsOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListMicrovmImageVersionsOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListMicrovmImageVersionsOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListMicrovmImageVersionsOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListMicrovmImageVersionsOutput {
+            r#next_token: json_optional<str>(bytes, offsets, depth, "nextToken")?,
+            r#items: json_required<Vec<ModelMicrovmImageVersionSummary>>(bytes, offsets, depth, "items", start)?,
+        }
+    }
+    fn to_json(v: ModelListMicrovmImageVersionsOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#next_token, "nextToken", mut out, mut at, mut comma)
+        json_write(v.r#items, "items", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMicrovmImageVersionSummary {
+    pub r#base_image_arn: str,
+    pub r#base_image_version: Option<str> = .None,
+    pub r#build_role_arn: str,
+    pub r#description: Option<str> = .None,
+    pub r#code_artifact: ModelCodeArtifact,
+    pub r#logging: Option<ModelLogging> = .None,
+    pub r#egress_network_connectors: Option<Vec<str>> = .None,
+    pub r#cpu_configurations: Option<Vec<ModelCpuConfiguration>> = .None,
+    pub r#resources: Option<Vec<ModelResources>> = .None,
+    pub r#additional_os_capabilities: Option<Vec<ModelCapability>> = .None,
+    pub r#hooks: Option<ModelHooks> = .None,
+    pub r#environment_variables: Option<Map<str, str>> = .None,
+    pub r#kms_key_identifier: Option<str> = .None,
+    pub r#image_arn: str,
+    pub r#image_version: str,
+    pub r#state: ModelMicrovmImageVersionState,
+    pub r#status: ModelMicrovmImageVersionStatus,
+    pub r#created_at: AwsTimestamp,
+    pub r#updated_at: Option<AwsTimestamp> = .None,
+    pub r#state_reason: Option<str> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelMicrovmImageVersionSummary {
+    fn absent() -> ModelMicrovmImageVersionSummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMicrovmImageVersionSummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMicrovmImageVersionSummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMicrovmImageVersionSummary fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMicrovmImageVersionSummary {
+            r#base_image_arn: json_required<str>(bytes, offsets, depth, "baseImageArn", start)?,
+            r#base_image_version: json_optional<str>(bytes, offsets, depth, "baseImageVersion")?,
+            r#build_role_arn: json_required<str>(bytes, offsets, depth, "buildRoleArn", start)?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#code_artifact: json_required<ModelCodeArtifact>(bytes, offsets, depth, "codeArtifact", start)?,
+            r#logging: json_optional<ModelLogging>(bytes, offsets, depth, "logging")?,
+            r#egress_network_connectors: json_optional<Vec<str>>(bytes, offsets, depth, "egressNetworkConnectors")?,
+            r#cpu_configurations: json_optional<Vec<ModelCpuConfiguration>>(bytes, offsets, depth, "cpuConfigurations")?,
+            r#resources: json_optional<Vec<ModelResources>>(bytes, offsets, depth, "resources")?,
+            r#additional_os_capabilities: json_optional<Vec<ModelCapability>>(bytes, offsets, depth, "additionalOsCapabilities")?,
+            r#hooks: json_optional<ModelHooks>(bytes, offsets, depth, "hooks")?,
+            r#environment_variables: json_optional<Map<str, str>>(bytes, offsets, depth, "environmentVariables")?,
+            r#kms_key_identifier: json_optional<str>(bytes, offsets, depth, "kmsKeyIdentifier")?,
+            r#image_arn: json_required<str>(bytes, offsets, depth, "imageArn", start)?,
+            r#image_version: json_required<str>(bytes, offsets, depth, "imageVersion", start)?,
+            r#state: json_required<ModelMicrovmImageVersionState>(bytes, offsets, depth, "state", start)?,
+            r#status: json_required<ModelMicrovmImageVersionStatus>(bytes, offsets, depth, "status", start)?,
+            r#created_at: json_required<AwsTimestamp>(bytes, offsets, depth, "createdAt", start)?,
+            r#updated_at: json_optional<AwsTimestamp>(bytes, offsets, depth, "updatedAt")?,
+            r#state_reason: json_optional<str>(bytes, offsets, depth, "stateReason")?,
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "tags")?,
+        }
+    }
+    fn to_json(v: ModelMicrovmImageVersionSummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#base_image_arn, "baseImageArn", mut out, mut at, mut comma)
+        json_write_some(v.r#base_image_version, "baseImageVersion", mut out, mut at, mut comma)
+        json_write(v.r#build_role_arn, "buildRoleArn", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#code_artifact, "codeArtifact", mut out, mut at, mut comma)
+        json_write_some(v.r#logging, "logging", mut out, mut at, mut comma)
+        json_write_some(v.r#egress_network_connectors, "egressNetworkConnectors", mut out, mut at, mut comma)
+        json_write_some(v.r#cpu_configurations, "cpuConfigurations", mut out, mut at, mut comma)
+        json_write_some(v.r#resources, "resources", mut out, mut at, mut comma)
+        json_write_some(v.r#additional_os_capabilities, "additionalOsCapabilities", mut out, mut at, mut comma)
+        json_write_some(v.r#hooks, "hooks", mut out, mut at, mut comma)
+        json_write_some(v.r#environment_variables, "environmentVariables", mut out, mut at, mut comma)
+        json_write_some(v.r#kms_key_identifier, "kmsKeyIdentifier", mut out, mut at, mut comma)
+        json_write(v.r#image_arn, "imageArn", mut out, mut at, mut comma)
+        json_write(v.r#image_version, "imageVersion", mut out, mut at, mut comma)
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#updated_at, "updatedAt", mut out, mut at, mut comma)
+        json_write_some(v.r#state_reason, "stateReason", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "tags", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListMicrovmsResponse {
+    pub r#next_token: Option<str> = .None,
+    pub r#items: Vec<ModelMicrovmItem>,
+}
+
+impl std.Json for ModelListMicrovmsResponse {
+    fn absent() -> ModelListMicrovmsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListMicrovmsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListMicrovmsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListMicrovmsResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListMicrovmsResponse {
+            r#next_token: json_optional<str>(bytes, offsets, depth, "nextToken")?,
+            r#items: json_required<Vec<ModelMicrovmItem>>(bytes, offsets, depth, "items", start)?,
+        }
+    }
+    fn to_json(v: ModelListMicrovmsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#next_token, "nextToken", mut out, mut at, mut comma)
+        json_write(v.r#items, "items", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMicrovmItem {
+    pub r#microvm_id: str,
+    pub r#state: ModelMicrovmState,
+    pub r#image_arn: str,
+    pub r#image_version: str,
+    pub r#started_at: AwsTimestamp,
+}
+
+impl std.Json for ModelMicrovmItem {
+    fn absent() -> ModelMicrovmItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMicrovmItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMicrovmItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMicrovmItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMicrovmItem {
+            r#microvm_id: json_required<str>(bytes, offsets, depth, "microvmId", start)?,
+            r#state: json_required<ModelMicrovmState>(bytes, offsets, depth, "state", start)?,
+            r#image_arn: json_required<str>(bytes, offsets, depth, "imageArn", start)?,
+            r#image_version: json_required<str>(bytes, offsets, depth, "imageVersion", start)?,
+            r#started_at: json_required<AwsTimestamp>(bytes, offsets, depth, "startedAt", start)?,
+        }
+    }
+    fn to_json(v: ModelMicrovmItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#microvm_id, "microvmId", mut out, mut at, mut comma)
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        json_write(v.r#image_arn, "imageArn", mut out, mut at, mut comma)
+        json_write(v.r#image_version, "imageVersion", mut out, mut at, mut comma)
+        json_write(v.r#started_at, "startedAt", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListTagsResponse {
+    pub r#tags: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelListTagsResponse {
+    fn absent() -> ModelListTagsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListTagsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListTagsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListTagsResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListTagsResponse {
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "Tags")?,
+        }
+    }
+    fn to_json(v: ModelListTagsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#tags, "Tags", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelResumeMicrovmResponse {
+}
+
+impl std.Json for ModelResumeMicrovmResponse {
+    fn absent() -> ModelResumeMicrovmResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelResumeMicrovmResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelResumeMicrovmResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelResumeMicrovmResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelResumeMicrovmResponse {
+        }
+    }
+    fn to_json(v: ModelResumeMicrovmResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelRunMicrovmResponse {
+    pub r#microvm_id: str,
+    pub r#state: ModelMicrovmState,
+    pub r#endpoint: str,
+    pub r#image_arn: str,
+    pub r#image_version: str,
+    pub r#execution_role_arn: Option<str> = .None,
+    pub r#idle_policy: Option<ModelIdlePolicy> = .None,
+    pub r#maximum_duration_in_seconds: i32,
+    pub r#started_at: AwsTimestamp,
+    pub r#terminated_at: Option<AwsTimestamp> = .None,
+    pub r#state_reason: Option<str> = .None,
+    pub r#kms_key_identifier: Option<str> = .None,
+    pub r#ingress_network_connectors: Option<Vec<str>> = .None,
+    pub r#egress_network_connectors: Option<Vec<str>> = .None,
+}
+
+impl std.Json for ModelRunMicrovmResponse {
+    fn absent() -> ModelRunMicrovmResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRunMicrovmResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRunMicrovmResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRunMicrovmResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelRunMicrovmResponse {
+            r#microvm_id: json_required<str>(bytes, offsets, depth, "microvmId", start)?,
+            r#state: json_required<ModelMicrovmState>(bytes, offsets, depth, "state", start)?,
+            r#endpoint: json_required<str>(bytes, offsets, depth, "endpoint", start)?,
+            r#image_arn: json_required<str>(bytes, offsets, depth, "imageArn", start)?,
+            r#image_version: json_required<str>(bytes, offsets, depth, "imageVersion", start)?,
+            r#execution_role_arn: json_optional<str>(bytes, offsets, depth, "executionRoleArn")?,
+            r#idle_policy: json_optional<ModelIdlePolicy>(bytes, offsets, depth, "idlePolicy")?,
+            r#maximum_duration_in_seconds: json_required<i32>(bytes, offsets, depth, "maximumDurationInSeconds", start)?,
+            r#started_at: json_required<AwsTimestamp>(bytes, offsets, depth, "startedAt", start)?,
+            r#terminated_at: json_optional<AwsTimestamp>(bytes, offsets, depth, "terminatedAt")?,
+            r#state_reason: json_optional<str>(bytes, offsets, depth, "stateReason")?,
+            r#kms_key_identifier: json_optional<str>(bytes, offsets, depth, "kmsKeyIdentifier")?,
+            r#ingress_network_connectors: json_optional<Vec<str>>(bytes, offsets, depth, "ingressNetworkConnectors")?,
+            r#egress_network_connectors: json_optional<Vec<str>>(bytes, offsets, depth, "egressNetworkConnectors")?,
+        }
+    }
+    fn to_json(v: ModelRunMicrovmResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#microvm_id, "microvmId", mut out, mut at, mut comma)
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        json_write(v.r#endpoint, "endpoint", mut out, mut at, mut comma)
+        json_write(v.r#image_arn, "imageArn", mut out, mut at, mut comma)
+        json_write(v.r#image_version, "imageVersion", mut out, mut at, mut comma)
+        json_write_some(v.r#execution_role_arn, "executionRoleArn", mut out, mut at, mut comma)
+        json_write_some(v.r#idle_policy, "idlePolicy", mut out, mut at, mut comma)
+        json_write(v.r#maximum_duration_in_seconds, "maximumDurationInSeconds", mut out, mut at, mut comma)
+        json_write(v.r#started_at, "startedAt", mut out, mut at, mut comma)
+        json_write_some(v.r#terminated_at, "terminatedAt", mut out, mut at, mut comma)
+        json_write_some(v.r#state_reason, "stateReason", mut out, mut at, mut comma)
+        json_write_some(v.r#kms_key_identifier, "kmsKeyIdentifier", mut out, mut at, mut comma)
+        json_write_some(v.r#ingress_network_connectors, "ingressNetworkConnectors", mut out, mut at, mut comma)
+        json_write_some(v.r#egress_network_connectors, "egressNetworkConnectors", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSuspendMicrovmResponse {
+}
+
+impl std.Json for ModelSuspendMicrovmResponse {
+    fn absent() -> ModelSuspendMicrovmResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSuspendMicrovmResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSuspendMicrovmResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSuspendMicrovmResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelSuspendMicrovmResponse {
+        }
+    }
+    fn to_json(v: ModelSuspendMicrovmResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTagResourceResponse {
+}
+
+impl std.Json for ModelTagResourceResponse {
+    fn absent() -> ModelTagResourceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTagResourceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTagResourceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTagResourceResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelTagResourceResponse {
+        }
+    }
+    fn to_json(v: ModelTagResourceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTerminateMicrovmResponse {
+}
+
+impl std.Json for ModelTerminateMicrovmResponse {
+    fn absent() -> ModelTerminateMicrovmResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTerminateMicrovmResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTerminateMicrovmResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTerminateMicrovmResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelTerminateMicrovmResponse {
+        }
+    }
+    fn to_json(v: ModelTerminateMicrovmResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUntagResourceResponse {
+}
+
+impl std.Json for ModelUntagResourceResponse {
+    fn absent() -> ModelUntagResourceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUntagResourceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUntagResourceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUntagResourceResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelUntagResourceResponse {
+        }
+    }
+    fn to_json(v: ModelUntagResourceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateMicrovmImageResponse {
+    pub r#image_arn: str,
+    pub r#name: str,
+    pub r#state: ModelMicrovmImageState,
+    pub r#latest_active_image_version: Option<str> = .None,
+    pub r#latest_failed_image_version: Option<str> = .None,
+    pub r#created_at: AwsTimestamp,
+    pub r#base_image_arn: str,
+    pub r#base_image_version: Option<str> = .None,
+    pub r#build_role_arn: str,
+    pub r#description: Option<str> = .None,
+    pub r#code_artifact: ModelCodeArtifact,
+    pub r#logging: Option<ModelLogging> = .None,
+    pub r#egress_network_connectors: Option<Vec<str>> = .None,
+    pub r#cpu_configurations: Option<Vec<ModelCpuConfiguration>> = .None,
+    pub r#resources: Option<Vec<ModelResources>> = .None,
+    pub r#additional_os_capabilities: Option<Vec<ModelCapability>> = .None,
+    pub r#hooks: Option<ModelHooks> = .None,
+    pub r#environment_variables: Option<Map<str, str>> = .None,
+    pub r#kms_key_identifier: Option<str> = .None,
+    pub r#updated_at: AwsTimestamp,
+    pub r#image_version: str,
+}
+
+impl std.Json for ModelUpdateMicrovmImageResponse {
+    fn absent() -> ModelUpdateMicrovmImageResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateMicrovmImageResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateMicrovmImageResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateMicrovmImageResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateMicrovmImageResponse {
+            r#image_arn: json_required<str>(bytes, offsets, depth, "imageArn", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#state: json_required<ModelMicrovmImageState>(bytes, offsets, depth, "state", start)?,
+            r#latest_active_image_version: json_optional<str>(bytes, offsets, depth, "latestActiveImageVersion")?,
+            r#latest_failed_image_version: json_optional<str>(bytes, offsets, depth, "latestFailedImageVersion")?,
+            r#created_at: json_required<AwsTimestamp>(bytes, offsets, depth, "createdAt", start)?,
+            r#base_image_arn: json_required<str>(bytes, offsets, depth, "baseImageArn", start)?,
+            r#base_image_version: json_optional<str>(bytes, offsets, depth, "baseImageVersion")?,
+            r#build_role_arn: json_required<str>(bytes, offsets, depth, "buildRoleArn", start)?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#code_artifact: json_required<ModelCodeArtifact>(bytes, offsets, depth, "codeArtifact", start)?,
+            r#logging: json_optional<ModelLogging>(bytes, offsets, depth, "logging")?,
+            r#egress_network_connectors: json_optional<Vec<str>>(bytes, offsets, depth, "egressNetworkConnectors")?,
+            r#cpu_configurations: json_optional<Vec<ModelCpuConfiguration>>(bytes, offsets, depth, "cpuConfigurations")?,
+            r#resources: json_optional<Vec<ModelResources>>(bytes, offsets, depth, "resources")?,
+            r#additional_os_capabilities: json_optional<Vec<ModelCapability>>(bytes, offsets, depth, "additionalOsCapabilities")?,
+            r#hooks: json_optional<ModelHooks>(bytes, offsets, depth, "hooks")?,
+            r#environment_variables: json_optional<Map<str, str>>(bytes, offsets, depth, "environmentVariables")?,
+            r#kms_key_identifier: json_optional<str>(bytes, offsets, depth, "kmsKeyIdentifier")?,
+            r#updated_at: json_required<AwsTimestamp>(bytes, offsets, depth, "updatedAt", start)?,
+            r#image_version: json_required<str>(bytes, offsets, depth, "imageVersion", start)?,
+        }
+    }
+    fn to_json(v: ModelUpdateMicrovmImageResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#image_arn, "imageArn", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        json_write_some(v.r#latest_active_image_version, "latestActiveImageVersion", mut out, mut at, mut comma)
+        json_write_some(v.r#latest_failed_image_version, "latestFailedImageVersion", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write(v.r#base_image_arn, "baseImageArn", mut out, mut at, mut comma)
+        json_write_some(v.r#base_image_version, "baseImageVersion", mut out, mut at, mut comma)
+        json_write(v.r#build_role_arn, "buildRoleArn", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#code_artifact, "codeArtifact", mut out, mut at, mut comma)
+        json_write_some(v.r#logging, "logging", mut out, mut at, mut comma)
+        json_write_some(v.r#egress_network_connectors, "egressNetworkConnectors", mut out, mut at, mut comma)
+        json_write_some(v.r#cpu_configurations, "cpuConfigurations", mut out, mut at, mut comma)
+        json_write_some(v.r#resources, "resources", mut out, mut at, mut comma)
+        json_write_some(v.r#additional_os_capabilities, "additionalOsCapabilities", mut out, mut at, mut comma)
+        json_write_some(v.r#hooks, "hooks", mut out, mut at, mut comma)
+        json_write_some(v.r#environment_variables, "environmentVariables", mut out, mut at, mut comma)
+        json_write_some(v.r#kms_key_identifier, "kmsKeyIdentifier", mut out, mut at, mut comma)
+        json_write(v.r#updated_at, "updatedAt", mut out, mut at, mut comma)
+        json_write(v.r#image_version, "imageVersion", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateMicrovmImageVersionResponse {
+    pub r#base_image_arn: str,
+    pub r#base_image_version: Option<str> = .None,
+    pub r#build_role_arn: str,
+    pub r#description: Option<str> = .None,
+    pub r#code_artifact: ModelCodeArtifact,
+    pub r#logging: Option<ModelLogging> = .None,
+    pub r#egress_network_connectors: Option<Vec<str>> = .None,
+    pub r#cpu_configurations: Option<Vec<ModelCpuConfiguration>> = .None,
+    pub r#resources: Option<Vec<ModelResources>> = .None,
+    pub r#additional_os_capabilities: Option<Vec<ModelCapability>> = .None,
+    pub r#hooks: Option<ModelHooks> = .None,
+    pub r#environment_variables: Option<Map<str, str>> = .None,
+    pub r#kms_key_identifier: Option<str> = .None,
+    pub r#image_arn: str,
+    pub r#image_version: str,
+    pub r#state: ModelMicrovmImageVersionState,
+    pub r#status: ModelMicrovmImageVersionStatus,
+    pub r#created_at: AwsTimestamp,
+    pub r#updated_at: Option<AwsTimestamp> = .None,
+    pub r#state_reason: Option<str> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelUpdateMicrovmImageVersionResponse {
+    fn absent() -> ModelUpdateMicrovmImageVersionResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateMicrovmImageVersionResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateMicrovmImageVersionResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateMicrovmImageVersionResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateMicrovmImageVersionResponse {
+            r#base_image_arn: json_required<str>(bytes, offsets, depth, "baseImageArn", start)?,
+            r#base_image_version: json_optional<str>(bytes, offsets, depth, "baseImageVersion")?,
+            r#build_role_arn: json_required<str>(bytes, offsets, depth, "buildRoleArn", start)?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#code_artifact: json_required<ModelCodeArtifact>(bytes, offsets, depth, "codeArtifact", start)?,
+            r#logging: json_optional<ModelLogging>(bytes, offsets, depth, "logging")?,
+            r#egress_network_connectors: json_optional<Vec<str>>(bytes, offsets, depth, "egressNetworkConnectors")?,
+            r#cpu_configurations: json_optional<Vec<ModelCpuConfiguration>>(bytes, offsets, depth, "cpuConfigurations")?,
+            r#resources: json_optional<Vec<ModelResources>>(bytes, offsets, depth, "resources")?,
+            r#additional_os_capabilities: json_optional<Vec<ModelCapability>>(bytes, offsets, depth, "additionalOsCapabilities")?,
+            r#hooks: json_optional<ModelHooks>(bytes, offsets, depth, "hooks")?,
+            r#environment_variables: json_optional<Map<str, str>>(bytes, offsets, depth, "environmentVariables")?,
+            r#kms_key_identifier: json_optional<str>(bytes, offsets, depth, "kmsKeyIdentifier")?,
+            r#image_arn: json_required<str>(bytes, offsets, depth, "imageArn", start)?,
+            r#image_version: json_required<str>(bytes, offsets, depth, "imageVersion", start)?,
+            r#state: json_required<ModelMicrovmImageVersionState>(bytes, offsets, depth, "state", start)?,
+            r#status: json_required<ModelMicrovmImageVersionStatus>(bytes, offsets, depth, "status", start)?,
+            r#created_at: json_required<AwsTimestamp>(bytes, offsets, depth, "createdAt", start)?,
+            r#updated_at: json_optional<AwsTimestamp>(bytes, offsets, depth, "updatedAt")?,
+            r#state_reason: json_optional<str>(bytes, offsets, depth, "stateReason")?,
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "tags")?,
+        }
+    }
+    fn to_json(v: ModelUpdateMicrovmImageVersionResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#base_image_arn, "baseImageArn", mut out, mut at, mut comma)
+        json_write_some(v.r#base_image_version, "baseImageVersion", mut out, mut at, mut comma)
+        json_write(v.r#build_role_arn, "buildRoleArn", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#code_artifact, "codeArtifact", mut out, mut at, mut comma)
+        json_write_some(v.r#logging, "logging", mut out, mut at, mut comma)
+        json_write_some(v.r#egress_network_connectors, "egressNetworkConnectors", mut out, mut at, mut comma)
+        json_write_some(v.r#cpu_configurations, "cpuConfigurations", mut out, mut at, mut comma)
+        json_write_some(v.r#resources, "resources", mut out, mut at, mut comma)
+        json_write_some(v.r#additional_os_capabilities, "additionalOsCapabilities", mut out, mut at, mut comma)
+        json_write_some(v.r#hooks, "hooks", mut out, mut at, mut comma)
+        json_write_some(v.r#environment_variables, "environmentVariables", mut out, mut at, mut comma)
+        json_write_some(v.r#kms_key_identifier, "kmsKeyIdentifier", mut out, mut at, mut comma)
+        json_write(v.r#image_arn, "imageArn", mut out, mut at, mut comma)
+        json_write(v.r#image_version, "imageVersion", mut out, mut at, mut comma)
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#updated_at, "updatedAt", mut out, mut at, mut comma)
+        json_write_some(v.r#state_reason, "stateReason", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "tags", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /2025-09-09/microvms/{microvmIdentifier}/auth-token
+pub struct CreateMicrovmAuthTokenRequest {
+    pub r#microvm_identifier: str,
+    pub r#expiration_in_minutes: i32,
+    pub r#allowed_ports: Vec<ModelPortSpecification>,
+}
+
+pub fn prepare_create_microvm_auth_token(input: CreateMicrovmAuthTokenRequest) -> Request fails { TransportError } {
+    let path = "/2025-09-09/microvms/{microvmIdentifier}/auth-token"
+    if input.r#microvm_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{microvmIdentifier}", escape(input.r#microvm_identifier))
+    let body = "{"
+    add_member(mut body, "expirationInMinutes", std.json.encode(input.r#expiration_in_minutes))
+    add_member(mut body, "allowedPorts", std.json.encode(input.r#allowed_ports))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateMicrovmAuthTokenError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws lambda-microvms.createMicrovmAuthToken (POST /2025-09-09/microvms/{microvmIdentifier}/auth-token)
+pub fn r#create_microvm_auth_token(client: AwsClient, input: CreateMicrovmAuthTokenRequest) -> ModelCreateMicrovmAuthTokenResponse
+    needs { Transport, std.sys.Clock } fails { CreateMicrovmAuthTokenError } {
+    let req = match (try prepare_create_microvm_auth_token(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "lambda", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCreateMicrovmAuthTokenResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /2025-09-09/microvm-images
+pub struct CreateMicrovmImageRequest {
+    pub r#base_image_arn: str,
+    pub r#base_image_version: Option<str> = .None,
+    pub r#build_role_arn: str,
+    pub r#description: Option<str> = .None,
+    pub r#code_artifact: ModelCodeArtifact,
+    pub r#logging: Option<ModelLogging> = .None,
+    pub r#egress_network_connectors: Option<Vec<str>> = .None,
+    pub r#cpu_configurations: Option<Vec<ModelCpuConfiguration>> = .None,
+    pub r#resources: Option<Vec<ModelResources>> = .None,
+    pub r#additional_os_capabilities: Option<Vec<ModelCapability>> = .None,
+    pub r#hooks: Option<ModelHooks> = .None,
+    pub r#environment_variables: Option<Map<str, str>> = .None,
+    pub r#kms_key_identifier: Option<str> = .None,
+    pub r#name: str,
+    pub r#tags: Option<Map<str, str>> = .None,
+    pub r#client_token: str,
+}
+
+pub fn prepare_create_microvm_image(input: CreateMicrovmImageRequest) -> Request {
+    let path = "/2025-09-09/microvm-images"
+    let body = "{"
+    add_member(mut body, "baseImageArn", std.json.encode(input.r#base_image_arn))
+    if input.r#base_image_version is .Some(v) { add_member(mut body, "baseImageVersion", std.json.encode(v)) }
+    add_member(mut body, "buildRoleArn", std.json.encode(input.r#build_role_arn))
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    add_member(mut body, "codeArtifact", std.json.encode(input.r#code_artifact))
+    if input.r#logging is .Some(v) { add_member(mut body, "logging", std.json.encode(v)) }
+    if input.r#egress_network_connectors is .Some(v) { add_member(mut body, "egressNetworkConnectors", std.json.encode(v)) }
+    if input.r#cpu_configurations is .Some(v) { add_member(mut body, "cpuConfigurations", std.json.encode(v)) }
+    if input.r#resources is .Some(v) { add_member(mut body, "resources", std.json.encode(v)) }
+    if input.r#additional_os_capabilities is .Some(v) { add_member(mut body, "additionalOsCapabilities", std.json.encode(v)) }
+    if input.r#hooks is .Some(v) { add_member(mut body, "hooks", std.json.encode(v)) }
+    if input.r#environment_variables is .Some(v) { add_member(mut body, "environmentVariables", std.json.encode(v)) }
+    if input.r#kms_key_identifier is .Some(v) { add_member(mut body, "kmsKeyIdentifier", std.json.encode(v)) }
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    if input.r#tags is .Some(v) { add_member(mut body, "tags", std.json.encode(v)) }
+    add_member(mut body, "clientToken", std.json.encode(input.r#client_token))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateMicrovmImageError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ServiceQuotaExceededException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws lambda-microvms.createMicrovmImage (POST /2025-09-09/microvm-images)
+pub fn r#create_microvm_image(client: AwsClient, input: CreateMicrovmImageRequest) -> ModelCreateMicrovmImageResponse
+    needs { Transport, std.sys.Clock } fails { CreateMicrovmImageError } {
+    let req = prepare_create_microvm_image(input)
+    let res = match (try aws_rest_send(client, "lambda", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCreateMicrovmImageResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /2025-09-09/microvms/{microvmIdentifier}/shell-auth-token
+pub struct CreateMicrovmShellAuthTokenRequest {
+    pub r#microvm_identifier: str,
+    pub r#expiration_in_minutes: i32,
+}
+
+pub fn prepare_create_microvm_shell_auth_token(input: CreateMicrovmShellAuthTokenRequest) -> Request fails { TransportError } {
+    let path = "/2025-09-09/microvms/{microvmIdentifier}/shell-auth-token"
+    if input.r#microvm_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{microvmIdentifier}", escape(input.r#microvm_identifier))
+    let body = "{"
+    add_member(mut body, "expirationInMinutes", std.json.encode(input.r#expiration_in_minutes))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateMicrovmShellAuthTokenError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws lambda-microvms.createMicrovmShellAuthToken (POST /2025-09-09/microvms/{microvmIdentifier}/shell-auth-token)
+pub fn r#create_microvm_shell_auth_token(client: AwsClient, input: CreateMicrovmShellAuthTokenRequest) -> ModelCreateMicrovmShellAuthTokenResponse
+    needs { Transport, std.sys.Clock } fails { CreateMicrovmShellAuthTokenError } {
+    let req = match (try prepare_create_microvm_shell_auth_token(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "lambda", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCreateMicrovmShellAuthTokenResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /2025-09-09/microvm-images/{imageIdentifier}
+pub struct DeleteMicrovmImageRequest {
+    pub r#image_identifier: str,
+}
+
+pub fn prepare_delete_microvm_image(input: DeleteMicrovmImageRequest) -> Request fails { TransportError } {
+    let path = "/2025-09-09/microvm-images/{imageIdentifier}"
+    if input.r#image_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{imageIdentifier}", escape(input.r#image_identifier))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteMicrovmImageError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws lambda-microvms.deleteMicrovmImage (DELETE /2025-09-09/microvm-images/{imageIdentifier})
+pub fn r#delete_microvm_image(client: AwsClient, input: DeleteMicrovmImageRequest) -> ModelDeleteMicrovmImageOutput
+    needs { Transport, std.sys.Clock } fails { DeleteMicrovmImageError } {
+    let req = match (try prepare_delete_microvm_image(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "lambda", "DELETE", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelDeleteMicrovmImageOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /2025-09-09/microvm-images/{imageIdentifier}/versions/{imageVersion}
+pub struct DeleteMicrovmImageVersionRequest {
+    pub r#image_identifier: str,
+    pub r#image_version: str,
+}
+
+pub fn prepare_delete_microvm_image_version(input: DeleteMicrovmImageVersionRequest) -> Request fails { TransportError } {
+    let path = "/2025-09-09/microvm-images/{imageIdentifier}/versions/{imageVersion}"
+    if input.r#image_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{imageIdentifier}", escape(input.r#image_identifier))
+    if input.r#image_version.is_empty() { fail .InvalidRequest }
+    path = path.replace("{imageVersion}", escape(input.r#image_version))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteMicrovmImageVersionError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws lambda-microvms.deleteMicrovmImageVersion (DELETE /2025-09-09/microvm-images/{imageIdentifier}/versions/{imageVersion})
+pub fn r#delete_microvm_image_version(client: AwsClient, input: DeleteMicrovmImageVersionRequest) -> ModelDeleteMicrovmImageVersionOutput
+    needs { Transport, std.sys.Clock } fails { DeleteMicrovmImageVersionError } {
+    let req = match (try prepare_delete_microvm_image_version(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "lambda", "DELETE", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelDeleteMicrovmImageVersionOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /2025-09-09/microvms/{microvmIdentifier}
+pub struct GetMicrovmRequest {
+    pub r#microvm_identifier: str,
+}
+
+pub fn prepare_get_microvm(input: GetMicrovmRequest) -> Request fails { TransportError } {
+    let path = "/2025-09-09/microvms/{microvmIdentifier}"
+    if input.r#microvm_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{microvmIdentifier}", escape(input.r#microvm_identifier))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetMicrovmError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws lambda-microvms.getMicrovm (GET /2025-09-09/microvms/{microvmIdentifier})
+pub fn r#get_microvm(client: AwsClient, input: GetMicrovmRequest) -> ModelGetMicrovmResponse
+    needs { Transport, std.sys.Clock } fails { GetMicrovmError } {
+    let req = match (try prepare_get_microvm(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "lambda", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetMicrovmResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /2025-09-09/microvm-images/{imageIdentifier}
+pub struct GetMicrovmImageRequest {
+    pub r#image_identifier: str,
+}
+
+pub fn prepare_get_microvm_image(input: GetMicrovmImageRequest) -> Request fails { TransportError } {
+    let path = "/2025-09-09/microvm-images/{imageIdentifier}"
+    if input.r#image_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{imageIdentifier}", escape(input.r#image_identifier))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetMicrovmImageError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws lambda-microvms.getMicrovmImage (GET /2025-09-09/microvm-images/{imageIdentifier})
+pub fn r#get_microvm_image(client: AwsClient, input: GetMicrovmImageRequest) -> ModelGetMicrovmImageOutput
+    needs { Transport, std.sys.Clock } fails { GetMicrovmImageError } {
+    let req = match (try prepare_get_microvm_image(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "lambda", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetMicrovmImageOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /2025-09-09/microvm-images/{imageIdentifier}/versions/{imageVersion}/builds/{buildId}
+pub struct GetMicrovmImageBuildRequest {
+    pub r#image_identifier: str,
+    pub r#image_version: str,
+    pub r#build_id: str,
+}
+
+pub fn prepare_get_microvm_image_build(input: GetMicrovmImageBuildRequest) -> Request fails { TransportError } {
+    let path = "/2025-09-09/microvm-images/{imageIdentifier}/versions/{imageVersion}/builds/{buildId}"
+    if input.r#image_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{imageIdentifier}", escape(input.r#image_identifier))
+    if input.r#image_version.is_empty() { fail .InvalidRequest }
+    path = path.replace("{imageVersion}", escape(input.r#image_version))
+    if input.r#build_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{buildId}", escape(input.r#build_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetMicrovmImageBuildError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws lambda-microvms.getMicrovmImageBuild (GET /2025-09-09/microvm-images/{imageIdentifier}/versions/{imageVersion}/builds/{buildId})
+pub fn r#get_microvm_image_build(client: AwsClient, input: GetMicrovmImageBuildRequest) -> ModelGetMicrovmImageBuildOutput
+    needs { Transport, std.sys.Clock } fails { GetMicrovmImageBuildError } {
+    let req = match (try prepare_get_microvm_image_build(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "lambda", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetMicrovmImageBuildOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /2025-09-09/microvm-images/{imageIdentifier}/versions/{imageVersion}
+pub struct GetMicrovmImageVersionRequest {
+    pub r#image_identifier: str,
+    pub r#image_version: str,
+}
+
+pub fn prepare_get_microvm_image_version(input: GetMicrovmImageVersionRequest) -> Request fails { TransportError } {
+    let path = "/2025-09-09/microvm-images/{imageIdentifier}/versions/{imageVersion}"
+    if input.r#image_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{imageIdentifier}", escape(input.r#image_identifier))
+    if input.r#image_version.is_empty() { fail .InvalidRequest }
+    path = path.replace("{imageVersion}", escape(input.r#image_version))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetMicrovmImageVersionError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws lambda-microvms.getMicrovmImageVersion (GET /2025-09-09/microvm-images/{imageIdentifier}/versions/{imageVersion})
+pub fn r#get_microvm_image_version(client: AwsClient, input: GetMicrovmImageVersionRequest) -> ModelGetMicrovmImageVersionOutput
+    needs { Transport, std.sys.Clock } fails { GetMicrovmImageVersionError } {
+    let req = match (try prepare_get_microvm_image_version(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "lambda", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetMicrovmImageVersionOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /2025-09-09/managed-microvm-images
+pub struct ListManagedMicrovmImagesRequest {
+    pub r#max_results: Option<i32> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+pub fn prepare_list_managed_microvm_images(input: ListManagedMicrovmImagesRequest) -> Request {
+    let path = "/2025-09-09/managed-microvm-images"
+    if input.r#max_results is .Some(v) { append_query_param(mut path, "maxResults", std.json.encode(v)) }
+    if input.r#next_token is .Some(v) { append_query_param(mut path, "nextToken", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListManagedMicrovmImagesError { AccessDeniedException, InternalServerException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws lambda-microvms.listManagedMicrovmImages (GET /2025-09-09/managed-microvm-images)
+pub fn r#list_managed_microvm_images(client: AwsClient, input: ListManagedMicrovmImagesRequest) -> ModelListManagedMicrovmImagesOutput
+    needs { Transport, std.sys.Clock } fails { ListManagedMicrovmImagesError } {
+    let req = prepare_list_managed_microvm_images(input)
+    let res = match (try aws_rest_send(client, "lambda", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListManagedMicrovmImagesOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /2025-09-09/managed-microvm-images/{imageIdentifier}/versions
+pub struct ListManagedMicrovmImageVersionsRequest {
+    pub r#max_results: Option<i32> = .None,
+    pub r#next_token: Option<str> = .None,
+    pub r#image_identifier: str,
+}
+
+pub fn prepare_list_managed_microvm_image_versions(input: ListManagedMicrovmImageVersionsRequest) -> Request fails { TransportError } {
+    let path = "/2025-09-09/managed-microvm-images/{imageIdentifier}/versions"
+    if input.r#image_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{imageIdentifier}", escape(input.r#image_identifier))
+    if input.r#max_results is .Some(v) { append_query_param(mut path, "maxResults", std.json.encode(v)) }
+    if input.r#next_token is .Some(v) { append_query_param(mut path, "nextToken", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListManagedMicrovmImageVersionsError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws lambda-microvms.listManagedMicrovmImageVersions (GET /2025-09-09/managed-microvm-images/{imageIdentifier}/versions)
+pub fn r#list_managed_microvm_image_versions(client: AwsClient, input: ListManagedMicrovmImageVersionsRequest) -> ModelListManagedMicrovmImageVersionsOutput
+    needs { Transport, std.sys.Clock } fails { ListManagedMicrovmImageVersionsError } {
+    let req = match (try prepare_list_managed_microvm_image_versions(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "lambda", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListManagedMicrovmImageVersionsOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /2025-09-09/microvm-images/{imageIdentifier}/versions/{imageVersion}/builds
+pub struct ListMicrovmImageBuildsRequest {
+    pub r#max_results: Option<i32> = .None,
+    pub r#next_token: Option<str> = .None,
+    pub r#image_identifier: str,
+    pub r#image_version: str,
+    pub r#architecture: Option<ModelArchitecture> = .None,
+    pub r#chipset: Option<ModelChipset> = .None,
+    pub r#chipset_generation: Option<str> = .None,
+}
+
+pub fn prepare_list_microvm_image_builds(input: ListMicrovmImageBuildsRequest) -> Request fails { TransportError } {
+    let path = "/2025-09-09/microvm-images/{imageIdentifier}/versions/{imageVersion}/builds"
+    if input.r#image_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{imageIdentifier}", escape(input.r#image_identifier))
+    if input.r#image_version.is_empty() { fail .InvalidRequest }
+    path = path.replace("{imageVersion}", escape(input.r#image_version))
+    if input.r#max_results is .Some(v) { append_query_param(mut path, "maxResults", std.json.encode(v)) }
+    if input.r#next_token is .Some(v) { append_query_param(mut path, "nextToken", v) }
+    if input.r#architecture is .Some(v) { append_query_param(mut path, "architecture", ModelArchitecture.wire(v)) }
+    if input.r#chipset is .Some(v) { append_query_param(mut path, "chipset", ModelChipset.wire(v)) }
+    if input.r#chipset_generation is .Some(v) { append_query_param(mut path, "chipsetGeneration", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListMicrovmImageBuildsError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws lambda-microvms.listMicrovmImageBuilds (GET /2025-09-09/microvm-images/{imageIdentifier}/versions/{imageVersion}/builds)
+pub fn r#list_microvm_image_builds(client: AwsClient, input: ListMicrovmImageBuildsRequest) -> ModelListMicrovmImageBuildsOutput
+    needs { Transport, std.sys.Clock } fails { ListMicrovmImageBuildsError } {
+    let req = match (try prepare_list_microvm_image_builds(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "lambda", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListMicrovmImageBuildsOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /2025-09-09/microvm-images
+pub struct ListMicrovmImagesRequest {
+    pub r#max_results: Option<i32> = .None,
+    pub r#next_token: Option<str> = .None,
+    pub r#name_filter: Option<str> = .None,
+}
+
+pub fn prepare_list_microvm_images(input: ListMicrovmImagesRequest) -> Request {
+    let path = "/2025-09-09/microvm-images"
+    if input.r#max_results is .Some(v) { append_query_param(mut path, "maxResults", std.json.encode(v)) }
+    if input.r#next_token is .Some(v) { append_query_param(mut path, "nextToken", v) }
+    if input.r#name_filter is .Some(v) { append_query_param(mut path, "nameFilter", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListMicrovmImagesError { AccessDeniedException, InternalServerException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws lambda-microvms.listMicrovmImages (GET /2025-09-09/microvm-images)
+pub fn r#list_microvm_images(client: AwsClient, input: ListMicrovmImagesRequest) -> ModelListMicrovmImagesResponse
+    needs { Transport, std.sys.Clock } fails { ListMicrovmImagesError } {
+    let req = prepare_list_microvm_images(input)
+    let res = match (try aws_rest_send(client, "lambda", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListMicrovmImagesResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /2025-09-09/microvm-images/{imageIdentifier}/versions
+pub struct ListMicrovmImageVersionsRequest {
+    pub r#max_results: Option<i32> = .None,
+    pub r#next_token: Option<str> = .None,
+    pub r#image_identifier: str,
+}
+
+pub fn prepare_list_microvm_image_versions(input: ListMicrovmImageVersionsRequest) -> Request fails { TransportError } {
+    let path = "/2025-09-09/microvm-images/{imageIdentifier}/versions"
+    if input.r#image_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{imageIdentifier}", escape(input.r#image_identifier))
+    if input.r#max_results is .Some(v) { append_query_param(mut path, "maxResults", std.json.encode(v)) }
+    if input.r#next_token is .Some(v) { append_query_param(mut path, "nextToken", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListMicrovmImageVersionsError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws lambda-microvms.listMicrovmImageVersions (GET /2025-09-09/microvm-images/{imageIdentifier}/versions)
+pub fn r#list_microvm_image_versions(client: AwsClient, input: ListMicrovmImageVersionsRequest) -> ModelListMicrovmImageVersionsOutput
+    needs { Transport, std.sys.Clock } fails { ListMicrovmImageVersionsError } {
+    let req = match (try prepare_list_microvm_image_versions(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "lambda", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListMicrovmImageVersionsOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /2025-09-09/microvms
+pub struct ListMicrovmsRequest {
+    pub r#max_results: Option<i32> = .None,
+    pub r#next_token: Option<str> = .None,
+    pub r#image_identifier: Option<str> = .None,
+    pub r#image_version: Option<str> = .None,
+}
+
+pub fn prepare_list_microvms(input: ListMicrovmsRequest) -> Request {
+    let path = "/2025-09-09/microvms"
+    if input.r#max_results is .Some(v) { append_query_param(mut path, "maxResults", std.json.encode(v)) }
+    if input.r#next_token is .Some(v) { append_query_param(mut path, "nextToken", v) }
+    if input.r#image_identifier is .Some(v) { append_query_param(mut path, "imageIdentifier", v) }
+    if input.r#image_version is .Some(v) { append_query_param(mut path, "imageVersion", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListMicrovmsError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws lambda-microvms.listMicrovms (GET /2025-09-09/microvms)
+pub fn r#list_microvms(client: AwsClient, input: ListMicrovmsRequest) -> ModelListMicrovmsResponse
+    needs { Transport, std.sys.Clock } fails { ListMicrovmsError } {
+    let req = prepare_list_microvms(input)
+    let res = match (try aws_rest_send(client, "lambda", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListMicrovmsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /2017-03-31/tags/{Resource}
+pub struct ListTagsRequest {
+    pub r#resource: str,
+}
+
+pub fn prepare_list_tags(input: ListTagsRequest) -> Request fails { TransportError } {
+    let path = "/2017-03-31/tags/{Resource}"
+    if input.r#resource.is_empty() { fail .InvalidRequest }
+    path = path.replace("{Resource}", escape(input.r#resource))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListTagsError { InvalidParameterValueException, ResourceNotFoundException, ServiceException, TooManyRequestsException, AccessDeniedException, InternalServerException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws lambda-microvms.listTags (GET /2017-03-31/tags/{Resource})
+pub fn r#list_tags(client: AwsClient, input: ListTagsRequest) -> ModelListTagsResponse
+    needs { Transport, std.sys.Clock } fails { ListTagsError } {
+    let req = match (try prepare_list_tags(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "lambda", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InvalidParameterValueException" { fail .InvalidParameterValueException }
+            if tag == "InvalidParameterValue" { fail .InvalidParameterValueException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceException" { fail .ServiceException }
+            if tag == "Service" { fail .ServiceException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListTagsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /2025-09-09/microvms/{microvmIdentifier}/resume
+pub struct ResumeMicrovmRequest {
+    pub r#microvm_identifier: str,
+}
+
+pub fn prepare_resume_microvm(input: ResumeMicrovmRequest) -> Request fails { TransportError } {
+    let path = "/2025-09-09/microvms/{microvmIdentifier}/resume"
+    if input.r#microvm_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{microvmIdentifier}", escape(input.r#microvm_identifier))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ResumeMicrovmError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws lambda-microvms.resumeMicrovm (POST /2025-09-09/microvms/{microvmIdentifier}/resume)
+pub fn r#resume_microvm(client: AwsClient, input: ResumeMicrovmRequest) -> ModelResumeMicrovmResponse
+    needs { Transport, std.sys.Clock } fails { ResumeMicrovmError } {
+    let req = match (try prepare_resume_microvm(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "lambda", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelResumeMicrovmResponse>("{}")? } else { std.json.decode<ModelResumeMicrovmResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /2025-09-09/microvms
+pub struct RunMicrovmRequest {
+    pub r#ingress_network_connectors: Option<Vec<str>> = .None,
+    pub r#egress_network_connectors: Option<Vec<str>> = .None,
+    pub r#image_identifier: str,
+    pub r#image_version: Option<str> = .None,
+    pub r#execution_role_arn: Option<str> = .None,
+    pub r#idle_policy: Option<ModelIdlePolicy> = .None,
+    pub r#logging: Option<ModelLogging> = .None,
+    pub r#kms_key_identifier: Option<str> = .None,
+    pub r#run_hook_payload: Option<str> = .None,
+    pub r#maximum_duration_in_seconds: Option<i32> = .None,
+    pub r#client_token: str,
+}
+
+pub fn prepare_run_microvm(input: RunMicrovmRequest) -> Request {
+    let path = "/2025-09-09/microvms"
+    let body = "{"
+    if input.r#ingress_network_connectors is .Some(v) { add_member(mut body, "ingressNetworkConnectors", std.json.encode(v)) }
+    if input.r#egress_network_connectors is .Some(v) { add_member(mut body, "egressNetworkConnectors", std.json.encode(v)) }
+    add_member(mut body, "imageIdentifier", std.json.encode(input.r#image_identifier))
+    if input.r#image_version is .Some(v) { add_member(mut body, "imageVersion", std.json.encode(v)) }
+    if input.r#execution_role_arn is .Some(v) { add_member(mut body, "executionRoleArn", std.json.encode(v)) }
+    if input.r#idle_policy is .Some(v) { add_member(mut body, "idlePolicy", std.json.encode(v)) }
+    if input.r#logging is .Some(v) { add_member(mut body, "logging", std.json.encode(v)) }
+    if input.r#kms_key_identifier is .Some(v) { add_member(mut body, "kmsKeyIdentifier", std.json.encode(v)) }
+    if input.r#run_hook_payload is .Some(v) { add_member(mut body, "runHookPayload", std.json.encode(v)) }
+    if input.r#maximum_duration_in_seconds is .Some(v) { add_member(mut body, "maximumDurationInSeconds", std.json.encode(v)) }
+    add_member(mut body, "clientToken", std.json.encode(input.r#client_token))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum RunMicrovmError { AccessDeniedException, ConflictException, InsufficientCapacityException, InternalServerException, ResourceNotFoundException, ServiceQuotaExceededException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws lambda-microvms.runMicrovm (POST /2025-09-09/microvms)
+pub fn r#run_microvm(client: AwsClient, input: RunMicrovmRequest) -> ModelRunMicrovmResponse
+    needs { Transport, std.sys.Clock } fails { RunMicrovmError } {
+    let req = prepare_run_microvm(input)
+    let res = match (try aws_rest_send(client, "lambda", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InsufficientCapacityException" { fail .InsufficientCapacityException }
+            if tag == "InsufficientCapacity" { fail .InsufficientCapacityException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelRunMicrovmResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /2025-09-09/microvms/{microvmIdentifier}/suspend
+pub struct SuspendMicrovmRequest {
+    pub r#microvm_identifier: str,
+}
+
+pub fn prepare_suspend_microvm(input: SuspendMicrovmRequest) -> Request fails { TransportError } {
+    let path = "/2025-09-09/microvms/{microvmIdentifier}/suspend"
+    if input.r#microvm_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{microvmIdentifier}", escape(input.r#microvm_identifier))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum SuspendMicrovmError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws lambda-microvms.suspendMicrovm (POST /2025-09-09/microvms/{microvmIdentifier}/suspend)
+pub fn r#suspend_microvm(client: AwsClient, input: SuspendMicrovmRequest) -> ModelSuspendMicrovmResponse
+    needs { Transport, std.sys.Clock } fails { SuspendMicrovmError } {
+    let req = match (try prepare_suspend_microvm(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "lambda", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelSuspendMicrovmResponse>("{}")? } else { std.json.decode<ModelSuspendMicrovmResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /2017-03-31/tags/{Resource}
+pub struct TagResourceRequest {
+    pub r#resource: str,
+    pub r#tags: Map<str, str>,
+}
+
+pub fn prepare_tag_resource(input: TagResourceRequest) -> Request fails { TransportError } {
+    let path = "/2017-03-31/tags/{Resource}"
+    if input.r#resource.is_empty() { fail .InvalidRequest }
+    path = path.replace("{Resource}", escape(input.r#resource))
+    let body = "{"
+    add_member(mut body, "Tags", std.json.encode(input.r#tags))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum TagResourceError { InvalidParameterValueException, ResourceConflictException, ResourceNotFoundException, ServiceException, TooManyRequestsException, AccessDeniedException, InternalServerException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws lambda-microvms.tagResource (POST /2017-03-31/tags/{Resource})
+pub fn r#tag_resource(client: AwsClient, input: TagResourceRequest) -> ModelTagResourceResponse
+    needs { Transport, std.sys.Clock } fails { TagResourceError } {
+    let req = match (try prepare_tag_resource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "lambda", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InvalidParameterValueException" { fail .InvalidParameterValueException }
+            if tag == "InvalidParameterValue" { fail .InvalidParameterValueException }
+            if tag == "ResourceConflictException" { fail .ResourceConflictException }
+            if tag == "ResourceConflict" { fail .ResourceConflictException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceException" { fail .ServiceException }
+            if tag == "Service" { fail .ServiceException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelTagResourceResponse>("{}")? } else { std.json.decode<ModelTagResourceResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /2025-09-09/microvms/{microvmIdentifier}
+pub struct TerminateMicrovmRequest {
+    pub r#microvm_identifier: str,
+}
+
+pub fn prepare_terminate_microvm(input: TerminateMicrovmRequest) -> Request fails { TransportError } {
+    let path = "/2025-09-09/microvms/{microvmIdentifier}"
+    if input.r#microvm_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{microvmIdentifier}", escape(input.r#microvm_identifier))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum TerminateMicrovmError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws lambda-microvms.terminateMicrovm (DELETE /2025-09-09/microvms/{microvmIdentifier})
+pub fn r#terminate_microvm(client: AwsClient, input: TerminateMicrovmRequest) -> ModelTerminateMicrovmResponse
+    needs { Transport, std.sys.Clock } fails { TerminateMicrovmError } {
+    let req = match (try prepare_terminate_microvm(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "lambda", "DELETE", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelTerminateMicrovmResponse>("{}")? } else { std.json.decode<ModelTerminateMicrovmResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /2017-03-31/tags/{Resource}
+pub struct UntagResourceRequest {
+    pub r#resource: str,
+    pub r#tag_keys: Vec<str>,
+}
+
+pub fn prepare_untag_resource(input: UntagResourceRequest) -> Request fails { TransportError } {
+    let path = "/2017-03-31/tags/{Resource}"
+    if input.r#resource.is_empty() { fail .InvalidRequest }
+    path = path.replace("{Resource}", escape(input.r#resource))
+    for item in input.r#tag_keys { append_query_param(mut path, "tagKeys", item) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UntagResourceError { InvalidParameterValueException, ResourceConflictException, ResourceNotFoundException, ServiceException, TooManyRequestsException, AccessDeniedException, InternalServerException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws lambda-microvms.untagResource (DELETE /2017-03-31/tags/{Resource})
+pub fn r#untag_resource(client: AwsClient, input: UntagResourceRequest) -> ModelUntagResourceResponse
+    needs { Transport, std.sys.Clock } fails { UntagResourceError } {
+    let req = match (try prepare_untag_resource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "lambda", "DELETE", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InvalidParameterValueException" { fail .InvalidParameterValueException }
+            if tag == "InvalidParameterValue" { fail .InvalidParameterValueException }
+            if tag == "ResourceConflictException" { fail .ResourceConflictException }
+            if tag == "ResourceConflict" { fail .ResourceConflictException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceException" { fail .ServiceException }
+            if tag == "Service" { fail .ServiceException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelUntagResourceResponse>("{}")? } else { std.json.decode<ModelUntagResourceResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /2025-09-09/microvm-images/{imageIdentifier}
+pub struct UpdateMicrovmImageRequest {
+    pub r#base_image_arn: str,
+    pub r#base_image_version: Option<str> = .None,
+    pub r#build_role_arn: str,
+    pub r#description: Option<str> = .None,
+    pub r#code_artifact: ModelCodeArtifact,
+    pub r#logging: Option<ModelLogging> = .None,
+    pub r#egress_network_connectors: Option<Vec<str>> = .None,
+    pub r#cpu_configurations: Option<Vec<ModelCpuConfiguration>> = .None,
+    pub r#resources: Option<Vec<ModelResources>> = .None,
+    pub r#additional_os_capabilities: Option<Vec<ModelCapability>> = .None,
+    pub r#hooks: Option<ModelHooks> = .None,
+    pub r#environment_variables: Option<Map<str, str>> = .None,
+    pub r#kms_key_identifier: Option<str> = .None,
+    pub r#image_identifier: str,
+    pub r#client_token: str,
+}
+
+pub fn prepare_update_microvm_image(input: UpdateMicrovmImageRequest) -> Request fails { TransportError } {
+    let path = "/2025-09-09/microvm-images/{imageIdentifier}"
+    if input.r#image_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{imageIdentifier}", escape(input.r#image_identifier))
+    let body = "{"
+    add_member(mut body, "baseImageArn", std.json.encode(input.r#base_image_arn))
+    if input.r#base_image_version is .Some(v) { add_member(mut body, "baseImageVersion", std.json.encode(v)) }
+    add_member(mut body, "buildRoleArn", std.json.encode(input.r#build_role_arn))
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    add_member(mut body, "codeArtifact", std.json.encode(input.r#code_artifact))
+    if input.r#logging is .Some(v) { add_member(mut body, "logging", std.json.encode(v)) }
+    if input.r#egress_network_connectors is .Some(v) { add_member(mut body, "egressNetworkConnectors", std.json.encode(v)) }
+    if input.r#cpu_configurations is .Some(v) { add_member(mut body, "cpuConfigurations", std.json.encode(v)) }
+    if input.r#resources is .Some(v) { add_member(mut body, "resources", std.json.encode(v)) }
+    if input.r#additional_os_capabilities is .Some(v) { add_member(mut body, "additionalOsCapabilities", std.json.encode(v)) }
+    if input.r#hooks is .Some(v) { add_member(mut body, "hooks", std.json.encode(v)) }
+    if input.r#environment_variables is .Some(v) { add_member(mut body, "environmentVariables", std.json.encode(v)) }
+    if input.r#kms_key_identifier is .Some(v) { add_member(mut body, "kmsKeyIdentifier", std.json.encode(v)) }
+    add_member(mut body, "clientToken", std.json.encode(input.r#client_token))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateMicrovmImageError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ServiceQuotaExceededException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws lambda-microvms.updateMicrovmImage (PUT /2025-09-09/microvm-images/{imageIdentifier})
+pub fn r#update_microvm_image(client: AwsClient, input: UpdateMicrovmImageRequest) -> ModelUpdateMicrovmImageResponse
+    needs { Transport, std.sys.Clock } fails { UpdateMicrovmImageError } {
+    let req = match (try prepare_update_microvm_image(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "lambda", "PUT", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelUpdateMicrovmImageResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /2025-09-09/microvm-images/{imageIdentifier}/versions/{imageVersion}
+pub struct UpdateMicrovmImageVersionRequest {
+    pub r#image_identifier: str,
+    pub r#image_version: str,
+    pub r#status: ModelMicrovmImageVersionStatus,
+}
+
+pub fn prepare_update_microvm_image_version(input: UpdateMicrovmImageVersionRequest) -> Request fails { TransportError } {
+    let path = "/2025-09-09/microvm-images/{imageIdentifier}/versions/{imageVersion}"
+    if input.r#image_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{imageIdentifier}", escape(input.r#image_identifier))
+    if input.r#image_version.is_empty() { fail .InvalidRequest }
+    path = path.replace("{imageVersion}", escape(input.r#image_version))
+    let body = "{"
+    add_member(mut body, "status", std.json.encode(input.r#status))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateMicrovmImageVersionError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws lambda-microvms.updateMicrovmImageVersion (PATCH /2025-09-09/microvm-images/{imageIdentifier}/versions/{imageVersion})
+pub fn r#update_microvm_image_version(client: AwsClient, input: UpdateMicrovmImageVersionRequest) -> ModelUpdateMicrovmImageVersionResponse
+    needs { Transport, std.sys.Clock } fails { UpdateMicrovmImageVersionError } {
+    let req = match (try prepare_update_microvm_image_version(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "lambda", "PATCH", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelUpdateMicrovmImageVersionResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

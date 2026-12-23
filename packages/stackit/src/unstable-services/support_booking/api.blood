@@ -1,0 +1,895 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace stackit.unstable.support_booking
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelChangedPlan {
+    pub r#booking_status: ModelBookingStatusType,
+    pub r#resource_id: str,
+}
+
+impl std.Json for ModelChangedPlan {
+    fn absent() -> ModelChangedPlan fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelChangedPlan", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelChangedPlan fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelChangedPlan fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelChangedPlan {
+            r#booking_status: json_required<ModelBookingStatusType>(bytes, offsets, depth, "bookingStatus", start)?,
+            r#resource_id: json_required<str>(bytes, offsets, depth, "resourceId", start)?,
+        }
+    }
+    fn to_json(v: ModelChangedPlan, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#booking_status, "bookingStatus", mut out, mut at, mut comma)
+        json_write(v.r#resource_id, "resourceId", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelBookingStatusType {
+    BookingStatusApproved,
+    BookingStatusRejected,
+    BookingStatusRevoked,
+    BookingStatusCancelled,
+    Unknown(str),
+}
+
+pub fn ModelBookingStatusType.wire(value: ModelBookingStatusType) -> str {
+    match value {
+        .BookingStatusApproved => "BOOKING_STATUS_APPROVED",
+        .BookingStatusRejected => "BOOKING_STATUS_REJECTED",
+        .BookingStatusRevoked => "BOOKING_STATUS_REVOKED",
+        .BookingStatusCancelled => "BOOKING_STATUS_CANCELLED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelBookingStatusType {
+    fn to_json(value: ModelBookingStatusType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBookingStatusType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelBookingStatusType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBookingStatusType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBookingStatusType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "BOOKING_STATUS_APPROVED" => .BookingStatusApproved,
+            "BOOKING_STATUS_REJECTED" => .BookingStatusRejected,
+            "BOOKING_STATUS_REVOKED" => .BookingStatusRevoked,
+            "BOOKING_STATUS_CANCELLED" => .BookingStatusCancelled,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelOffering {
+    pub r#change_date: str,
+    pub r#communication_channels: Vec<ModelCommunicationChannelType>,
+    pub r#currency: str,
+    pub r#location: str,
+    pub r#monthly_price: f64,
+    pub r#name: str,
+    pub r#plan_type: ModelPlanType,
+    pub r#service_hours: Vec<ModelServiceHours>,
+    pub r#sku: str,
+    pub r#status: ModelOfferingStatusType,
+    pub r#extra: Map<str, std.json.Value> = Map.new(),
+}
+
+priv fn ModelOffering.json_declared(key: str) -> bool {
+    match key {
+        "changeDate" => true,
+        "communicationChannels" => true,
+        "currency" => true,
+        "location" => true,
+        "monthlyPrice" => true,
+        "name" => true,
+        "planType" => true,
+        "serviceHours" => true,
+        "sku" => true,
+        "status" => true,
+        _ => false,
+    }
+}
+
+impl std.Json for ModelOffering {
+    fn absent() -> ModelOffering fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelOffering", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelOffering fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelOffering fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        let extra: Map<str, std.json.Value> = Map.new()
+        for i in 0..offsets.len() {
+            if ModelOffering.json_declared(offsets.keys_view()[i]) { continue }
+            let key = offsets.keys_view()[i].clone()
+            let value = json_property<std.json.Value>(bytes, offsets.values_view()[i], depth, key)?
+            extra.insert(move key, move value)
+        }
+        ModelOffering {
+            r#change_date: json_required<str>(bytes, offsets, depth, "changeDate", start)?,
+            r#communication_channels: json_required<Vec<ModelCommunicationChannelType>>(bytes, offsets, depth, "communicationChannels", start)?,
+            r#currency: json_required<str>(bytes, offsets, depth, "currency", start)?,
+            r#location: json_required<str>(bytes, offsets, depth, "location", start)?,
+            r#monthly_price: json_required<f64>(bytes, offsets, depth, "monthlyPrice", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#plan_type: json_required<ModelPlanType>(bytes, offsets, depth, "planType", start)?,
+            r#service_hours: json_required<Vec<ModelServiceHours>>(bytes, offsets, depth, "serviceHours", start)?,
+            r#sku: json_required<str>(bytes, offsets, depth, "sku", start)?,
+            r#status: json_required<ModelOfferingStatusType>(bytes, offsets, depth, "status", start)?,
+            r#extra: move extra,
+        }
+    }
+    fn to_json(v: ModelOffering, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#change_date, "changeDate", mut out, mut at, mut comma)
+        json_write(v.r#communication_channels, "communicationChannels", mut out, mut at, mut comma)
+        json_write(v.r#currency, "currency", mut out, mut at, mut comma)
+        json_write(v.r#location, "location", mut out, mut at, mut comma)
+        json_write(v.r#monthly_price, "monthlyPrice", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#plan_type, "planType", mut out, mut at, mut comma)
+        json_write(v.r#service_hours, "serviceHours", mut out, mut at, mut comma)
+        json_write(v.r#sku, "sku", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        for i in 0..v.r#extra.len() {
+            if ModelOffering.json_declared(v.r#extra.keys_view()[i]) { continue }
+            json_write(v.r#extra.values_view()[i], v.r#extra.keys_view()[i], mut out, mut at, mut comma)
+        }
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCommunicationChannelType {
+    CommunicationChannelPortal,
+    CommunicationChannelTelephone,
+    CommunicationChannelDedicatedPhoneNumber,
+    Unknown(str),
+}
+
+pub fn ModelCommunicationChannelType.wire(value: ModelCommunicationChannelType) -> str {
+    match value {
+        .CommunicationChannelPortal => "COMMUNICATION_CHANNEL_PORTAL",
+        .CommunicationChannelTelephone => "COMMUNICATION_CHANNEL_TELEPHONE",
+        .CommunicationChannelDedicatedPhoneNumber => "COMMUNICATION_CHANNEL_DEDICATED_PHONE_NUMBER",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCommunicationChannelType {
+    fn to_json(value: ModelCommunicationChannelType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCommunicationChannelType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCommunicationChannelType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCommunicationChannelType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCommunicationChannelType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "COMMUNICATION_CHANNEL_PORTAL" => .CommunicationChannelPortal,
+            "COMMUNICATION_CHANNEL_TELEPHONE" => .CommunicationChannelTelephone,
+            "COMMUNICATION_CHANNEL_DEDICATED_PHONE_NUMBER" => .CommunicationChannelDedicatedPhoneNumber,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelPlanType {
+    Essential,
+    Advanced,
+    Ultimate,
+    Unknown(str),
+}
+
+pub fn ModelPlanType.wire(value: ModelPlanType) -> str {
+    match value {
+        .Essential => "ESSENTIAL",
+        .Advanced => "ADVANCED",
+        .Ultimate => "ULTIMATE",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPlanType {
+    fn to_json(value: ModelPlanType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPlanType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPlanType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPlanType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPlanType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "ESSENTIAL" => .Essential,
+            "ADVANCED" => .Advanced,
+            "ULTIMATE" => .Ultimate,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelServiceHours {
+    pub r#reaction_time_in_mins: Option<Option<i32>> = .None,
+    pub r#response_time_in_mins: Option<Option<i32>> = .None,
+    pub r#service_hours: ModelServiceHoursType,
+    pub r#type: ModelIncidentType,
+}
+
+impl std.Json for ModelServiceHours {
+    fn absent() -> ModelServiceHours fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelServiceHours", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelServiceHours fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelServiceHours fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelServiceHours {
+            r#reaction_time_in_mins: json_present<Option<i32>>(bytes, offsets, depth, "reactionTimeInMins")?,
+            r#response_time_in_mins: json_present<Option<i32>>(bytes, offsets, depth, "responseTimeInMins")?,
+            r#service_hours: json_required<ModelServiceHoursType>(bytes, offsets, depth, "serviceHours", start)?,
+            r#type: json_required<ModelIncidentType>(bytes, offsets, depth, "type", start)?,
+        }
+    }
+    fn to_json(v: ModelServiceHours, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#reaction_time_in_mins, "reactionTimeInMins", mut out, mut at, mut comma)
+        json_write_some(v.r#response_time_in_mins, "responseTimeInMins", mut out, mut at, mut comma)
+        json_write(v.r#service_hours, "serviceHours", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelServiceHoursType {
+    ServiceHours247,
+    ServiceHours8To18,
+    ServiceHoursBestEffort,
+    Unknown(str),
+}
+
+pub fn ModelServiceHoursType.wire(value: ModelServiceHoursType) -> str {
+    match value {
+        .ServiceHours247 => "SERVICE_HOURS_24_7",
+        .ServiceHours8To18 => "SERVICE_HOURS_8_TO_18",
+        .ServiceHoursBestEffort => "SERVICE_HOURS_BEST_EFFORT",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelServiceHoursType {
+    fn to_json(value: ModelServiceHoursType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelServiceHoursType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelServiceHoursType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelServiceHoursType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelServiceHoursType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "SERVICE_HOURS_24_7" => .ServiceHours247,
+            "SERVICE_HOURS_8_TO_18" => .ServiceHours8To18,
+            "SERVICE_HOURS_BEST_EFFORT" => .ServiceHoursBestEffort,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelIncidentType {
+    IncidentTypeIncident,
+    IncidentTypeBusinessCritical,
+    IncidentTypeServiceRequest,
+    Unknown(str),
+}
+
+pub fn ModelIncidentType.wire(value: ModelIncidentType) -> str {
+    match value {
+        .IncidentTypeIncident => "INCIDENT_TYPE_INCIDENT",
+        .IncidentTypeBusinessCritical => "INCIDENT_TYPE_BUSINESS_CRITICAL",
+        .IncidentTypeServiceRequest => "INCIDENT_TYPE_SERVICE_REQUEST",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelIncidentType {
+    fn to_json(value: ModelIncidentType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelIncidentType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelIncidentType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelIncidentType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelIncidentType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "INCIDENT_TYPE_INCIDENT" => .IncidentTypeIncident,
+            "INCIDENT_TYPE_BUSINESS_CRITICAL" => .IncidentTypeBusinessCritical,
+            "INCIDENT_TYPE_SERVICE_REQUEST" => .IncidentTypeServiceRequest,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelOfferingStatusType {
+    StatusBooked,
+    StatusRequested,
+    StatusCancelled,
+    StatusBookable,
+    StatusNotBookable,
+    StatusRequestRequired,
+    Unknown(str),
+}
+
+pub fn ModelOfferingStatusType.wire(value: ModelOfferingStatusType) -> str {
+    match value {
+        .StatusBooked => "STATUS_BOOKED",
+        .StatusRequested => "STATUS_REQUESTED",
+        .StatusCancelled => "STATUS_CANCELLED",
+        .StatusBookable => "STATUS_BOOKABLE",
+        .StatusNotBookable => "STATUS_NOT_BOOKABLE",
+        .StatusRequestRequired => "STATUS_REQUEST_REQUIRED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelOfferingStatusType {
+    fn to_json(value: ModelOfferingStatusType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelOfferingStatusType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelOfferingStatusType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelOfferingStatusType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelOfferingStatusType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "STATUS_BOOKED" => .StatusBooked,
+            "STATUS_REQUESTED" => .StatusRequested,
+            "STATUS_CANCELLED" => .StatusCancelled,
+            "STATUS_BOOKABLE" => .StatusBookable,
+            "STATUS_NOT_BOOKABLE" => .StatusNotBookable,
+            "STATUS_REQUEST_REQUIRED" => .StatusRequestRequired,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelBookedPlanDetails {
+    pub r#booking_status: ModelBookingStatusType,
+    pub r#communication_channels: Vec<ModelCommunicationChannelType>,
+    pub r#dedicated_phone_number: Option<Option<str>> = .None,
+    pub r#end_date: Option<Option<str>> = .None,
+    pub r#fin_penalty_sla_vio80_pct: Option<Option<i32>> = .None,
+    pub r#fin_penalty_sla_vio90_80_pct: Option<Option<i32>> = .None,
+    pub r#location: str,
+    pub r#name: str,
+    pub r#plan_type: ModelPlanType,
+    pub r#project_id: str,
+    pub r#resource_id: str,
+    pub r#resource_status: ModelResourceStatusType,
+    pub r#service_hours: Vec<ModelServiceHours>,
+    pub r#sku: str,
+    pub r#sla_goal_in_percent: Option<Option<i32>> = .None,
+    pub r#start_date: str,
+    pub r#extra: Map<str, std.json.Value> = Map.new(),
+}
+
+priv fn ModelBookedPlanDetails.json_declared(key: str) -> bool {
+    match key {
+        "bookingStatus" => true,
+        "communicationChannels" => true,
+        "dedicatedPhoneNumber" => true,
+        "endDate" => true,
+        "finPenaltySLAVio80Pct" => true,
+        "finPenaltySLAVio90_80Pct" => true,
+        "location" => true,
+        "name" => true,
+        "planType" => true,
+        "projectId" => true,
+        "resourceId" => true,
+        "resourceStatus" => true,
+        "serviceHours" => true,
+        "sku" => true,
+        "slaGoalInPercent" => true,
+        "startDate" => true,
+        _ => false,
+    }
+}
+
+impl std.Json for ModelBookedPlanDetails {
+    fn absent() -> ModelBookedPlanDetails fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBookedPlanDetails", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBookedPlanDetails fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBookedPlanDetails fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        let extra: Map<str, std.json.Value> = Map.new()
+        for i in 0..offsets.len() {
+            if ModelBookedPlanDetails.json_declared(offsets.keys_view()[i]) { continue }
+            let key = offsets.keys_view()[i].clone()
+            let value = json_property<std.json.Value>(bytes, offsets.values_view()[i], depth, key)?
+            extra.insert(move key, move value)
+        }
+        ModelBookedPlanDetails {
+            r#booking_status: json_required<ModelBookingStatusType>(bytes, offsets, depth, "bookingStatus", start)?,
+            r#communication_channels: json_required<Vec<ModelCommunicationChannelType>>(bytes, offsets, depth, "communicationChannels", start)?,
+            r#dedicated_phone_number: json_present<Option<str>>(bytes, offsets, depth, "dedicatedPhoneNumber")?,
+            r#end_date: json_present<Option<str>>(bytes, offsets, depth, "endDate")?,
+            r#fin_penalty_sla_vio80_pct: json_present<Option<i32>>(bytes, offsets, depth, "finPenaltySLAVio80Pct")?,
+            r#fin_penalty_sla_vio90_80_pct: json_present<Option<i32>>(bytes, offsets, depth, "finPenaltySLAVio90_80Pct")?,
+            r#location: json_required<str>(bytes, offsets, depth, "location", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#plan_type: json_required<ModelPlanType>(bytes, offsets, depth, "planType", start)?,
+            r#project_id: json_required<str>(bytes, offsets, depth, "projectId", start)?,
+            r#resource_id: json_required<str>(bytes, offsets, depth, "resourceId", start)?,
+            r#resource_status: json_required<ModelResourceStatusType>(bytes, offsets, depth, "resourceStatus", start)?,
+            r#service_hours: json_required<Vec<ModelServiceHours>>(bytes, offsets, depth, "serviceHours", start)?,
+            r#sku: json_required<str>(bytes, offsets, depth, "sku", start)?,
+            r#sla_goal_in_percent: json_present<Option<i32>>(bytes, offsets, depth, "slaGoalInPercent")?,
+            r#start_date: json_required<str>(bytes, offsets, depth, "startDate", start)?,
+            r#extra: move extra,
+        }
+    }
+    fn to_json(v: ModelBookedPlanDetails, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#booking_status, "bookingStatus", mut out, mut at, mut comma)
+        json_write(v.r#communication_channels, "communicationChannels", mut out, mut at, mut comma)
+        json_write_some(v.r#dedicated_phone_number, "dedicatedPhoneNumber", mut out, mut at, mut comma)
+        json_write_some(v.r#end_date, "endDate", mut out, mut at, mut comma)
+        json_write_some(v.r#fin_penalty_sla_vio80_pct, "finPenaltySLAVio80Pct", mut out, mut at, mut comma)
+        json_write_some(v.r#fin_penalty_sla_vio90_80_pct, "finPenaltySLAVio90_80Pct", mut out, mut at, mut comma)
+        json_write(v.r#location, "location", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#plan_type, "planType", mut out, mut at, mut comma)
+        json_write(v.r#project_id, "projectId", mut out, mut at, mut comma)
+        json_write(v.r#resource_id, "resourceId", mut out, mut at, mut comma)
+        json_write(v.r#resource_status, "resourceStatus", mut out, mut at, mut comma)
+        json_write(v.r#service_hours, "serviceHours", mut out, mut at, mut comma)
+        json_write(v.r#sku, "sku", mut out, mut at, mut comma)
+        json_write_some(v.r#sla_goal_in_percent, "slaGoalInPercent", mut out, mut at, mut comma)
+        json_write(v.r#start_date, "startDate", mut out, mut at, mut comma)
+        for i in 0..v.r#extra.len() {
+            if ModelBookedPlanDetails.json_declared(v.r#extra.keys_view()[i]) { continue }
+            json_write(v.r#extra.values_view()[i], v.r#extra.keys_view()[i], mut out, mut at, mut comma)
+        }
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelResourceStatusType {
+    ResourceStatusInactive,
+    ResourceStatusActive,
+    ResourceStatusClosed,
+    ResourceStatusRevoked,
+    ResourceStatusRejected,
+    Unknown(str),
+}
+
+pub fn ModelResourceStatusType.wire(value: ModelResourceStatusType) -> str {
+    match value {
+        .ResourceStatusInactive => "RESOURCE_STATUS_INACTIVE",
+        .ResourceStatusActive => "RESOURCE_STATUS_ACTIVE",
+        .ResourceStatusClosed => "RESOURCE_STATUS_CLOSED",
+        .ResourceStatusRevoked => "RESOURCE_STATUS_REVOKED",
+        .ResourceStatusRejected => "RESOURCE_STATUS_REJECTED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelResourceStatusType {
+    fn to_json(value: ModelResourceStatusType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelResourceStatusType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelResourceStatusType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelResourceStatusType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelResourceStatusType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "RESOURCE_STATUS_INACTIVE" => .ResourceStatusInactive,
+            "RESOURCE_STATUS_ACTIVE" => .ResourceStatusActive,
+            "RESOURCE_STATUS_CLOSED" => .ResourceStatusClosed,
+            "RESOURCE_STATUS_REVOKED" => .ResourceStatusRevoked,
+            "RESOURCE_STATUS_REJECTED" => .ResourceStatusRejected,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelProjectBookingList {
+    pub r#bookings: Vec<ModelBooking>,
+    pub r#next_page_token: Option<str> = .None,
+    pub r#project_id: str,
+}
+
+impl std.Json for ModelProjectBookingList {
+    fn absent() -> ModelProjectBookingList fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelProjectBookingList", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelProjectBookingList fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelProjectBookingList fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelProjectBookingList {
+            r#bookings: json_required<Vec<ModelBooking>>(bytes, offsets, depth, "bookings", start)?,
+            r#next_page_token: json_optional<str>(bytes, offsets, depth, "nextPageToken")?,
+            r#project_id: json_required<str>(bytes, offsets, depth, "projectId", start)?,
+        }
+    }
+    fn to_json(v: ModelProjectBookingList, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#bookings, "bookings", mut out, mut at, mut comma)
+        json_write_some(v.r#next_page_token, "nextPageToken", mut out, mut at, mut comma)
+        json_write(v.r#project_id, "projectId", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBooking {
+    pub r#booked_at: str,
+    pub r#booking_status: ModelBookingStatusType,
+    pub r#end_date: Option<Option<str>> = .None,
+    pub r#plan_type: ModelPlanType,
+    pub r#resource_id: str,
+    pub r#resource_status: ModelResourceStatusType,
+    pub r#sku: str,
+    pub r#sku_name: str,
+    pub r#start_date: str,
+}
+
+impl std.Json for ModelBooking {
+    fn absent() -> ModelBooking fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBooking", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBooking fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBooking fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBooking {
+            r#booked_at: json_required<str>(bytes, offsets, depth, "bookedAt", start)?,
+            r#booking_status: json_required<ModelBookingStatusType>(bytes, offsets, depth, "bookingStatus", start)?,
+            r#end_date: json_present<Option<str>>(bytes, offsets, depth, "endDate")?,
+            r#plan_type: json_required<ModelPlanType>(bytes, offsets, depth, "planType", start)?,
+            r#resource_id: json_required<str>(bytes, offsets, depth, "resourceId", start)?,
+            r#resource_status: json_required<ModelResourceStatusType>(bytes, offsets, depth, "resourceStatus", start)?,
+            r#sku: json_required<str>(bytes, offsets, depth, "sku", start)?,
+            r#sku_name: json_required<str>(bytes, offsets, depth, "skuName", start)?,
+            r#start_date: json_required<str>(bytes, offsets, depth, "startDate", start)?,
+        }
+    }
+    fn to_json(v: ModelBooking, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#booked_at, "bookedAt", mut out, mut at, mut comma)
+        json_write(v.r#booking_status, "bookingStatus", mut out, mut at, mut comma)
+        json_write_some(v.r#end_date, "endDate", mut out, mut at, mut comma)
+        json_write(v.r#plan_type, "planType", mut out, mut at, mut comma)
+        json_write(v.r#resource_id, "resourceId", mut out, mut at, mut comma)
+        json_write(v.r#resource_status, "resourceStatus", mut out, mut at, mut comma)
+        json_write(v.r#sku, "sku", mut out, mut at, mut comma)
+        json_write(v.r#sku_name, "skuName", mut out, mut at, mut comma)
+        json_write(v.r#start_date, "startDate", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /v1alpha2/projects/{projectId}/bookings
+pub struct BookPlanRequest {
+    pub r#project_id: str,
+    pub r#sku: str,
+}
+
+pub fn prepare_book_plan(input: BookPlanRequest) -> Request fails { TransportError } {
+    let path = "/v1alpha2/projects/{projectId}/bookings"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    let body = "{"
+    add_member(mut body, "sku", std.json.encode(input.r#sku))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum BookPlanError { BadRequest, NotFound, Conflict, UnprocessableEntity, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit support_booking.bookPlan (POST /v1alpha2/projects/{projectId}/bookings)
+pub fn r#book_plan(client: Client, input: BookPlanRequest) -> ModelChangedPlan
+    needs { Transport } fails { BookPlanError } {
+    let req = match (try prepare_book_plan(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 409 { fail .Conflict }
+            if res.status == 422 { fail .UnprocessableEntity }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelChangedPlan>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /v1alpha2/projects/{projectId}/bookings/{resourceId}
+pub struct CancelPlanRequest {
+    pub r#project_id: str,
+    pub r#resource_id: str,
+}
+
+pub fn prepare_cancel_plan(input: CancelPlanRequest) -> Request fails { TransportError } {
+    let path = "/v1alpha2/projects/{projectId}/bookings/{resourceId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#resource_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{resourceId}", escape(input.r#resource_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CancelPlanError { BadRequest, NotFound, Conflict, UnprocessableEntity, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit support_booking.cancelPlan (DELETE /v1alpha2/projects/{projectId}/bookings/{resourceId})
+pub fn r#cancel_plan(client: Client, input: CancelPlanRequest) -> ModelChangedPlan
+    needs { Transport } fails { CancelPlanError } {
+    let req = match (try prepare_cancel_plan(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 409 { fail .Conflict }
+            if res.status == 422 { fail .UnprocessableEntity }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelChangedPlan>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1alpha2/projects/{projectId}/offerings
+pub struct GetAvailablePlansRequest {
+    pub r#project_id: str,
+}
+
+pub fn prepare_get_available_plans(input: GetAvailablePlansRequest) -> Request fails { TransportError } {
+    let path = "/v1alpha2/projects/{projectId}/offerings"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetAvailablePlansError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit support_booking.getAvailablePlans (GET /v1alpha2/projects/{projectId}/offerings)
+pub fn r#get_available_plans(client: Client, input: GetAvailablePlansRequest) -> Vec<ModelOffering>
+    needs { Transport } fails { GetAvailablePlansError } {
+    let req = match (try prepare_get_available_plans(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<Vec<ModelOffering>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1alpha2/projects/{projectId}/bookings/{resourceId}
+pub struct GetBookingDetailsRequest {
+    pub r#project_id: str,
+    pub r#resource_id: str,
+}
+
+pub fn prepare_get_booking_details(input: GetBookingDetailsRequest) -> Request fails { TransportError } {
+    let path = "/v1alpha2/projects/{projectId}/bookings/{resourceId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#resource_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{resourceId}", escape(input.r#resource_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetBookingDetailsError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit support_booking.getBookingDetails (GET /v1alpha2/projects/{projectId}/bookings/{resourceId})
+pub fn r#get_booking_details(client: Client, input: GetBookingDetailsRequest) -> ModelBookedPlanDetails
+    needs { Transport } fails { GetBookingDetailsError } {
+    let req = match (try prepare_get_booking_details(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBookedPlanDetails>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1alpha2/projects/{projectId}/bookings
+pub struct GetBookingsRequest {
+    pub r#project_id: str,
+    pub r#page_size: Option<i32> = .None,
+    pub r#page_token: Option<str> = .None,
+}
+
+pub fn prepare_get_bookings(input: GetBookingsRequest) -> Request fails { TransportError } {
+    let path = "/v1alpha2/projects/{projectId}/bookings"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#page_size is .Some(v) { append_query_param(mut path, "pageSize", std.json.encode(v)) }
+    if input.r#page_token is .Some(v) { append_query_param(mut path, "pageToken", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetBookingsError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit support_booking.getBookings (GET /v1alpha2/projects/{projectId}/bookings)
+pub fn r#get_bookings(client: Client, input: GetBookingsRequest) -> ModelProjectBookingList
+    needs { Transport } fails { GetBookingsError } {
+    let req = match (try prepare_get_bookings(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelProjectBookingList>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

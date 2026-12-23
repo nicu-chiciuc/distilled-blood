@@ -1,0 +1,238 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace azure.eventhubs_messaging
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBatchEvent {
+    pub r#body: str,
+    pub r#user_properties: Option<Map<str, std.json.Value>> = .None,
+    pub r#broker_properties: Option<ModelEventBrokerProperties> = .None,
+}
+
+impl std.Json for ModelBatchEvent {
+    fn absent() -> ModelBatchEvent fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBatchEvent", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBatchEvent fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBatchEvent fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBatchEvent {
+            r#body: json_required<str>(bytes, offsets, depth, "Body", start)?,
+            r#user_properties: json_optional<Map<str, std.json.Value>>(bytes, offsets, depth, "UserProperties")?,
+            r#broker_properties: json_optional<ModelEventBrokerProperties>(bytes, offsets, depth, "BrokerProperties")?,
+        }
+    }
+    fn to_json(v: ModelBatchEvent, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#body, "Body", mut out, mut at, mut comma)
+        json_write_some(v.r#user_properties, "UserProperties", mut out, mut at, mut comma)
+        json_write_some(v.r#broker_properties, "BrokerProperties", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEventBrokerProperties {
+    pub r#partition_key: Option<str> = .None,
+}
+
+impl std.Json for ModelEventBrokerProperties {
+    fn absent() -> ModelEventBrokerProperties fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEventBrokerProperties", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEventBrokerProperties fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEventBrokerProperties fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEventBrokerProperties {
+            r#partition_key: json_optional<str>(bytes, offsets, depth, "PartitionKey")?,
+        }
+    }
+    fn to_json(v: ModelEventBrokerProperties, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#partition_key, "PartitionKey", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSendEventBatchResponse {
+}
+
+impl std.Json for ModelSendEventBatchResponse {
+    fn absent() -> ModelSendEventBatchResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSendEventBatchResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSendEventBatchResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSendEventBatchResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelSendEventBatchResponse {
+        }
+    }
+    fn to_json(v: ModelSendEventBatchResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct AzureEventhubsMessagingClient {
+    pub r#namespace_name: str,
+    pub authorization: str = "",
+    pub headers: Vec<Header> = [],
+}
+
+priv fn resolve_AzureEventhubsMessagingClient(endpoint: AzureEventhubsMessagingClient) -> Client fails { TransportError } {
+    let base = "https://{namespaceName}.servicebus.windows.net"
+    base = base.replace("{namespaceName}", endpoint_dns(endpoint.r#namespace_name, false)?)
+    Client { base_url: endpoint_url(base, false)?, authorization: endpoint.authorization.clone(), headers: endpoint.headers.clone() }
+}
+
+/// POST /{eventHubName}/messages
+pub struct SendEventBatchRequest {
+    pub r#event_hub_name: str,
+    pub r#events: Vec<ModelBatchEvent>,
+    pub r#timeout: Option<i32> = .None,
+    pub r#retry_policy: Option<str> = .None,
+}
+
+pub fn prepare_send_event_batch(input: SendEventBatchRequest) -> Request fails { TransportError } {
+    let path = "/{eventHubName}/messages"
+    if input.r#event_hub_name.is_empty() { fail .InvalidRequest }
+    path = path.replace("{eventHubName}", escape(input.r#event_hub_name))
+    append_query_param(mut path, "api-version", "2014-01")
+    if input.r#timeout is .Some(v) { append_query_param(mut path, "timeout", std.json.encode(v)) }
+    let headers: Vec<Header> = []
+    headers.push(Header { name: "Content-Type", value: "application/vnd.microsoft.servicebus.json" })
+    headers.push(Header { name: "Accept", value: "*/*" })
+    if input.r#retry_policy is .Some(v) { headers.push(Header { name: "x-ms-retrypolicy", value: v.clone() }) }
+    let body = std.json.encode(input.r#events)
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum SendEventBatchError { BatchPartitionKeyMismatch, MessagingEntityNotFound, InvalidPartition, QuotaExceeded, MessageTooLarge, MessagingUnauthorized, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// azure eventhubs-messaging.SendEventBatch (POST /{eventHubName}/messages)
+pub fn r#send_event_batch(endpoint: AzureEventhubsMessagingClient, input: SendEventBatchRequest) -> ModelSendEventBatchResponse
+    needs { Transport } fails { SendEventBatchError } {
+    let client = match (try resolve_AzureEventhubsMessagingClient(endpoint)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let req = match (try prepare_send_event_batch(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            let message = fault_text(details, ["/error/message"])
+            if res.status == 405 && fault_matches(message, "must have the same partition key", true) { fail .BatchPartitionKeyMismatch }
+            if res.status == 404 && fault_matches(message, "No service is hosted at the specified address", true) { fail .MessagingEntityNotFound }
+            if res.status == 400 && fault_matches(message, "The specified partition is invalid", true) { fail .InvalidPartition }
+            if res.status == 410 { fail .MessagingEntityNotFound }
+            if res.status == 403 { fail .QuotaExceeded }
+            if res.status == 413 { fail .MessageTooLarge }
+            if res.status == 401 { fail .MessagingUnauthorized }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelSendEventBatchResponse>("{}")? } else { std.json.decode<ModelSendEventBatchResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

@@ -1,0 +1,909 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace cloudflare.diagnostics
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCheckType {
+    Icmp,
+    Unknown(str),
+}
+
+pub fn ModelCheckType.wire(value: ModelCheckType) -> str {
+    match value {
+        .Icmp => "icmp",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCheckType {
+    fn to_json(value: ModelCheckType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCheckType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCheckType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCheckType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCheckType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "icmp" => .Icmp,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCreateEndpointHealthcheckResponse {
+    pub r#check_type: ModelCheckType,
+    pub r#endpoint: str,
+    pub r#name: Option<str> = .None,
+    pub r#id: str,
+}
+
+impl std.Json for ModelCreateEndpointHealthcheckResponse {
+    fn absent() -> ModelCreateEndpointHealthcheckResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateEndpointHealthcheckResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateEndpointHealthcheckResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateEndpointHealthcheckResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateEndpointHealthcheckResponse {
+            r#check_type: json_required<ModelCheckType>(bytes, offsets, depth, "check_type", start)?,
+            r#endpoint: json_required<str>(bytes, offsets, depth, "endpoint", start)?,
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+        }
+    }
+    fn to_json(v: ModelCreateEndpointHealthcheckResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#check_type, "check_type", mut out, mut at, mut comma)
+        json_write(v.r#endpoint, "endpoint", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMagicTransitOptions {
+    pub r#max_ttl: Option<i32> = .None,
+    pub r#packet_type: Option<ModelPacketType> = .None,
+    pub r#packets_per_ttl: Option<i32> = .None,
+    pub r#port: Option<i32> = .None,
+    pub r#wait_time: Option<i32> = .None,
+}
+
+impl std.Json for ModelMagicTransitOptions {
+    fn absent() -> ModelMagicTransitOptions fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMagicTransitOptions", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMagicTransitOptions fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMagicTransitOptions fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMagicTransitOptions {
+            r#max_ttl: json_optional<i32>(bytes, offsets, depth, "max_ttl")?,
+            r#packet_type: json_optional<ModelPacketType>(bytes, offsets, depth, "packet_type")?,
+            r#packets_per_ttl: json_optional<i32>(bytes, offsets, depth, "packets_per_ttl")?,
+            r#port: json_optional<i32>(bytes, offsets, depth, "port")?,
+            r#wait_time: json_optional<i32>(bytes, offsets, depth, "wait_time")?,
+        }
+    }
+    fn to_json(v: ModelMagicTransitOptions, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#max_ttl, "max_ttl", mut out, mut at, mut comma)
+        json_write_some(v.r#packet_type, "packet_type", mut out, mut at, mut comma)
+        json_write_some(v.r#packets_per_ttl, "packets_per_ttl", mut out, mut at, mut comma)
+        json_write_some(v.r#port, "port", mut out, mut at, mut comma)
+        json_write_some(v.r#wait_time, "wait_time", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelPacketType {
+    Icmp,
+    Tcp,
+    Udp,
+    Gre,
+    GreIcmp,
+    Unknown(str),
+}
+
+pub fn ModelPacketType.wire(value: ModelPacketType) -> str {
+    match value {
+        .Icmp => "icmp",
+        .Tcp => "tcp",
+        .Udp => "udp",
+        .Gre => "gre",
+        .GreIcmp => "gre+icmp",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPacketType {
+    fn to_json(value: ModelPacketType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPacketType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPacketType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPacketType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPacketType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "icmp" => .Icmp,
+            "tcp" => .Tcp,
+            "udp" => .Udp,
+            "gre" => .Gre,
+            "gre+icmp" => .GreIcmp,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelTargetResult {
+    pub r#colos: Option<Vec<ModelColoResult>> = .None,
+    pub r#target: Option<str> = .None,
+}
+
+impl std.Json for ModelTargetResult {
+    fn absent() -> ModelTargetResult fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTargetResult", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTargetResult fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTargetResult fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTargetResult {
+            r#colos: json_optional<Vec<ModelColoResult>>(bytes, offsets, depth, "colos")?,
+            r#target: json_optional<str>(bytes, offsets, depth, "target")?,
+        }
+    }
+    fn to_json(v: ModelTargetResult, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#colos, "colos", mut out, mut at, mut comma)
+        json_write_some(v.r#target, "target", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelColoResult {
+    pub r#colo: Option<ModelMagicTransitColo> = .None,
+    pub r#error: Option<ModelMagicTransitError> = .None,
+    pub r#hops: Option<Vec<ModelHopResult>> = .None,
+    pub r#target_summary: Option<std.json.Value> = .None,
+    pub r#traceroute_time_ms: Option<i32> = .None,
+}
+
+impl std.Json for ModelColoResult {
+    fn absent() -> ModelColoResult fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelColoResult", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelColoResult fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelColoResult fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelColoResult {
+            r#colo: json_optional<ModelMagicTransitColo>(bytes, offsets, depth, "colo")?,
+            r#error: json_optional<ModelMagicTransitError>(bytes, offsets, depth, "error")?,
+            r#hops: json_optional<Vec<ModelHopResult>>(bytes, offsets, depth, "hops")?,
+            r#target_summary: json_present<std.json.Value>(bytes, offsets, depth, "target_summary")?,
+            r#traceroute_time_ms: json_optional<i32>(bytes, offsets, depth, "traceroute_time_ms")?,
+        }
+    }
+    fn to_json(v: ModelColoResult, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#colo, "colo", mut out, mut at, mut comma)
+        json_write_some(v.r#error, "error", mut out, mut at, mut comma)
+        json_write_some(v.r#hops, "hops", mut out, mut at, mut comma)
+        json_write_some(v.r#target_summary, "target_summary", mut out, mut at, mut comma)
+        json_write_some(v.r#traceroute_time_ms, "traceroute_time_ms", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMagicTransitColo {
+    pub r#city: Option<str> = .None,
+    pub r#name: Option<str> = .None,
+}
+
+impl std.Json for ModelMagicTransitColo {
+    fn absent() -> ModelMagicTransitColo fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMagicTransitColo", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMagicTransitColo fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMagicTransitColo fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMagicTransitColo {
+            r#city: json_optional<str>(bytes, offsets, depth, "city")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+        }
+    }
+    fn to_json(v: ModelMagicTransitColo, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#city, "city", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelMagicTransitError {
+    Value,
+    CouldNotGatherTracerouteDataCode1,
+    CouldNotGatherTracerouteDataCode2,
+    CouldNotGatherTracerouteDataCode3,
+    CouldNotGatherTracerouteDataCode4,
+    Unknown(str),
+}
+
+pub fn ModelMagicTransitError.wire(value: ModelMagicTransitError) -> str {
+    match value {
+        .Value => "",
+        .CouldNotGatherTracerouteDataCode1 => "Could not gather traceroute data: Code 1",
+        .CouldNotGatherTracerouteDataCode2 => "Could not gather traceroute data: Code 2",
+        .CouldNotGatherTracerouteDataCode3 => "Could not gather traceroute data: Code 3",
+        .CouldNotGatherTracerouteDataCode4 => "Could not gather traceroute data: Code 4",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelMagicTransitError {
+    fn to_json(value: ModelMagicTransitError, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMagicTransitError fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelMagicTransitError fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMagicTransitError", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMagicTransitError fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "" => .Value,
+            "Could not gather traceroute data: Code 1" => .CouldNotGatherTracerouteDataCode1,
+            "Could not gather traceroute data: Code 2" => .CouldNotGatherTracerouteDataCode2,
+            "Could not gather traceroute data: Code 3" => .CouldNotGatherTracerouteDataCode3,
+            "Could not gather traceroute data: Code 4" => .CouldNotGatherTracerouteDataCode4,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelHopResult {
+    pub r#nodes: Option<Vec<ModelNodeResult>> = .None,
+    pub r#packets_lost: Option<i32> = .None,
+    pub r#packets_sent: Option<i32> = .None,
+    pub r#packets_ttl: Option<i32> = .None,
+}
+
+impl std.Json for ModelHopResult {
+    fn absent() -> ModelHopResult fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHopResult", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHopResult fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHopResult fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelHopResult {
+            r#nodes: json_optional<Vec<ModelNodeResult>>(bytes, offsets, depth, "nodes")?,
+            r#packets_lost: json_optional<i32>(bytes, offsets, depth, "packets_lost")?,
+            r#packets_sent: json_optional<i32>(bytes, offsets, depth, "packets_sent")?,
+            r#packets_ttl: json_optional<i32>(bytes, offsets, depth, "packets_ttl")?,
+        }
+    }
+    fn to_json(v: ModelHopResult, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#nodes, "nodes", mut out, mut at, mut comma)
+        json_write_some(v.r#packets_lost, "packets_lost", mut out, mut at, mut comma)
+        json_write_some(v.r#packets_sent, "packets_sent", mut out, mut at, mut comma)
+        json_write_some(v.r#packets_ttl, "packets_ttl", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNodeResult {
+    pub r#asn: Option<str> = .None,
+    pub r#ip: Option<str> = .None,
+    pub r#labels: Option<Vec<str>> = .None,
+    pub r#max_rtt_ms: Option<f64> = .None,
+    pub r#mean_rtt_ms: Option<f64> = .None,
+    pub r#min_rtt_ms: Option<f64> = .None,
+    pub r#name: Option<str> = .None,
+    pub r#packet_count: Option<i32> = .None,
+    pub r#std_dev_rtt_ms: Option<f64> = .None,
+}
+
+impl std.Json for ModelNodeResult {
+    fn absent() -> ModelNodeResult fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNodeResult", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNodeResult fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNodeResult fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNodeResult {
+            r#asn: json_optional<str>(bytes, offsets, depth, "asn")?,
+            r#ip: json_optional<str>(bytes, offsets, depth, "ip")?,
+            r#labels: json_optional<Vec<str>>(bytes, offsets, depth, "labels")?,
+            r#max_rtt_ms: json_optional<f64>(bytes, offsets, depth, "max_rtt_ms")?,
+            r#mean_rtt_ms: json_optional<f64>(bytes, offsets, depth, "mean_rtt_ms")?,
+            r#min_rtt_ms: json_optional<f64>(bytes, offsets, depth, "min_rtt_ms")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#packet_count: json_optional<i32>(bytes, offsets, depth, "packet_count")?,
+            r#std_dev_rtt_ms: json_optional<f64>(bytes, offsets, depth, "std_dev_rtt_ms")?,
+        }
+    }
+    fn to_json(v: ModelNodeResult, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#asn, "asn", mut out, mut at, mut comma)
+        json_write_some(v.r#ip, "ip", mut out, mut at, mut comma)
+        json_write_some(v.r#labels, "labels", mut out, mut at, mut comma)
+        json_write_some(v.r#max_rtt_ms, "max_rtt_ms", mut out, mut at, mut comma)
+        json_write_some(v.r#mean_rtt_ms, "mean_rtt_ms", mut out, mut at, mut comma)
+        json_write_some(v.r#min_rtt_ms, "min_rtt_ms", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#packet_count, "packet_count", mut out, mut at, mut comma)
+        json_write_some(v.r#std_dev_rtt_ms, "std_dev_rtt_ms", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteEndpointHealthcheckResponse {
+    pub r#errors: Vec<ModelMagicTransitMessage>,
+    pub r#messages: Vec<ModelMagicTransitMessage>,
+    pub r#success: bool,
+}
+
+impl std.Json for ModelDeleteEndpointHealthcheckResponse {
+    fn absent() -> ModelDeleteEndpointHealthcheckResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteEndpointHealthcheckResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteEndpointHealthcheckResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteEndpointHealthcheckResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteEndpointHealthcheckResponse {
+            r#errors: json_required<Vec<ModelMagicTransitMessage>>(bytes, offsets, depth, "errors", start)?,
+            r#messages: json_required<Vec<ModelMagicTransitMessage>>(bytes, offsets, depth, "messages", start)?,
+            r#success: json_required<bool>(bytes, offsets, depth, "success", start)?,
+        }
+    }
+    fn to_json(v: ModelDeleteEndpointHealthcheckResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#errors, "errors", mut out, mut at, mut comma)
+        json_write(v.r#messages, "messages", mut out, mut at, mut comma)
+        json_write(v.r#success, "success", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMagicTransitMessage {
+    pub r#code: i32,
+    pub r#documentation_url: Option<str> = .None,
+    pub r#message: str,
+    pub r#source: Option<ModelMagicTransitMessageSource> = .None,
+}
+
+impl std.Json for ModelMagicTransitMessage {
+    fn absent() -> ModelMagicTransitMessage fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMagicTransitMessage", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMagicTransitMessage fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMagicTransitMessage fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMagicTransitMessage {
+            r#code: json_required<i32>(bytes, offsets, depth, "code", start)?,
+            r#documentation_url: json_optional<str>(bytes, offsets, depth, "documentation_url")?,
+            r#message: json_required<str>(bytes, offsets, depth, "message", start)?,
+            r#source: json_optional<ModelMagicTransitMessageSource>(bytes, offsets, depth, "source")?,
+        }
+    }
+    fn to_json(v: ModelMagicTransitMessage, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#code, "code", mut out, mut at, mut comma)
+        json_write_some(v.r#documentation_url, "documentation_url", mut out, mut at, mut comma)
+        json_write(v.r#message, "message", mut out, mut at, mut comma)
+        json_write_some(v.r#source, "source", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMagicTransitMessageSource {
+    pub r#pointer: Option<str> = .None,
+}
+
+impl std.Json for ModelMagicTransitMessageSource {
+    fn absent() -> ModelMagicTransitMessageSource fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMagicTransitMessageSource", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMagicTransitMessageSource fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMagicTransitMessageSource fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMagicTransitMessageSource {
+            r#pointer: json_optional<str>(bytes, offsets, depth, "pointer")?,
+        }
+    }
+    fn to_json(v: ModelMagicTransitMessageSource, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#pointer, "pointer", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetEndpointHealthcheckResponse {
+    pub r#check_type: ModelCheckType,
+    pub r#endpoint: str,
+    pub r#name: Option<str> = .None,
+    pub r#id: str,
+}
+
+impl std.Json for ModelGetEndpointHealthcheckResponse {
+    fn absent() -> ModelGetEndpointHealthcheckResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetEndpointHealthcheckResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetEndpointHealthcheckResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetEndpointHealthcheckResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetEndpointHealthcheckResponse {
+            r#check_type: json_required<ModelCheckType>(bytes, offsets, depth, "check_type", start)?,
+            r#endpoint: json_required<str>(bytes, offsets, depth, "endpoint", start)?,
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+        }
+    }
+    fn to_json(v: ModelGetEndpointHealthcheckResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#check_type, "check_type", mut out, mut at, mut comma)
+        json_write(v.r#endpoint, "endpoint", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEndpointHealthCheckResponse {
+    pub r#check_type: ModelCheckType,
+    pub r#endpoint: str,
+    pub r#name: Option<str> = .None,
+    pub r#id: str,
+}
+
+impl std.Json for ModelEndpointHealthCheckResponse {
+    fn absent() -> ModelEndpointHealthCheckResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEndpointHealthCheckResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEndpointHealthCheckResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEndpointHealthCheckResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEndpointHealthCheckResponse {
+            r#check_type: json_required<ModelCheckType>(bytes, offsets, depth, "check_type", start)?,
+            r#endpoint: json_required<str>(bytes, offsets, depth, "endpoint", start)?,
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+        }
+    }
+    fn to_json(v: ModelEndpointHealthCheckResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#check_type, "check_type", mut out, mut at, mut comma)
+        json_write(v.r#endpoint, "endpoint", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateEndpointHealthcheckResponse {
+    pub r#check_type: ModelCheckType,
+    pub r#endpoint: str,
+    pub r#name: Option<str> = .None,
+    pub r#id: str,
+}
+
+impl std.Json for ModelUpdateEndpointHealthcheckResponse {
+    fn absent() -> ModelUpdateEndpointHealthcheckResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateEndpointHealthcheckResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateEndpointHealthcheckResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateEndpointHealthcheckResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateEndpointHealthcheckResponse {
+            r#check_type: json_required<ModelCheckType>(bytes, offsets, depth, "check_type", start)?,
+            r#endpoint: json_required<str>(bytes, offsets, depth, "endpoint", start)?,
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+        }
+    }
+    fn to_json(v: ModelUpdateEndpointHealthcheckResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#check_type, "check_type", mut out, mut at, mut comma)
+        json_write(v.r#endpoint, "endpoint", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// Bearer client for https://api.cloudflare.com/client/v4. Pass the token without a prefix.
+pub fn cloudflare(token: str) -> Client {
+    Client { base_url: "https://api.cloudflare.com/client/v4", authorization: "Bearer $token" }
+}
+
+/// POST /accounts/{account_id}/diagnostics/endpoint-healthchecks
+pub struct CreateEndpointHealthcheckRequest {
+    pub r#account_id: str,
+    pub r#check_type: ModelCheckType,
+    pub r#endpoint: str,
+    pub r#name: Option<str> = .None,
+}
+
+pub fn prepare_create_endpoint_healthcheck(input: CreateEndpointHealthcheckRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{account_id}/diagnostics/endpoint-healthchecks"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{account_id}", escape(input.r#account_id))
+    let body = "{"
+    add_member(mut body, "check_type", std.json.encode(input.r#check_type))
+    add_member(mut body, "endpoint", std.json.encode(input.r#endpoint))
+    if input.r#name is .Some(v) { add_member(mut body, "name", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateEndpointHealthcheckError { InvalidHealthcheckEndpoint, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// cloudflare diagnostics.createEndpointHealthcheck (POST /accounts/{account_id}/diagnostics/endpoint-healthchecks)
+pub fn r#create_endpoint_healthcheck(client: Client, input: CreateEndpointHealthcheckRequest) -> ModelCreateEndpointHealthcheckResponse
+    needs { Transport } fails { CreateEndpointHealthcheckError } {
+    let req = match (try prepare_create_endpoint_healthcheck(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 || !succeeded(res.body)? {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = if fault_envelope_list(details) { fault_code(details, "/errors/0/code") } else { fault_code(details, "/error/code") }
+            if code == 1002 { fail .InvalidHealthcheckEndpoint }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, true, true) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let result = envelope(res.body)?
+        let payload = move result.value
+        std.json.decode<ModelCreateEndpointHealthcheckResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /accounts/{account_id}/diagnostics/traceroute
+pub struct CreateTracerouteRequest {
+    pub r#account_id: str,
+    pub r#colos: Option<Vec<str>> = .None,
+    pub r#options: Option<ModelMagicTransitOptions> = .None,
+    pub r#targets: Vec<str>,
+}
+
+pub fn prepare_create_traceroute(input: CreateTracerouteRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{account_id}/diagnostics/traceroute"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{account_id}", escape(input.r#account_id))
+    let body = "{"
+    if input.r#colos is .Some(v) { add_member(mut body, "colos", std.json.encode(v)) }
+    if input.r#options is .Some(v) { add_member(mut body, "options", std.json.encode(v)) }
+    add_member(mut body, "targets", std.json.encode(input.r#targets))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateTracerouteError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// cloudflare diagnostics.createTraceroute (POST /accounts/{account_id}/diagnostics/traceroute)
+pub fn r#create_traceroute(client: Client, input: CreateTracerouteRequest) -> Page<Vec<ModelTargetResult>>
+    needs { Transport } fails { CreateTracerouteError } {
+    let req = match (try prepare_create_traceroute(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 || !succeeded(res.body)? {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = if fault_envelope_list(details) { fault_code(details, "/errors/0/code") } else { fault_code(details, "/error/code") }
+            if fault_service(res.status, code, true, true) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let result = envelope(res.body)?
+        let payload = move result.value
+        let value = std.json.decode<Vec<ModelTargetResult>>(payload)?
+        Page { value: move value, info: move result.info }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /accounts/{account_id}/diagnostics/endpoint-healthchecks/{id}
+pub struct DeleteEndpointHealthcheckRequest {
+    pub r#account_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_delete_endpoint_healthcheck(input: DeleteEndpointHealthcheckRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{account_id}/diagnostics/endpoint-healthchecks/{id}"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{account_id}", escape(input.r#account_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteEndpointHealthcheckError { EndpointHealthcheckNotFound, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// cloudflare diagnostics.deleteEndpointHealthcheck (DELETE /accounts/{account_id}/diagnostics/endpoint-healthchecks/{id})
+pub fn r#delete_endpoint_healthcheck(client: Client, input: DeleteEndpointHealthcheckRequest) -> ModelDeleteEndpointHealthcheckResponse
+    needs { Transport } fails { DeleteEndpointHealthcheckError } {
+    let req = match (try prepare_delete_endpoint_healthcheck(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 || !succeeded(res.body)? {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = if fault_envelope_list(details) { fault_code(details, "/errors/0/code") } else { fault_code(details, "/error/code") }
+            if code == 1022 { fail .EndpointHealthcheckNotFound }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, true, true) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let result = envelope(res.body)?
+        let payload = move result.value
+        std.json.decode<ModelDeleteEndpointHealthcheckResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /accounts/{account_id}/diagnostics/endpoint-healthchecks/{id}
+pub struct GetEndpointHealthcheckRequest {
+    pub r#account_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_get_endpoint_healthcheck(input: GetEndpointHealthcheckRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{account_id}/diagnostics/endpoint-healthchecks/{id}"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{account_id}", escape(input.r#account_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetEndpointHealthcheckError { EndpointHealthcheckNotFound, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// cloudflare diagnostics.getEndpointHealthcheck (GET /accounts/{account_id}/diagnostics/endpoint-healthchecks/{id})
+pub fn r#get_endpoint_healthcheck(client: Client, input: GetEndpointHealthcheckRequest) -> ModelGetEndpointHealthcheckResponse
+    needs { Transport } fails { GetEndpointHealthcheckError } {
+    let req = match (try prepare_get_endpoint_healthcheck(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 || !succeeded(res.body)? {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = if fault_envelope_list(details) { fault_code(details, "/errors/0/code") } else { fault_code(details, "/error/code") }
+            if code == 1022 { fail .EndpointHealthcheckNotFound }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, true, true) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let result = envelope(res.body)?
+        let payload = move result.value
+        std.json.decode<ModelGetEndpointHealthcheckResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /accounts/{account_id}/diagnostics/endpoint-healthchecks
+pub struct ListEndpointHealthchecksRequest {
+    pub r#account_id: str,
+}
+
+pub fn prepare_list_endpoint_healthchecks(input: ListEndpointHealthchecksRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{account_id}/diagnostics/endpoint-healthchecks"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{account_id}", escape(input.r#account_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListEndpointHealthchecksError { Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// cloudflare diagnostics.listEndpointHealthchecks (GET /accounts/{account_id}/diagnostics/endpoint-healthchecks)
+pub fn r#list_endpoint_healthchecks(client: Client, input: ListEndpointHealthchecksRequest) -> Vec<ModelEndpointHealthCheckResponse>
+    needs { Transport } fails { ListEndpointHealthchecksError } {
+    let req = match (try prepare_list_endpoint_healthchecks(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 || !succeeded(res.body)? {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = if fault_envelope_list(details) { fault_code(details, "/errors/0/code") } else { fault_code(details, "/error/code") }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, true, true) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let result = envelope(res.body)?
+        let payload = move result.value
+        std.json.decode<Vec<ModelEndpointHealthCheckResponse>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /accounts/{account_id}/diagnostics/endpoint-healthchecks/{id}
+pub struct UpdateEndpointHealthcheckRequest {
+    pub r#account_id: str,
+    pub r#id: str,
+    pub r#check_type: ModelCheckType,
+    pub r#endpoint: str,
+    pub r#name: Option<str> = .None,
+}
+
+pub fn prepare_update_endpoint_healthcheck(input: UpdateEndpointHealthcheckRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{account_id}/diagnostics/endpoint-healthchecks/{id}"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{account_id}", escape(input.r#account_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = "{"
+    add_member(mut body, "check_type", std.json.encode(input.r#check_type))
+    add_member(mut body, "endpoint", std.json.encode(input.r#endpoint))
+    if input.r#name is .Some(v) { add_member(mut body, "name", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateEndpointHealthcheckError { EndpointHealthcheckNotFound, InvalidHealthcheckEndpoint, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// cloudflare diagnostics.updateEndpointHealthcheck (PUT /accounts/{account_id}/diagnostics/endpoint-healthchecks/{id})
+pub fn r#update_endpoint_healthcheck(client: Client, input: UpdateEndpointHealthcheckRequest) -> ModelUpdateEndpointHealthcheckResponse
+    needs { Transport } fails { UpdateEndpointHealthcheckError } {
+    let req = match (try prepare_update_endpoint_healthcheck(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 || !succeeded(res.body)? {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = if fault_envelope_list(details) { fault_code(details, "/errors/0/code") } else { fault_code(details, "/error/code") }
+            if code == 1022 { fail .EndpointHealthcheckNotFound }
+            if code == 1002 { fail .InvalidHealthcheckEndpoint }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, true, true) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let result = envelope(res.body)?
+        let payload = move result.value
+        std.json.decode<ModelUpdateEndpointHealthcheckResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

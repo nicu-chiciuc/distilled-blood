@@ -1,0 +1,894 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace azure.loadtesting_playwright
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAccessToken {
+    pub r#id: str,
+    pub r#name: str,
+    pub r#jwt_token: Option<str> = .None,
+    pub r#created_at: str,
+    pub r#expiry_at: str,
+    pub r#state: ModelAccessTokenState,
+}
+
+impl std.Json for ModelAccessToken {
+    fn absent() -> ModelAccessToken fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAccessToken", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAccessToken fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAccessToken fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAccessToken {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#jwt_token: json_optional<str>(bytes, offsets, depth, "jwtToken")?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "createdAt", start)?,
+            r#expiry_at: json_required<str>(bytes, offsets, depth, "expiryAt", start)?,
+            r#state: json_required<ModelAccessTokenState>(bytes, offsets, depth, "state", start)?,
+        }
+    }
+    fn to_json(v: ModelAccessToken, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#jwt_token, "jwtToken", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write(v.r#expiry_at, "expiryAt", mut out, mut at, mut comma)
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelAccessTokenState {
+    Active,
+    Expired,
+    Unknown(str),
+}
+
+pub fn ModelAccessTokenState.wire(value: ModelAccessTokenState) -> str {
+    match value {
+        .Active => "Active",
+        .Expired => "Expired",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelAccessTokenState {
+    fn to_json(value: ModelAccessTokenState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAccessTokenState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelAccessTokenState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAccessTokenState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAccessTokenState fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Active" => .Active,
+            "Expired" => .Expired,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelDeleteAccessTokenResponse {
+}
+
+impl std.Json for ModelDeleteAccessTokenResponse {
+    fn absent() -> ModelDeleteAccessTokenResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteAccessTokenResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteAccessTokenResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteAccessTokenResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteAccessTokenResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteAccessTokenResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelGetWorkspaceBrowsersRequestOs {
+    Linux,
+    Windows,
+    Unknown(str),
+}
+
+pub fn ModelGetWorkspaceBrowsersRequestOs.wire(value: ModelGetWorkspaceBrowsersRequestOs) -> str {
+    match value {
+        .Linux => "Linux",
+        .Windows => "Windows",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelGetWorkspaceBrowsersRequestOs {
+    fn to_json(value: ModelGetWorkspaceBrowsersRequestOs, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetWorkspaceBrowsersRequestOs fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelGetWorkspaceBrowsersRequestOs fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetWorkspaceBrowsersRequestOs", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetWorkspaceBrowsersRequestOs fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Linux" => .Linux,
+            "Windows" => .Windows,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelGetWorkspaceBrowsersResponse {
+}
+
+impl std.Json for ModelGetWorkspaceBrowsersResponse {
+    fn absent() -> ModelGetWorkspaceBrowsersResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetWorkspaceBrowsersResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetWorkspaceBrowsersResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetWorkspaceBrowsersResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelGetWorkspaceBrowsersResponse {
+        }
+    }
+    fn to_json(v: ModelGetWorkspaceBrowsersResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPagedAccessToken {
+    pub r#value: Vec<ModelAccessToken>,
+    pub r#next_link: Option<str> = .None,
+}
+
+impl std.Json for ModelPagedAccessToken {
+    fn absent() -> ModelPagedAccessToken fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPagedAccessToken", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPagedAccessToken fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPagedAccessToken fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPagedAccessToken {
+            r#value: json_required<Vec<ModelAccessToken>>(bytes, offsets, depth, "value", start)?,
+            r#next_link: json_optional<str>(bytes, offsets, depth, "nextLink")?,
+        }
+    }
+    fn to_json(v: ModelPagedAccessToken, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#value, "value", mut out, mut at, mut comma)
+        json_write_some(v.r#next_link, "nextLink", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPagedTestRun {
+    pub r#value: Vec<ModelTestRun>,
+    pub r#next_link: Option<str> = .None,
+}
+
+impl std.Json for ModelPagedTestRun {
+    fn absent() -> ModelPagedTestRun fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPagedTestRun", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPagedTestRun fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPagedTestRun fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPagedTestRun {
+            r#value: json_required<Vec<ModelTestRun>>(bytes, offsets, depth, "value", start)?,
+            r#next_link: json_optional<str>(bytes, offsets, depth, "nextLink")?,
+        }
+    }
+    fn to_json(v: ModelPagedTestRun, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#value, "value", mut out, mut at, mut comma)
+        json_write_some(v.r#next_link, "nextLink", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTestRun {
+    pub r#display_name: str,
+    pub r#creator_id: str,
+    pub r#creator_name: Option<str> = .None,
+    pub r#config: Option<ModelRunConfig> = .None,
+    pub r#ci_config: Option<ModelCiConfig> = .None,
+    pub r#summary: ModelRunSummary,
+    pub r#run_id: str,
+}
+
+impl std.Json for ModelTestRun {
+    fn absent() -> ModelTestRun fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTestRun", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTestRun fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTestRun fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTestRun {
+            r#display_name: json_required<str>(bytes, offsets, depth, "displayName", start)?,
+            r#creator_id: json_required<str>(bytes, offsets, depth, "creatorId", start)?,
+            r#creator_name: json_optional<str>(bytes, offsets, depth, "creatorName")?,
+            r#config: json_optional<ModelRunConfig>(bytes, offsets, depth, "config")?,
+            r#ci_config: json_optional<ModelCiConfig>(bytes, offsets, depth, "ciConfig")?,
+            r#summary: json_required<ModelRunSummary>(bytes, offsets, depth, "summary", start)?,
+            r#run_id: json_required<str>(bytes, offsets, depth, "runId", start)?,
+        }
+    }
+    fn to_json(v: ModelTestRun, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#display_name, "displayName", mut out, mut at, mut comma)
+        json_write(v.r#creator_id, "creatorId", mut out, mut at, mut comma)
+        json_write_some(v.r#creator_name, "creatorName", mut out, mut at, mut comma)
+        json_write_some(v.r#config, "config", mut out, mut at, mut comma)
+        json_write_some(v.r#ci_config, "ciConfig", mut out, mut at, mut comma)
+        json_write(v.r#summary, "summary", mut out, mut at, mut comma)
+        json_write(v.r#run_id, "runId", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelRunConfig {
+    pub r#framework: Option<ModelRunFramework> = .None,
+    pub r#sdk_language: Option<ModelSdkLanguage> = .None,
+    pub r#max_workers: Option<i32> = .None,
+}
+
+impl std.Json for ModelRunConfig {
+    fn absent() -> ModelRunConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRunConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRunConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRunConfig fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelRunConfig {
+            r#framework: json_optional<ModelRunFramework>(bytes, offsets, depth, "framework")?,
+            r#sdk_language: json_optional<ModelSdkLanguage>(bytes, offsets, depth, "sdkLanguage")?,
+            r#max_workers: json_optional<i32>(bytes, offsets, depth, "maxWorkers")?,
+        }
+    }
+    fn to_json(v: ModelRunConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#framework, "framework", mut out, mut at, mut comma)
+        json_write_some(v.r#sdk_language, "sdkLanguage", mut out, mut at, mut comma)
+        json_write_some(v.r#max_workers, "maxWorkers", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelRunFramework {
+    pub r#name: Option<str> = .None,
+    pub r#version: Option<str> = .None,
+    pub r#runner_name: Option<str> = .None,
+}
+
+impl std.Json for ModelRunFramework {
+    fn absent() -> ModelRunFramework fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRunFramework", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRunFramework fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRunFramework fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelRunFramework {
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#version: json_optional<str>(bytes, offsets, depth, "version")?,
+            r#runner_name: json_optional<str>(bytes, offsets, depth, "runnerName")?,
+        }
+    }
+    fn to_json(v: ModelRunFramework, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#version, "version", mut out, mut at, mut comma)
+        json_write_some(v.r#runner_name, "runnerName", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSdkLanguage {
+    Javascript,
+    Typescript,
+    Csharp,
+    Unknown(str),
+}
+
+pub fn ModelSdkLanguage.wire(value: ModelSdkLanguage) -> str {
+    match value {
+        .Javascript => "JAVASCRIPT",
+        .Typescript => "TYPESCRIPT",
+        .Csharp => "CSHARP",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSdkLanguage {
+    fn to_json(value: ModelSdkLanguage, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSdkLanguage fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSdkLanguage fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSdkLanguage", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSdkLanguage fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "JAVASCRIPT" => .Javascript,
+            "TYPESCRIPT" => .Typescript,
+            "CSHARP" => .Csharp,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCiConfig {
+    pub r#provider_name: Option<str> = .None,
+    pub r#branch: Option<str> = .None,
+    pub r#author: Option<str> = .None,
+    pub r#commit_id: Option<str> = .None,
+    pub r#revision_url: Option<str> = .None,
+}
+
+impl std.Json for ModelCiConfig {
+    fn absent() -> ModelCiConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCiConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCiConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCiConfig fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCiConfig {
+            r#provider_name: json_optional<str>(bytes, offsets, depth, "providerName")?,
+            r#branch: json_optional<str>(bytes, offsets, depth, "branch")?,
+            r#author: json_optional<str>(bytes, offsets, depth, "author")?,
+            r#commit_id: json_optional<str>(bytes, offsets, depth, "commitId")?,
+            r#revision_url: json_optional<str>(bytes, offsets, depth, "revisionUrl")?,
+        }
+    }
+    fn to_json(v: ModelCiConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#provider_name, "providerName", mut out, mut at, mut comma)
+        json_write_some(v.r#branch, "branch", mut out, mut at, mut comma)
+        json_write_some(v.r#author, "author", mut out, mut at, mut comma)
+        json_write_some(v.r#commit_id, "commitId", mut out, mut at, mut comma)
+        json_write_some(v.r#revision_url, "revisionUrl", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelRunSummary {
+    pub r#status: ModelRunStatus,
+    pub r#billable_time: Option<i32> = .None,
+    pub r#num_browser_sessions: Option<i32> = .None,
+    pub r#max_concurrent_browser_sessions: Option<i32> = .None,
+    pub r#start_time: str,
+    pub r#end_time: Option<str> = .None,
+    pub r#duration: Option<i32> = .None,
+    pub r#error_messages: Option<Vec<str>> = .None,
+}
+
+impl std.Json for ModelRunSummary {
+    fn absent() -> ModelRunSummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRunSummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRunSummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRunSummary fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelRunSummary {
+            r#status: json_required<ModelRunStatus>(bytes, offsets, depth, "status", start)?,
+            r#billable_time: json_optional<i32>(bytes, offsets, depth, "billableTime")?,
+            r#num_browser_sessions: json_optional<i32>(bytes, offsets, depth, "numBrowserSessions")?,
+            r#max_concurrent_browser_sessions: json_optional<i32>(bytes, offsets, depth, "maxConcurrentBrowserSessions")?,
+            r#start_time: json_required<str>(bytes, offsets, depth, "startTime", start)?,
+            r#end_time: json_optional<str>(bytes, offsets, depth, "endTime")?,
+            r#duration: json_optional<i32>(bytes, offsets, depth, "duration")?,
+            r#error_messages: json_optional<Vec<str>>(bytes, offsets, depth, "errorMessages")?,
+        }
+    }
+    fn to_json(v: ModelRunSummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#billable_time, "billableTime", mut out, mut at, mut comma)
+        json_write_some(v.r#num_browser_sessions, "numBrowserSessions", mut out, mut at, mut comma)
+        json_write_some(v.r#max_concurrent_browser_sessions, "maxConcurrentBrowserSessions", mut out, mut at, mut comma)
+        json_write(v.r#start_time, "startTime", mut out, mut at, mut comma)
+        json_write_some(v.r#end_time, "endTime", mut out, mut at, mut comma)
+        json_write_some(v.r#duration, "duration", mut out, mut at, mut comma)
+        json_write_some(v.r#error_messages, "errorMessages", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelRunStatus {
+    Running,
+    ClientComplete,
+    ServerComplete,
+    Unknown(str),
+}
+
+pub fn ModelRunStatus.wire(value: ModelRunStatus) -> str {
+    match value {
+        .Running => "RUNNING",
+        .ClientComplete => "CLIENT_COMPLETE",
+        .ServerComplete => "SERVER_COMPLETE",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelRunStatus {
+    fn to_json(value: ModelRunStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRunStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelRunStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRunStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRunStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "RUNNING" => .Running,
+            "CLIENT_COMPLETE" => .ClientComplete,
+            "SERVER_COMPLETE" => .ServerComplete,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct AzureLoadtestingPlaywrightClient {
+    pub r#endpoint: str,
+    pub authorization: str = "",
+    pub headers: Vec<Header> = [],
+}
+
+priv fn resolve_AzureLoadtestingPlaywrightClient(endpoint: AzureLoadtestingPlaywrightClient) -> Client fails { TransportError } {
+    let base = "{endpoint}"
+    base = base.replace("{endpoint}", endpoint_url(endpoint.r#endpoint, false)?)
+    Client { base_url: endpoint_url(base, false)?, authorization: endpoint.authorization.clone(), headers: endpoint.headers.clone() }
+}
+
+/// PUT /playwrightworkspaces/{workspaceId}/access-tokens/{accessTokenId}
+pub struct AccessTokensCreateOrReplaceRequest {
+    pub r#workspace_id: str,
+    pub r#access_token_id: str,
+    pub r#x_ms_client_request_id: Option<str> = .None,
+    pub r#x_ms_useragent: Option<str> = .None,
+    pub r#name: str,
+    pub r#expiry_at: str,
+}
+
+pub fn prepare_access_tokens_create_or_replace(input: AccessTokensCreateOrReplaceRequest) -> Request fails { TransportError } {
+    let path = "/playwrightworkspaces/{workspaceId}/access-tokens/{accessTokenId}"
+    if input.r#workspace_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{workspaceId}", escape(input.r#workspace_id))
+    if input.r#access_token_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{accessTokenId}", escape(input.r#access_token_id))
+    append_query_param(mut path, "api-version", "2025-09-01")
+    let headers: Vec<Header> = []
+    if input.r#x_ms_client_request_id is .Some(v) { headers.push(Header { name: "x-ms-client-request-id", value: v.clone() }) }
+    if input.r#x_ms_useragent is .Some(v) { headers.push(Header { name: "x-ms-useragent", value: v.clone() }) }
+    let body = "{"
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    add_member(mut body, "expiryAt", std.json.encode(input.r#expiry_at))
+    body.push("}")
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum AccessTokensCreateOrReplaceError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// azure loadtesting-playwright.AccessTokensCreateOrReplace (PUT /playwrightworkspaces/{workspaceId}/access-tokens/{accessTokenId})
+pub fn r#access_tokens_create_or_replace(endpoint: AzureLoadtestingPlaywrightClient, input: AccessTokensCreateOrReplaceRequest) -> ModelAccessToken
+    needs { Transport } fails { AccessTokensCreateOrReplaceError } {
+    let client = match (try resolve_AzureLoadtestingPlaywrightClient(endpoint)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let req = match (try prepare_access_tokens_create_or_replace(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelAccessToken>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /playwrightworkspaces/{workspaceId}/access-tokens/{accessTokenId}
+pub struct DeleteAccessTokenRequest {
+    pub r#workspace_id: str,
+    pub r#access_token_id: str,
+    pub r#x_ms_client_request_id: Option<str> = .None,
+    pub r#x_ms_useragent: Option<str> = .None,
+}
+
+pub fn prepare_delete_access_token(input: DeleteAccessTokenRequest) -> Request fails { TransportError } {
+    let path = "/playwrightworkspaces/{workspaceId}/access-tokens/{accessTokenId}"
+    if input.r#workspace_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{workspaceId}", escape(input.r#workspace_id))
+    if input.r#access_token_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{accessTokenId}", escape(input.r#access_token_id))
+    append_query_param(mut path, "api-version", "2025-09-01")
+    let headers: Vec<Header> = []
+    if input.r#x_ms_client_request_id is .Some(v) { headers.push(Header { name: "x-ms-client-request-id", value: v.clone() }) }
+    if input.r#x_ms_useragent is .Some(v) { headers.push(Header { name: "x-ms-useragent", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum DeleteAccessTokenError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// azure loadtesting-playwright.DeleteAccessToken (DELETE /playwrightworkspaces/{workspaceId}/access-tokens/{accessTokenId})
+pub fn r#delete_access_token(endpoint: AzureLoadtestingPlaywrightClient, input: DeleteAccessTokenRequest) -> ModelDeleteAccessTokenResponse
+    needs { Transport } fails { DeleteAccessTokenError } {
+    let client = match (try resolve_AzureLoadtestingPlaywrightClient(endpoint)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let req = match (try prepare_delete_access_token(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteAccessTokenResponse>("{}")? } else { std.json.decode<ModelDeleteAccessTokenResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /playwrightworkspaces/{workspaceId}/access-tokens/{accessTokenId}
+pub struct GetAccessTokenRequest {
+    pub r#workspace_id: str,
+    pub r#access_token_id: str,
+    pub r#x_ms_client_request_id: Option<str> = .None,
+    pub r#x_ms_useragent: Option<str> = .None,
+}
+
+pub fn prepare_get_access_token(input: GetAccessTokenRequest) -> Request fails { TransportError } {
+    let path = "/playwrightworkspaces/{workspaceId}/access-tokens/{accessTokenId}"
+    if input.r#workspace_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{workspaceId}", escape(input.r#workspace_id))
+    if input.r#access_token_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{accessTokenId}", escape(input.r#access_token_id))
+    append_query_param(mut path, "api-version", "2025-09-01")
+    let headers: Vec<Header> = []
+    if input.r#x_ms_client_request_id is .Some(v) { headers.push(Header { name: "x-ms-client-request-id", value: v.clone() }) }
+    if input.r#x_ms_useragent is .Some(v) { headers.push(Header { name: "x-ms-useragent", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum GetAccessTokenError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// azure loadtesting-playwright.GetAccessToken (GET /playwrightworkspaces/{workspaceId}/access-tokens/{accessTokenId})
+pub fn r#get_access_token(endpoint: AzureLoadtestingPlaywrightClient, input: GetAccessTokenRequest) -> ModelAccessToken
+    needs { Transport } fails { GetAccessTokenError } {
+    let client = match (try resolve_AzureLoadtestingPlaywrightClient(endpoint)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let req = match (try prepare_get_access_token(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelAccessToken>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /playwrightworkspaces/{workspaceId}/browsers
+pub struct GetWorkspaceBrowsersRequest {
+    pub r#workspace_id: str,
+    pub r#os: ModelGetWorkspaceBrowsersRequestOs,
+    pub r#run_id: Option<str> = .None,
+    pub r#x_ms_client_request_id: Option<str> = .None,
+    pub r#x_ms_useragent: Option<str> = .None,
+}
+
+pub fn prepare_get_workspace_browsers(input: GetWorkspaceBrowsersRequest) -> Request fails { TransportError } {
+    let path = "/playwrightworkspaces/{workspaceId}/browsers"
+    if input.r#workspace_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{workspaceId}", escape(input.r#workspace_id))
+    append_query_param(mut path, "api-version", "2025-09-01")
+    append_query_param(mut path, "os", ModelGetWorkspaceBrowsersRequestOs.wire(input.r#os))
+    if input.r#run_id is .Some(v) { append_query_param(mut path, "runId", v) }
+    let headers: Vec<Header> = []
+    if input.r#x_ms_client_request_id is .Some(v) { headers.push(Header { name: "x-ms-client-request-id", value: v.clone() }) }
+    if input.r#x_ms_useragent is .Some(v) { headers.push(Header { name: "x-ms-useragent", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum GetWorkspaceBrowsersError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// azure loadtesting-playwright.GetWorkspaceBrowsers (GET /playwrightworkspaces/{workspaceId}/browsers)
+pub fn r#get_workspace_browsers(endpoint: AzureLoadtestingPlaywrightClient, input: GetWorkspaceBrowsersRequest) -> ModelGetWorkspaceBrowsersResponse
+    needs { Transport } fails { GetWorkspaceBrowsersError } {
+    let client = match (try resolve_AzureLoadtestingPlaywrightClient(endpoint)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let req = match (try prepare_get_workspace_browsers(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelGetWorkspaceBrowsersResponse>("{}")? } else { std.json.decode<ModelGetWorkspaceBrowsersResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /playwrightworkspaces/{workspaceId}/access-tokens
+pub struct ListAccessTokensRequest {
+    pub r#workspace_id: str,
+    pub r#x_ms_client_request_id: Option<str> = .None,
+    pub r#x_ms_useragent: Option<str> = .None,
+    pub r#next_link: Option<str> = .None,
+}
+
+pub fn prepare_list_access_tokens(input: ListAccessTokensRequest) -> Request fails { TransportError } {
+    let path = "/playwrightworkspaces/{workspaceId}/access-tokens"
+    if input.r#workspace_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{workspaceId}", escape(input.r#workspace_id))
+    append_query_param(mut path, "api-version", "2025-09-01")
+    let headers: Vec<Header> = []
+    if input.r#x_ms_client_request_id is .Some(v) { headers.push(Header { name: "x-ms-client-request-id", value: v.clone() }) }
+    if input.r#x_ms_useragent is .Some(v) { headers.push(Header { name: "x-ms-useragent", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum ListAccessTokensError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// azure loadtesting-playwright.ListAccessTokens (GET /playwrightworkspaces/{workspaceId}/access-tokens)
+pub fn r#list_access_tokens(endpoint: AzureLoadtestingPlaywrightClient, input: ListAccessTokensRequest) -> ModelPagedAccessToken
+    needs { Transport } fails { ListAccessTokensError } {
+    let client = match (try resolve_AzureLoadtestingPlaywrightClient(endpoint)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = if input.r#next_link is .Some(link) {
+        match (try page_request(client, link, "2025-09-01")) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    } else {
+    let req = match (try prepare_list_access_tokens(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+        match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPagedAccessToken>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /playwrightworkspaces/{workspaceId}/test-runs
+pub struct ListTestRunsRequest {
+    pub r#workspace_id: str,
+    pub r#x_ms_client_request_id: Option<str> = .None,
+    pub r#x_ms_useragent: Option<str> = .None,
+    pub r#next_link: Option<str> = .None,
+}
+
+pub fn prepare_list_test_runs(input: ListTestRunsRequest) -> Request fails { TransportError } {
+    let path = "/playwrightworkspaces/{workspaceId}/test-runs"
+    if input.r#workspace_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{workspaceId}", escape(input.r#workspace_id))
+    append_query_param(mut path, "api-version", "2025-09-01")
+    let headers: Vec<Header> = []
+    if input.r#x_ms_client_request_id is .Some(v) { headers.push(Header { name: "x-ms-client-request-id", value: v.clone() }) }
+    if input.r#x_ms_useragent is .Some(v) { headers.push(Header { name: "x-ms-useragent", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum ListTestRunsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// azure loadtesting-playwright.ListTestRuns (GET /playwrightworkspaces/{workspaceId}/test-runs)
+pub fn r#list_test_runs(endpoint: AzureLoadtestingPlaywrightClient, input: ListTestRunsRequest) -> ModelPagedTestRun
+    needs { Transport } fails { ListTestRunsError } {
+    let client = match (try resolve_AzureLoadtestingPlaywrightClient(endpoint)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = if input.r#next_link is .Some(link) {
+        match (try page_request(client, link, "2025-09-01")) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    } else {
+    let req = match (try prepare_list_test_runs(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+        match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPagedTestRun>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /playwrightworkspaces/{workspaceId}/test-runs/{runId}
+pub struct TestRunsCreateOrUpdateRequest {
+    pub r#workspace_id: str,
+    pub r#run_id: str,
+    pub r#x_ms_client_request_id: Option<str> = .None,
+    pub r#x_ms_useragent: Option<str> = .None,
+    pub r#display_name: Option<str> = .None,
+    pub r#config: Option<ModelRunConfig> = .None,
+    pub r#ci_config: Option<ModelCiConfig> = .None,
+}
+
+pub fn prepare_test_runs_create_or_update(input: TestRunsCreateOrUpdateRequest) -> Request fails { TransportError } {
+    let path = "/playwrightworkspaces/{workspaceId}/test-runs/{runId}"
+    if input.r#workspace_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{workspaceId}", escape(input.r#workspace_id))
+    if input.r#run_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{runId}", escape(input.r#run_id))
+    append_query_param(mut path, "api-version", "2025-09-01")
+    let headers: Vec<Header> = []
+    headers.push(Header { name: "Content-Type", value: "application/merge-patch+json" })
+    if input.r#x_ms_client_request_id is .Some(v) { headers.push(Header { name: "x-ms-client-request-id", value: v.clone() }) }
+    if input.r#x_ms_useragent is .Some(v) { headers.push(Header { name: "x-ms-useragent", value: v.clone() }) }
+    let body = "{"
+    if input.r#display_name is .Some(v) { add_member(mut body, "displayName", std.json.encode(v)) }
+    if input.r#config is .Some(v) { add_member(mut body, "config", std.json.encode(v)) }
+    if input.r#ci_config is .Some(v) { add_member(mut body, "ciConfig", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum TestRunsCreateOrUpdateError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// azure loadtesting-playwright.TestRunsCreateOrUpdate (PATCH /playwrightworkspaces/{workspaceId}/test-runs/{runId})
+pub fn r#test_runs_create_or_update(endpoint: AzureLoadtestingPlaywrightClient, input: TestRunsCreateOrUpdateRequest) -> ModelTestRun
+    needs { Transport } fails { TestRunsCreateOrUpdateError } {
+    let client = match (try resolve_AzureLoadtestingPlaywrightClient(endpoint)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let req = match (try prepare_test_runs_create_or_update(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelTestRun>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

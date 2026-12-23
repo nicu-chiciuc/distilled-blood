@@ -1,0 +1,439 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace tinybird.datasource
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+
+
+/// POST /v0/datasources/{datasource}/alter
+pub struct AlterDatasourceRequest {
+    pub r#datasource: str,
+    pub r#schema: Option<str> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#kafka_store_raw_value: Option<bool> = .None,
+    pub r#kafka_store_headers: Option<bool> = .None,
+    pub r#ttl: Option<str> = .None,
+    pub r#dry: Option<bool> = .None,
+}
+
+pub fn prepare_alter_datasource(input: AlterDatasourceRequest) -> Request fails { TransportError } {
+    let path = "/v0/datasources/{datasource}/alter"
+    if input.r#datasource.is_empty() { fail .InvalidRequest }
+    path = path.replace("{datasource}", escape(input.r#datasource))
+    if input.r#schema is .Some(v) { append_query_param(mut path, "schema", v) }
+    if input.r#description is .Some(v) { append_query_param(mut path, "description", v) }
+    if input.r#kafka_store_raw_value is .Some(v) { append_query_param(mut path, "kafka_store_raw_value", std.json.encode(v)) }
+    if input.r#kafka_store_headers is .Some(v) { append_query_param(mut path, "kafka_store_headers", std.json.encode(v)) }
+    if input.r#ttl is .Some(v) { append_query_param(mut path, "ttl", v) }
+    if input.r#dry is .Some(v) { append_query_param(mut path, "dry", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum AlterDatasourceError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// tinybird datasource.alterDatasource (POST /v0/datasources/{datasource}/alter)
+pub fn r#alter_datasource(client: Client, input: AlterDatasourceRequest) -> Map<str, std.json.Value>
+    needs { Transport } fails { AlterDatasourceError } {
+    let req = match (try prepare_alter_datasource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<Map<str, std.json.Value>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v0/datasources
+pub struct CreateDatasourceRequest {
+    pub r#mode: Option<str> = .None,
+    pub r#name: Option<str> = .None,
+    pub r#url: Option<str> = .None,
+    pub r#dialect_delimiter: Option<str> = .None,
+    pub r#dialect_new_line: Option<str> = .None,
+    pub r#dialect_escapechar: Option<str> = .None,
+    pub r#schema: Option<str> = .None,
+    pub r#indexes: Option<str> = .None,
+    pub r#engine: Option<str> = .None,
+    pub r#progress: Option<str> = .None,
+    pub r#token: Option<str> = .None,
+    pub r#type_guessing: Option<str> = .None,
+    pub r#debug: Option<str> = .None,
+    pub r#replace_condition: Option<str> = .None,
+    pub r#skip_incompatible_partition_key: Option<bool> = .None,
+    pub r#format: Option<str> = .None,
+    pub r#service: Option<str> = .None,
+    pub r#connector: Option<str> = .None,
+    pub r#bucket_uri: Option<str> = .None,
+    pub r#from_time: Option<str> = .None,
+    pub r#to_time: Option<str> = .None,
+    pub r#dynamodb_table_arn: Option<str> = .None,
+    pub r#csv: Option<Upload> = .None,
+    pub r#ndjson: Option<Upload> = .None,
+    pub r#engine_sorting_key: Option<str> = .None,
+    pub r#engine_ver: Option<str> = .None,
+    pub r#engine_settings: Option<str> = .None,
+}
+
+pub fn prepare_create_datasource(input: CreateDatasourceRequest) -> BytesRequest fails { TransportError } {
+    let path = "/v0/datasources"
+    if input.r#mode is .Some(v) { append_query_param(mut path, "mode", v) }
+    if input.r#name is .Some(v) { append_query_param(mut path, "name", v) }
+    if input.r#url is .Some(v) { append_query_param(mut path, "url", v) }
+    if input.r#dialect_delimiter is .Some(v) { append_query_param(mut path, "dialect_delimiter", v) }
+    if input.r#dialect_new_line is .Some(v) { append_query_param(mut path, "dialect_new_line", v) }
+    if input.r#dialect_escapechar is .Some(v) { append_query_param(mut path, "dialect_escapechar", v) }
+    if input.r#schema is .Some(v) { append_query_param(mut path, "schema", v) }
+    if input.r#indexes is .Some(v) { append_query_param(mut path, "indexes", v) }
+    if input.r#engine is .Some(v) { append_query_param(mut path, "engine", v) }
+    if input.r#progress is .Some(v) { append_query_param(mut path, "progress", v) }
+    if input.r#token is .Some(v) { append_query_param(mut path, "token", v) }
+    if input.r#type_guessing is .Some(v) { append_query_param(mut path, "type_guessing", v) }
+    if input.r#debug is .Some(v) { append_query_param(mut path, "debug", v) }
+    if input.r#replace_condition is .Some(v) { append_query_param(mut path, "replace_condition", v) }
+    if input.r#skip_incompatible_partition_key is .Some(v) { append_query_param(mut path, "skip_incompatible_partition_key", std.json.encode(v)) }
+    if input.r#format is .Some(v) { append_query_param(mut path, "format", v) }
+    if input.r#service is .Some(v) { append_query_param(mut path, "service", v) }
+    if input.r#connector is .Some(v) { append_query_param(mut path, "connector", v) }
+    if input.r#bucket_uri is .Some(v) { append_query_param(mut path, "bucket_uri", v) }
+    if input.r#from_time is .Some(v) { append_query_param(mut path, "from_time", v) }
+    if input.r#to_time is .Some(v) { append_query_param(mut path, "to_time", v) }
+    if input.r#dynamodb_table_arn is .Some(v) { append_query_param(mut path, "dynamodb_table_arn", v) }
+    if input.r#engine_sorting_key is .Some(v) { append_query_param(mut path, "engine_sorting_key", v) }
+    if input.r#engine_ver is .Some(v) { append_query_param(mut path, "engine_ver", v) }
+    if input.r#engine_settings is .Some(v) { append_query_param(mut path, "engine_settings", v) }
+    let headers: Vec<Header> = []
+    let parts: Vec<FormPart> = []
+    if input.r#csv is .Some(v) { multipart_file(mut parts, "csv", v, false)? }
+    if input.r#ndjson is .Some(v) { multipart_file(mut parts, "ndjson", v, false)? }
+    let body = multipart_body(parts, mut headers)?
+    BytesRequest { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum CreateDatasourceError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// tinybird datasource.createDatasource (POST /v0/datasources)
+pub fn r#create_datasource(client: Client, input: CreateDatasourceRequest) -> Map<str, std.json.Value>
+    needs { Transport } fails { CreateDatasourceError } {
+    let req = match (try prepare_create_datasource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_bytes(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<Map<str, std.json.Value>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /v0/datasources/{datasource}
+pub struct DeleteDatasourceRequest {
+    pub r#datasource: str,
+    pub r#force: Option<str> = .None,
+    pub r#dry_run: Option<str> = .None,
+    pub r#token: Option<str> = .None,
+}
+
+pub fn prepare_delete_datasource(input: DeleteDatasourceRequest) -> Request fails { TransportError } {
+    let path = "/v0/datasources/{datasource}"
+    if input.r#datasource.is_empty() { fail .InvalidRequest }
+    path = path.replace("{datasource}", escape(input.r#datasource))
+    if input.r#force is .Some(v) { append_query_param(mut path, "force", v) }
+    if input.r#dry_run is .Some(v) { append_query_param(mut path, "dry_run", v) }
+    if input.r#token is .Some(v) { append_query_param(mut path, "token", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteDatasourceError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// tinybird datasource.deleteDatasource (DELETE /v0/datasources/{datasource})
+pub fn r#delete_datasource(client: Client, input: DeleteDatasourceRequest) -> Map<str, std.json.Value>
+    needs { Transport } fails { DeleteDatasourceError } {
+    let req = match (try prepare_delete_datasource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<Map<str, std.json.Value>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v0/datasources/{datasource}/delete
+pub struct DeleteDatasourceRowsRequest {
+    pub r#datasource: str,
+    pub r#delete_condition: str,
+    pub r#dry_run: Option<str> = .None,
+}
+
+pub fn prepare_delete_datasource_rows(input: DeleteDatasourceRowsRequest) -> Request fails { TransportError } {
+    let path = "/v0/datasources/{datasource}/delete"
+    if input.r#datasource.is_empty() { fail .InvalidRequest }
+    path = path.replace("{datasource}", escape(input.r#datasource))
+    append_query_param(mut path, "delete_condition", input.r#delete_condition)
+    if input.r#dry_run is .Some(v) { append_query_param(mut path, "dry_run", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteDatasourceRowsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// tinybird datasource.deleteDatasourceRows (POST /v0/datasources/{datasource}/delete)
+pub fn r#delete_datasource_rows(client: Client, input: DeleteDatasourceRowsRequest) -> Map<str, std.json.Value>
+    needs { Transport } fails { DeleteDatasourceRowsError } {
+    let req = match (try prepare_delete_datasource_rows(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<Map<str, std.json.Value>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v0/datasources/{datasource}
+pub struct GetDatasourceRequest {
+    pub r#datasource: str,
+    pub r#attrs: Option<str> = .None,
+}
+
+pub fn prepare_get_datasource(input: GetDatasourceRequest) -> Request fails { TransportError } {
+    let path = "/v0/datasources/{datasource}"
+    if input.r#datasource.is_empty() { fail .InvalidRequest }
+    path = path.replace("{datasource}", escape(input.r#datasource))
+    if input.r#attrs is .Some(v) { append_query_param(mut path, "attrs", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetDatasourceError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// tinybird datasource.getDatasource (GET /v0/datasources/{datasource})
+pub fn r#get_datasource(client: Client, input: GetDatasourceRequest) -> Map<str, std.json.Value>
+    needs { Transport } fails { GetDatasourceError } {
+    let req = match (try prepare_get_datasource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<Map<str, std.json.Value>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v0/datasources
+pub struct ListDatasourcesRequest {
+    pub r#attrs: Option<str> = .None,
+}
+
+pub fn prepare_list_datasources(input: ListDatasourcesRequest) -> Request {
+    let path = "/v0/datasources"
+    if input.r#attrs is .Some(v) { append_query_param(mut path, "attrs", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListDatasourcesError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// tinybird datasource.listDatasources (GET /v0/datasources)
+pub fn r#list_datasources(client: Client, input: ListDatasourcesRequest) -> Map<str, std.json.Value>
+    needs { Transport } fails { ListDatasourcesError } {
+    let req = prepare_list_datasources(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<Map<str, std.json.Value>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v0/datasources/{datasource}/truncate
+pub struct TruncateDatasourceRequest {
+    pub r#datasource: str,
+}
+
+pub fn prepare_truncate_datasource(input: TruncateDatasourceRequest) -> Request fails { TransportError } {
+    let path = "/v0/datasources/{datasource}/truncate"
+    if input.r#datasource.is_empty() { fail .InvalidRequest }
+    path = path.replace("{datasource}", escape(input.r#datasource))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum TruncateDatasourceError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// tinybird datasource.truncateDatasource (POST /v0/datasources/{datasource}/truncate)
+pub fn r#truncate_datasource(client: Client, input: TruncateDatasourceRequest) -> Map<str, std.json.Value>
+    needs { Transport } fails { TruncateDatasourceError } {
+    let req = match (try prepare_truncate_datasource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<Map<str, std.json.Value>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /v0/datasources/{datasource}
+pub struct UpdateDatasourceRequest {
+    pub r#datasource: str,
+    pub r#name: Option<str> = .None,
+    pub r#token: Option<str> = .None,
+    pub r#connector: Option<str> = .None,
+    pub r#query: Option<str> = .None,
+}
+
+pub fn prepare_update_datasource(input: UpdateDatasourceRequest) -> Request fails { TransportError } {
+    let path = "/v0/datasources/{datasource}"
+    if input.r#datasource.is_empty() { fail .InvalidRequest }
+    path = path.replace("{datasource}", escape(input.r#datasource))
+    if input.r#name is .Some(v) { append_query_param(mut path, "name", v) }
+    if input.r#token is .Some(v) { append_query_param(mut path, "token", v) }
+    if input.r#connector is .Some(v) { append_query_param(mut path, "connector", v) }
+    if input.r#query is .Some(v) { append_query_param(mut path, "query", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateDatasourceError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// tinybird datasource.updateDatasource (PUT /v0/datasources/{datasource})
+pub fn r#update_datasource(client: Client, input: UpdateDatasourceRequest) -> Map<str, std.json.Value>
+    needs { Transport } fails { UpdateDatasourceError } {
+    let req = match (try prepare_update_datasource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<Map<str, std.json.Value>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

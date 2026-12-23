@@ -1,0 +1,625 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace cloudflare.argo
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSettingValue {
+    On,
+    Off,
+    Unknown(str),
+}
+
+pub fn ModelSettingValue.wire(value: ModelSettingValue) -> str {
+    match value {
+        .On => "on",
+        .Off => "off",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSettingValue {
+    fn to_json(value: ModelSettingValue, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSettingValue fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSettingValue fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSettingValue", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSettingValue fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "on" => .On,
+            "off" => .Off,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelEditSmartRoutingResponse {
+    pub r#editable: bool,
+    pub r#id: str,
+    pub r#modified_on: Option<str> = .None,
+    pub r#value: ModelSettingValue,
+}
+
+impl std.Json for ModelEditSmartRoutingResponse {
+    fn absent() -> ModelEditSmartRoutingResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEditSmartRoutingResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEditSmartRoutingResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEditSmartRoutingResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEditSmartRoutingResponse {
+            r#editable: json_required<bool>(bytes, offsets, depth, "editable", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#modified_on: json_optional<str>(bytes, offsets, depth, "modified_on")?,
+            r#value: json_required<ModelSettingValue>(bytes, offsets, depth, "value", start)?,
+        }
+    }
+    fn to_json(v: ModelEditSmartRoutingResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#editable, "editable", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#modified_on, "modified_on", mut out, mut at, mut comma)
+        json_write(v.r#value, "value", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCacheSettingsValue {
+    On,
+    Off,
+    Unknown(str),
+}
+
+pub fn ModelCacheSettingsValue.wire(value: ModelCacheSettingsValue) -> str {
+    match value {
+        .On => "on",
+        .Off => "off",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCacheSettingsValue {
+    fn to_json(value: ModelCacheSettingsValue, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCacheSettingsValue fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCacheSettingsValue fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCacheSettingsValue", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCacheSettingsValue fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "on" => .On,
+            "off" => .Off,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelEditTieredCachingResponse {
+    pub r#id: ModelEditTieredCachingResponseId,
+    pub r#modified_on: Option<Option<str>> = .None,
+    pub r#value: ModelTieredCacheValue,
+    pub r#editable: bool,
+}
+
+impl std.Json for ModelEditTieredCachingResponse {
+    fn absent() -> ModelEditTieredCachingResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEditTieredCachingResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEditTieredCachingResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEditTieredCachingResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEditTieredCachingResponse {
+            r#id: json_required<ModelEditTieredCachingResponseId>(bytes, offsets, depth, "id", start)?,
+            r#modified_on: json_present<Option<str>>(bytes, offsets, depth, "modified_on")?,
+            r#value: json_required<ModelTieredCacheValue>(bytes, offsets, depth, "value", start)?,
+            r#editable: json_required<bool>(bytes, offsets, depth, "editable", start)?,
+        }
+    }
+    fn to_json(v: ModelEditTieredCachingResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#modified_on, "modified_on", mut out, mut at, mut comma)
+        json_write(v.r#value, "value", mut out, mut at, mut comma)
+        json_write(v.r#editable, "editable", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelEditTieredCachingResponseId {
+    TieredCaching,
+    Unknown(str),
+}
+
+pub fn ModelEditTieredCachingResponseId.wire(value: ModelEditTieredCachingResponseId) -> str {
+    match value {
+        .TieredCaching => "tiered_caching",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelEditTieredCachingResponseId {
+    fn to_json(value: ModelEditTieredCachingResponseId, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEditTieredCachingResponseId fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelEditTieredCachingResponseId fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEditTieredCachingResponseId", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEditTieredCachingResponseId fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "tiered_caching" => .TieredCaching,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelTieredCacheValue {
+    On,
+    Off,
+    Unknown(str),
+}
+
+pub fn ModelTieredCacheValue.wire(value: ModelTieredCacheValue) -> str {
+    match value {
+        .On => "on",
+        .Off => "off",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelTieredCacheValue {
+    fn to_json(value: ModelTieredCacheValue, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTieredCacheValue fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelTieredCacheValue fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTieredCacheValue", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTieredCacheValue fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "on" => .On,
+            "off" => .Off,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelGetSmartRoutingResponse {
+    pub r#editable: bool,
+    pub r#id: str,
+    pub r#modified_on: Option<str> = .None,
+    pub r#value: ModelSettingValue,
+}
+
+impl std.Json for ModelGetSmartRoutingResponse {
+    fn absent() -> ModelGetSmartRoutingResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetSmartRoutingResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetSmartRoutingResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetSmartRoutingResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetSmartRoutingResponse {
+            r#editable: json_required<bool>(bytes, offsets, depth, "editable", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#modified_on: json_optional<str>(bytes, offsets, depth, "modified_on")?,
+            r#value: json_required<ModelSettingValue>(bytes, offsets, depth, "value", start)?,
+        }
+    }
+    fn to_json(v: ModelGetSmartRoutingResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#editable, "editable", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#modified_on, "modified_on", mut out, mut at, mut comma)
+        json_write(v.r#value, "value", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetTieredCachingResponse {
+    pub r#id: ModelGetTieredCachingResponseId,
+    pub r#modified_on: Option<Option<str>> = .None,
+    pub r#value: ModelTieredCacheValue,
+    pub r#editable: bool,
+}
+
+impl std.Json for ModelGetTieredCachingResponse {
+    fn absent() -> ModelGetTieredCachingResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetTieredCachingResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetTieredCachingResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetTieredCachingResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetTieredCachingResponse {
+            r#id: json_required<ModelGetTieredCachingResponseId>(bytes, offsets, depth, "id", start)?,
+            r#modified_on: json_present<Option<str>>(bytes, offsets, depth, "modified_on")?,
+            r#value: json_required<ModelTieredCacheValue>(bytes, offsets, depth, "value", start)?,
+            r#editable: json_required<bool>(bytes, offsets, depth, "editable", start)?,
+        }
+    }
+    fn to_json(v: ModelGetTieredCachingResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#modified_on, "modified_on", mut out, mut at, mut comma)
+        json_write(v.r#value, "value", mut out, mut at, mut comma)
+        json_write(v.r#editable, "editable", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelGetTieredCachingResponseId {
+    TieredCaching,
+    Unknown(str),
+}
+
+pub fn ModelGetTieredCachingResponseId.wire(value: ModelGetTieredCachingResponseId) -> str {
+    match value {
+        .TieredCaching => "tiered_caching",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelGetTieredCachingResponseId {
+    fn to_json(value: ModelGetTieredCachingResponseId, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetTieredCachingResponseId fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelGetTieredCachingResponseId fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetTieredCachingResponseId", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetTieredCachingResponseId fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "tiered_caching" => .TieredCaching,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+/// Bearer client for https://api.cloudflare.com/client/v4. Pass the token without a prefix.
+pub fn cloudflare(token: str) -> Client {
+    Client { base_url: "https://api.cloudflare.com/client/v4", authorization: "Bearer $token" }
+}
+
+/// GET /accounts/{account_id}/argo/count_zones_enabled
+pub struct CountSmartRoutingZonesEnabledForAccountRequest {
+    pub r#account_id: str,
+}
+
+pub fn prepare_count_smart_routing_zones_enabled_for_account(input: CountSmartRoutingZonesEnabledForAccountRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{account_id}/argo/count_zones_enabled"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{account_id}", escape(input.r#account_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CountSmartRoutingZonesEnabledForAccountError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// cloudflare argo.countSmartRoutingZonesEnabledForAccount (GET /accounts/{account_id}/argo/count_zones_enabled)
+pub fn r#count_smart_routing_zones_enabled_for_account(client: Client, input: CountSmartRoutingZonesEnabledForAccountRequest) -> i32
+    needs { Transport } fails { CountSmartRoutingZonesEnabledForAccountError } {
+    let req = match (try prepare_count_smart_routing_zones_enabled_for_account(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 || !succeeded(res.body)? {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = if fault_envelope_list(details) { fault_code(details, "/errors/0/code") } else { fault_code(details, "/error/code") }
+            if fault_service(res.status, code, true, true) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let result = envelope(res.body)?
+        let payload = move result.value
+        std.json.decode<i32>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /user/argo/count_zones_enabled
+pub struct CountSmartRoutingZonesEnabledForUserRequest {
+}
+
+pub fn prepare_count_smart_routing_zones_enabled_for_user(input: CountSmartRoutingZonesEnabledForUserRequest) -> Request {
+    let path = "/user/argo/count_zones_enabled"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CountSmartRoutingZonesEnabledForUserError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// cloudflare argo.countSmartRoutingZonesEnabledForUser (GET /user/argo/count_zones_enabled)
+pub fn r#count_smart_routing_zones_enabled_for_user(client: Client, input: CountSmartRoutingZonesEnabledForUserRequest) -> i32
+    needs { Transport } fails { CountSmartRoutingZonesEnabledForUserError } {
+    let req = prepare_count_smart_routing_zones_enabled_for_user(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 || !succeeded(res.body)? {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = if fault_envelope_list(details) { fault_code(details, "/errors/0/code") } else { fault_code(details, "/error/code") }
+            if fault_service(res.status, code, true, true) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let result = envelope(res.body)?
+        let payload = move result.value
+        std.json.decode<i32>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /zones/{zone_id}/argo/smart_routing
+pub struct EditSmartRoutingRequest {
+    pub r#zone_id: str,
+    pub r#value: ModelSettingValue,
+}
+
+pub fn prepare_edit_smart_routing(input: EditSmartRoutingRequest) -> Request fails { TransportError } {
+    let path = "/zones/{zone_id}/argo/smart_routing"
+    if input.r#zone_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{zone_id}", escape(input.r#zone_id))
+    let body = "{"
+    add_member(mut body, "value", std.json.encode(input.r#value))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum EditSmartRoutingError { InvalidObjectIdentifier, NotAuthorized, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// cloudflare argo.editSmartRouting (PATCH /zones/{zone_id}/argo/smart_routing)
+pub fn r#edit_smart_routing(client: Client, input: EditSmartRoutingRequest) -> ModelEditSmartRoutingResponse
+    needs { Transport } fails { EditSmartRoutingError } {
+    let req = match (try prepare_edit_smart_routing(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 || !succeeded(res.body)? {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = if fault_envelope_list(details) { fault_code(details, "/errors/0/code") } else { fault_code(details, "/error/code") }
+            if code == 7003 { fail .InvalidObjectIdentifier }
+            if code == 1015 { fail .NotAuthorized }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, true, true) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let result = envelope(res.body)?
+        let payload = move result.value
+        std.json.decode<ModelEditSmartRoutingResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /zones/{zone_id}/argo/tiered_caching
+pub struct EditTieredCachingRequest {
+    pub r#zone_id: str,
+    pub r#value: ModelCacheSettingsValue,
+}
+
+pub fn prepare_edit_tiered_caching(input: EditTieredCachingRequest) -> Request fails { TransportError } {
+    let path = "/zones/{zone_id}/argo/tiered_caching"
+    if input.r#zone_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{zone_id}", escape(input.r#zone_id))
+    let body = "{"
+    add_member(mut body, "value", std.json.encode(input.r#value))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum EditTieredCachingError { InvalidObjectIdentifier, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// cloudflare argo.editTieredCaching (PATCH /zones/{zone_id}/argo/tiered_caching)
+pub fn r#edit_tiered_caching(client: Client, input: EditTieredCachingRequest) -> ModelEditTieredCachingResponse
+    needs { Transport } fails { EditTieredCachingError } {
+    let req = match (try prepare_edit_tiered_caching(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 || !succeeded(res.body)? {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = if fault_envelope_list(details) { fault_code(details, "/errors/0/code") } else { fault_code(details, "/error/code") }
+            if code == 7003 { fail .InvalidObjectIdentifier }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, true, true) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let result = envelope(res.body)?
+        let payload = move result.value
+        std.json.decode<ModelEditTieredCachingResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /zones/{zone_id}/argo/smart_routing
+pub struct GetSmartRoutingRequest {
+    pub r#zone_id: str,
+}
+
+pub fn prepare_get_smart_routing(input: GetSmartRoutingRequest) -> Request fails { TransportError } {
+    let path = "/zones/{zone_id}/argo/smart_routing"
+    if input.r#zone_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{zone_id}", escape(input.r#zone_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetSmartRoutingError { InvalidObjectIdentifier, NotAuthorized, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// cloudflare argo.getSmartRouting (GET /zones/{zone_id}/argo/smart_routing)
+pub fn r#get_smart_routing(client: Client, input: GetSmartRoutingRequest) -> ModelGetSmartRoutingResponse
+    needs { Transport } fails { GetSmartRoutingError } {
+    let req = match (try prepare_get_smart_routing(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 || !succeeded(res.body)? {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = if fault_envelope_list(details) { fault_code(details, "/errors/0/code") } else { fault_code(details, "/error/code") }
+            if code == 7003 { fail .InvalidObjectIdentifier }
+            if code == 1015 { fail .NotAuthorized }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, true, true) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let result = envelope(res.body)?
+        let payload = move result.value
+        std.json.decode<ModelGetSmartRoutingResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /zones/{zone_id}/argo/tiered_caching
+pub struct GetTieredCachingRequest {
+    pub r#zone_id: str,
+}
+
+pub fn prepare_get_tiered_caching(input: GetTieredCachingRequest) -> Request fails { TransportError } {
+    let path = "/zones/{zone_id}/argo/tiered_caching"
+    if input.r#zone_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{zone_id}", escape(input.r#zone_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetTieredCachingError { InvalidObjectIdentifier, ZoneNotFound, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// cloudflare argo.getTieredCaching (GET /zones/{zone_id}/argo/tiered_caching)
+pub fn r#get_tiered_caching(client: Client, input: GetTieredCachingRequest) -> ModelGetTieredCachingResponse
+    needs { Transport } fails { GetTieredCachingError } {
+    let req = match (try prepare_get_tiered_caching(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 || !succeeded(res.body)? {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = if fault_envelope_list(details) { fault_code(details, "/errors/0/code") } else { fault_code(details, "/error/code") }
+            let message = if fault_envelope_list(details) { fault_text(details, ["/errors/0/message", "/message"]) } else { fault_text(details, ["/error/message", "/message"]) }
+            if res.status == 404 && fault_matches(message, "Invalid or missing zone", true) { fail .ZoneNotFound }
+            if code == 7003 { fail .InvalidObjectIdentifier }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, true, true) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let result = envelope(res.body)?
+        let payload = move result.value
+        std.json.decode<ModelGetTieredCachingResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

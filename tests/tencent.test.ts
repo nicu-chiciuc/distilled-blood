@@ -4,11 +4,11 @@ import { join } from "node:path";
 import { Clock, Effect, Layer, Redacted } from "effect";
 import * as Http from "effect/http/HttpClient";
 import * as Res from "effect/http/HttpClientResponse";
-import { blood, load, render, writePackage } from "../src/generate.ts";
-import { type Model, type Operation, Unsupported } from "../src/model.ts";
-import { releaseRoot } from "../src/snapshot.ts";
-import { tencent } from "../src/tencent.ts";
-import { cache, revision } from "../src/upstream.ts";
+import { blood, load, render, writePackage } from "../generator/generate.ts";
+import { type Model, type Operation, Unsupported } from "../generator/model.ts";
+import { releaseRoot } from "../generator/snapshot.ts";
+import { tencent } from "../generator/tencent.ts";
+import { cache, revision } from "../generator/upstream.ts";
 import { fixtures } from "./blood.ts";
 
 const action = { service: "cvm", action: "DescribeInstances", version: "2017-03-12" };

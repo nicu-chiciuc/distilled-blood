@@ -1,0 +1,448 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace braintrust.groups
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGroup {
+    pub r#id: str,
+    pub r#org_id: str,
+    pub r#user_id: Option<Option<str>> = .None,
+    pub r#created: Option<Option<str>> = .None,
+    pub r#name: str,
+    pub r#description: Option<Option<str>> = .None,
+    pub r#deleted_at: Option<Option<str>> = .None,
+    pub r#member_users: Option<Option<Vec<str>>> = .None,
+    pub r#member_groups: Option<Option<Vec<str>>> = .None,
+}
+
+impl std.Json for ModelGroup {
+    fn absent() -> ModelGroup fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGroup", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGroup fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGroup fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGroup {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#org_id: json_required<str>(bytes, offsets, depth, "org_id", start)?,
+            r#user_id: json_present<Option<str>>(bytes, offsets, depth, "user_id")?,
+            r#created: json_present<Option<str>>(bytes, offsets, depth, "created")?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#description: json_present<Option<str>>(bytes, offsets, depth, "description")?,
+            r#deleted_at: json_present<Option<str>>(bytes, offsets, depth, "deleted_at")?,
+            r#member_users: json_present<Option<Vec<str>>>(bytes, offsets, depth, "member_users")?,
+            r#member_groups: json_present<Option<Vec<str>>>(bytes, offsets, depth, "member_groups")?,
+        }
+    }
+    fn to_json(v: ModelGroup, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#org_id, "org_id", mut out, mut at, mut comma)
+        json_write_some(v.r#user_id, "user_id", mut out, mut at, mut comma)
+        json_write_some(v.r#created, "created", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write_some(v.r#deleted_at, "deleted_at", mut out, mut at, mut comma)
+        json_write_some(v.r#member_users, "member_users", mut out, mut at, mut comma)
+        json_write_some(v.r#member_groups, "member_groups", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelIds {
+    Case0(str),
+    Case1(Vec<str>),
+}
+
+impl std.Json for ModelIds {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelIds", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Case0(v) => std.Json.to_json(v, mut out, mut at),
+            .Case1(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelIds>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Str {
+            return .Case0(std.Json.from_json_at<str>(bytes, mut at, depth)?)
+        }
+        if kind is .Array {
+            return .Case1(std.Json.from_json_at<Vec<str>>(bytes, mut at, depth)?)
+        }
+        fail std.json.Bad { at, expected: "ModelIds", found: .Other }
+    }
+}
+
+pub struct ModelGetGroupResponse {
+    pub r#objects: Vec<ModelGroup>,
+}
+
+impl std.Json for ModelGetGroupResponse {
+    fn absent() -> ModelGetGroupResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetGroupResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetGroupResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetGroupResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetGroupResponse {
+            r#objects: json_required<Vec<ModelGroup>>(bytes, offsets, depth, "objects", start)?,
+        }
+    }
+    fn to_json(v: ModelGetGroupResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#objects, "objects", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /v1/group
+pub struct CreateGroupRequest {
+    pub r#name: str,
+    pub r#description: Option<Option<str>> = .None,
+    pub r#member_users: Option<Option<Vec<str>>> = .None,
+    pub r#member_groups: Option<Option<Vec<str>>> = .None,
+    pub r#org_name: Option<Option<str>> = .None,
+}
+
+pub fn prepare_create_group(input: CreateGroupRequest) -> Request {
+    let path = "/v1/group"
+    let body = "{"
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    if input.r#member_users is .Some(v) { add_member(mut body, "member_users", std.json.encode(v)) }
+    if input.r#member_groups is .Some(v) { add_member(mut body, "member_groups", std.json.encode(v)) }
+    if input.r#org_name is .Some(v) { add_member(mut body, "org_name", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateGroupError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// braintrust groups.createGroup (POST /v1/group)
+pub fn r#create_group(client: Client, input: CreateGroupRequest) -> ModelGroup
+    needs { Transport } fails { CreateGroupError } {
+    let req = prepare_create_group(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGroup>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /v1/group/{group_id}
+pub struct DeleteGroupRequest {
+    pub r#group_id: str,
+}
+
+pub fn prepare_delete_group(input: DeleteGroupRequest) -> Request fails { TransportError } {
+    let path = "/v1/group/{group_id}"
+    if input.r#group_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{group_id}", escape(input.r#group_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteGroupError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// braintrust groups.deleteGroup (DELETE /v1/group/{group_id})
+pub fn r#delete_group(client: Client, input: DeleteGroupRequest) -> ModelGroup
+    needs { Transport } fails { DeleteGroupError } {
+    let req = match (try prepare_delete_group(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGroup>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/group
+pub struct GetGroupRequest {
+    pub r#limit: Option<i32> = .None,
+    pub r#starting_after: Option<str> = .None,
+    pub r#ending_before: Option<str> = .None,
+    pub r#ids: Option<ModelIds> = .None,
+    pub r#group_name: Option<str> = .None,
+    pub r#org_name: Option<str> = .None,
+}
+
+pub fn prepare_get_group(input: GetGroupRequest) -> Request fails { TransportError } {
+    let path = "/v1/group"
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    if input.r#starting_after is .Some(v) { append_query_param(mut path, "starting_after", v) }
+    if input.r#ending_before is .Some(v) { append_query_param(mut path, "ending_before", v) }
+    if input.r#ids is .Some(v) { dotted_query(mut path, "ids", std.json.encode(v))? }
+    if input.r#group_name is .Some(v) { append_query_param(mut path, "group_name", v) }
+    if input.r#org_name is .Some(v) { append_query_param(mut path, "org_name", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetGroupError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// braintrust groups.getGroup (GET /v1/group)
+pub fn r#get_group(client: Client, input: GetGroupRequest) -> ModelGetGroupResponse
+    needs { Transport } fails { GetGroupError } {
+    let req = match (try prepare_get_group(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetGroupResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/group/{group_id}
+pub struct GetGroupByGroupIdRequest {
+    pub r#group_id: str,
+}
+
+pub fn prepare_get_group_by_group_id(input: GetGroupByGroupIdRequest) -> Request fails { TransportError } {
+    let path = "/v1/group/{group_id}"
+    if input.r#group_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{group_id}", escape(input.r#group_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetGroupByGroupIdError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// braintrust groups.getGroupByGroupId (GET /v1/group/{group_id})
+pub fn r#get_group_by_group_id(client: Client, input: GetGroupByGroupIdRequest) -> ModelGroup
+    needs { Transport } fails { GetGroupByGroupIdError } {
+    let req = match (try prepare_get_group_by_group_id(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGroup>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /v1/group
+pub struct PutGroupRequest {
+    pub r#name: str,
+    pub r#description: Option<Option<str>> = .None,
+    pub r#member_users: Option<Option<Vec<str>>> = .None,
+    pub r#member_groups: Option<Option<Vec<str>>> = .None,
+    pub r#org_name: Option<Option<str>> = .None,
+}
+
+pub fn prepare_put_group(input: PutGroupRequest) -> Request {
+    let path = "/v1/group"
+    let body = "{"
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    if input.r#member_users is .Some(v) { add_member(mut body, "member_users", std.json.encode(v)) }
+    if input.r#member_groups is .Some(v) { add_member(mut body, "member_groups", std.json.encode(v)) }
+    if input.r#org_name is .Some(v) { add_member(mut body, "org_name", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PutGroupError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// braintrust groups.putGroup (PUT /v1/group)
+pub fn r#put_group(client: Client, input: PutGroupRequest) -> ModelGroup
+    needs { Transport } fails { PutGroupError } {
+    let req = prepare_put_group(input)
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGroup>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /v1/group/{group_id}
+pub struct UpdateGroupRequest {
+    pub r#group_id: str,
+    pub r#description: Option<Option<str>> = .None,
+    pub r#name: Option<Option<str>> = .None,
+    pub r#add_member_users: Option<Option<Vec<str>>> = .None,
+    pub r#remove_member_users: Option<Option<Vec<str>>> = .None,
+    pub r#add_member_groups: Option<Option<Vec<str>>> = .None,
+    pub r#remove_member_groups: Option<Option<Vec<str>>> = .None,
+}
+
+pub fn prepare_update_group(input: UpdateGroupRequest) -> Request fails { TransportError } {
+    let path = "/v1/group/{group_id}"
+    if input.r#group_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{group_id}", escape(input.r#group_id))
+    let body = "{"
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    if input.r#name is .Some(v) { add_member(mut body, "name", std.json.encode(v)) }
+    if input.r#add_member_users is .Some(v) { add_member(mut body, "add_member_users", std.json.encode(v)) }
+    if input.r#remove_member_users is .Some(v) { add_member(mut body, "remove_member_users", std.json.encode(v)) }
+    if input.r#add_member_groups is .Some(v) { add_member(mut body, "add_member_groups", std.json.encode(v)) }
+    if input.r#remove_member_groups is .Some(v) { add_member(mut body, "remove_member_groups", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateGroupError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// braintrust groups.updateGroup (PATCH /v1/group/{group_id})
+pub fn r#update_group(client: Client, input: UpdateGroupRequest) -> ModelGroup
+    needs { Transport } fails { UpdateGroupError } {
+    let req = match (try prepare_update_group(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGroup>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

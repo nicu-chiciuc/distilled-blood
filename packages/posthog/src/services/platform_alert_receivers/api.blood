@@ -1,0 +1,491 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace posthog.platform_alert_receivers
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelAlertReceiverTypeEnum {
+    Slack,
+    Webhook,
+    Teams,
+    Discord,
+    Pagerduty,
+    IncidentIo,
+    Unknown(str),
+}
+
+pub fn ModelAlertReceiverTypeEnum.wire(value: ModelAlertReceiverTypeEnum) -> str {
+    match value {
+        .Slack => "slack",
+        .Webhook => "webhook",
+        .Teams => "teams",
+        .Discord => "discord",
+        .Pagerduty => "pagerduty",
+        .IncidentIo => "incident_io",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelAlertReceiverTypeEnum {
+    fn to_json(value: ModelAlertReceiverTypeEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAlertReceiverTypeEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelAlertReceiverTypeEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAlertReceiverTypeEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAlertReceiverTypeEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "slack" => .Slack,
+            "webhook" => .Webhook,
+            "teams" => .Teams,
+            "discord" => .Discord,
+            "pagerduty" => .Pagerduty,
+            "incident_io" => .IncidentIo,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelPagerDutySeverityEnum {
+    Critical,
+    Error,
+    Warning,
+    Info,
+    Unknown(str),
+}
+
+pub fn ModelPagerDutySeverityEnum.wire(value: ModelPagerDutySeverityEnum) -> str {
+    match value {
+        .Critical => "critical",
+        .Error => "error",
+        .Warning => "warning",
+        .Info => "info",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPagerDutySeverityEnum {
+    fn to_json(value: ModelPagerDutySeverityEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPagerDutySeverityEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPagerDutySeverityEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPagerDutySeverityEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPagerDutySeverityEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "critical" => .Critical,
+            "error" => .Error,
+            "warning" => .Warning,
+            "info" => .Info,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelPagerDutyRegionEnum {
+    Us,
+    Eu,
+    Unknown(str),
+}
+
+pub fn ModelPagerDutyRegionEnum.wire(value: ModelPagerDutyRegionEnum) -> str {
+    match value {
+        .Us => "us",
+        .Eu => "eu",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPagerDutyRegionEnum {
+    fn to_json(value: ModelPagerDutyRegionEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPagerDutyRegionEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPagerDutyRegionEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPagerDutyRegionEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPagerDutyRegionEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "us" => .Us,
+            "eu" => .Eu,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelAlertReceiver {
+    pub r#id: str,
+    pub r#name: str,
+    pub r#type: ModelAlertReceiverTypeEnum,
+    pub r#enabled: bool,
+    pub r#route_count: i32,
+    pub r#slack_workspace_id: Option<i32> = .None,
+    pub r#slack_channel_id: Option<str> = .None,
+    pub r#slack_channel_name: Option<str> = .None,
+    pub r#webhook_url: Option<str> = .None,
+    pub r#pagerduty_routing_key: Option<str> = .None,
+    pub r#pagerduty_severity: Option<ModelPagerDutySeverityEnum> = .None,
+    pub r#pagerduty_region: Option<ModelPagerDutyRegionEnum> = .None,
+    pub r#incident_io_alert_source_config_id: Option<str> = .None,
+    pub r#incident_io_secret: Option<str> = .None,
+}
+
+impl std.Json for ModelAlertReceiver {
+    fn absent() -> ModelAlertReceiver fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAlertReceiver", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAlertReceiver fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAlertReceiver fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAlertReceiver {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#type: json_required<ModelAlertReceiverTypeEnum>(bytes, offsets, depth, "type", start)?,
+            r#enabled: json_required<bool>(bytes, offsets, depth, "enabled", start)?,
+            r#route_count: json_required<i32>(bytes, offsets, depth, "route_count", start)?,
+            r#slack_workspace_id: json_optional<i32>(bytes, offsets, depth, "slack_workspace_id")?,
+            r#slack_channel_id: json_optional<str>(bytes, offsets, depth, "slack_channel_id")?,
+            r#slack_channel_name: json_optional<str>(bytes, offsets, depth, "slack_channel_name")?,
+            r#webhook_url: json_optional<str>(bytes, offsets, depth, "webhook_url")?,
+            r#pagerduty_routing_key: json_optional<str>(bytes, offsets, depth, "pagerduty_routing_key")?,
+            r#pagerduty_severity: json_optional<ModelPagerDutySeverityEnum>(bytes, offsets, depth, "pagerduty_severity")?,
+            r#pagerduty_region: json_optional<ModelPagerDutyRegionEnum>(bytes, offsets, depth, "pagerduty_region")?,
+            r#incident_io_alert_source_config_id: json_optional<str>(bytes, offsets, depth, "incident_io_alert_source_config_id")?,
+            r#incident_io_secret: json_optional<str>(bytes, offsets, depth, "incident_io_secret")?,
+        }
+    }
+    fn to_json(v: ModelAlertReceiver, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#enabled, "enabled", mut out, mut at, mut comma)
+        json_write(v.r#route_count, "route_count", mut out, mut at, mut comma)
+        json_write_some(v.r#slack_workspace_id, "slack_workspace_id", mut out, mut at, mut comma)
+        json_write_some(v.r#slack_channel_id, "slack_channel_id", mut out, mut at, mut comma)
+        json_write_some(v.r#slack_channel_name, "slack_channel_name", mut out, mut at, mut comma)
+        json_write_some(v.r#webhook_url, "webhook_url", mut out, mut at, mut comma)
+        json_write_some(v.r#pagerduty_routing_key, "pagerduty_routing_key", mut out, mut at, mut comma)
+        json_write_some(v.r#pagerduty_severity, "pagerduty_severity", mut out, mut at, mut comma)
+        json_write_some(v.r#pagerduty_region, "pagerduty_region", mut out, mut at, mut comma)
+        json_write_some(v.r#incident_io_alert_source_config_id, "incident_io_alert_source_config_id", mut out, mut at, mut comma)
+        json_write_some(v.r#incident_io_secret, "incident_io_secret", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPlatformAlertReceiversDestroyResponse {
+}
+
+impl std.Json for ModelPlatformAlertReceiversDestroyResponse {
+    fn absent() -> ModelPlatformAlertReceiversDestroyResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPlatformAlertReceiversDestroyResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPlatformAlertReceiversDestroyResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPlatformAlertReceiversDestroyResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelPlatformAlertReceiversDestroyResponse {
+        }
+    }
+    fn to_json(v: ModelPlatformAlertReceiversDestroyResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /api/projects/{project_id}/platform_alert_receivers/
+pub struct CreatePlatformAlertReceiverRequest {
+    pub r#project_id: str,
+    pub r#name: str,
+    pub r#enabled: Option<bool> = .None,
+    pub r#type: ModelAlertReceiverTypeEnum,
+    pub r#slack_workspace_id: Option<i32> = .None,
+    pub r#slack_channel_id: Option<str> = .None,
+    pub r#slack_channel_name: Option<str> = .None,
+    pub r#webhook_url: Option<str> = .None,
+    pub r#pagerduty_routing_key: Option<str> = .None,
+    pub r#pagerduty_severity: Option<ModelPagerDutySeverityEnum> = .None,
+    pub r#pagerduty_region: Option<ModelPagerDutyRegionEnum> = .None,
+    pub r#incident_io_alert_source_config_id: Option<str> = .None,
+    pub r#incident_io_secret: Option<str> = .None,
+}
+
+pub fn prepare_create_platform_alert_receiver(input: CreatePlatformAlertReceiverRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/platform_alert_receivers/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = "{"
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    if input.r#enabled is .Some(v) { add_member(mut body, "enabled", std.json.encode(v)) }
+    add_member(mut body, "type", std.json.encode(input.r#type))
+    if input.r#slack_workspace_id is .Some(v) { add_member(mut body, "slack_workspace_id", std.json.encode(v)) }
+    if input.r#slack_channel_id is .Some(v) { add_member(mut body, "slack_channel_id", std.json.encode(v)) }
+    if input.r#slack_channel_name is .Some(v) { add_member(mut body, "slack_channel_name", std.json.encode(v)) }
+    if input.r#webhook_url is .Some(v) { add_member(mut body, "webhook_url", std.json.encode(v)) }
+    if input.r#pagerduty_routing_key is .Some(v) { add_member(mut body, "pagerduty_routing_key", std.json.encode(v)) }
+    if input.r#pagerduty_severity is .Some(v) { add_member(mut body, "pagerduty_severity", std.json.encode(v)) }
+    if input.r#pagerduty_region is .Some(v) { add_member(mut body, "pagerduty_region", std.json.encode(v)) }
+    if input.r#incident_io_alert_source_config_id is .Some(v) { add_member(mut body, "incident_io_alert_source_config_id", std.json.encode(v)) }
+    if input.r#incident_io_secret is .Some(v) { add_member(mut body, "incident_io_secret", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreatePlatformAlertReceiverError { BadRequest, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog platform_alert_receivers.createPlatformAlertReceiver (POST /api/projects/{project_id}/platform_alert_receivers/)
+pub fn r#create_platform_alert_receiver(client: Client, input: CreatePlatformAlertReceiverRequest) -> ModelAlertReceiver
+    needs { Transport } fails { CreatePlatformAlertReceiverError } {
+    let req = match (try prepare_create_platform_alert_receiver(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelAlertReceiver>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/platform_alert_receivers/
+pub struct ListPlatformAlertReceiversRequest {
+    pub r#project_id: str,
+}
+
+pub fn prepare_list_platform_alert_receivers(input: ListPlatformAlertReceiversRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/platform_alert_receivers/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListPlatformAlertReceiversError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog platform_alert_receivers.listPlatformAlertReceivers (GET /api/projects/{project_id}/platform_alert_receivers/)
+pub fn r#list_platform_alert_receivers(client: Client, input: ListPlatformAlertReceiversRequest) -> Vec<ModelAlertReceiver>
+    needs { Transport } fails { ListPlatformAlertReceiversError } {
+    let req = match (try prepare_list_platform_alert_receivers(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<Vec<ModelAlertReceiver>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /api/projects/{project_id}/platform_alert_receivers/{id}/
+pub struct PlatformAlertReceiversDestroyRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_platform_alert_receivers_destroy(input: PlatformAlertReceiversDestroyRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/platform_alert_receivers/{id}/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PlatformAlertReceiversDestroyError { NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog platform_alert_receivers.platformAlertReceiversDestroy (DELETE /api/projects/{project_id}/platform_alert_receivers/{id}/)
+pub fn r#platform_alert_receivers_destroy(client: Client, input: PlatformAlertReceiversDestroyRequest) -> ModelPlatformAlertReceiversDestroyResponse
+    needs { Transport } fails { PlatformAlertReceiversDestroyError } {
+    let req = match (try prepare_platform_alert_receivers_destroy(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelPlatformAlertReceiversDestroyResponse>("{}")? } else { std.json.decode<ModelPlatformAlertReceiversDestroyResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /api/projects/{project_id}/platform_alert_receivers/{id}/
+pub struct UpdatePlatformAlertReceiversPartialRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#name: Option<str> = .None,
+    pub r#enabled: Option<bool> = .None,
+    pub r#type: Option<ModelAlertReceiverTypeEnum> = .None,
+    pub r#slack_workspace_id: Option<i32> = .None,
+    pub r#slack_channel_id: Option<str> = .None,
+    pub r#slack_channel_name: Option<str> = .None,
+    pub r#webhook_url: Option<str> = .None,
+    pub r#pagerduty_routing_key: Option<str> = .None,
+    pub r#pagerduty_severity: Option<ModelPagerDutySeverityEnum> = .None,
+    pub r#pagerduty_region: Option<ModelPagerDutyRegionEnum> = .None,
+    pub r#incident_io_alert_source_config_id: Option<str> = .None,
+    pub r#incident_io_secret: Option<str> = .None,
+}
+
+pub fn prepare_update_platform_alert_receivers_partial(input: UpdatePlatformAlertReceiversPartialRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/platform_alert_receivers/{id}/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = "{"
+    if input.r#name is .Some(v) { add_member(mut body, "name", std.json.encode(v)) }
+    if input.r#enabled is .Some(v) { add_member(mut body, "enabled", std.json.encode(v)) }
+    if input.r#type is .Some(v) { add_member(mut body, "type", std.json.encode(v)) }
+    if input.r#slack_workspace_id is .Some(v) { add_member(mut body, "slack_workspace_id", std.json.encode(v)) }
+    if input.r#slack_channel_id is .Some(v) { add_member(mut body, "slack_channel_id", std.json.encode(v)) }
+    if input.r#slack_channel_name is .Some(v) { add_member(mut body, "slack_channel_name", std.json.encode(v)) }
+    if input.r#webhook_url is .Some(v) { add_member(mut body, "webhook_url", std.json.encode(v)) }
+    if input.r#pagerduty_routing_key is .Some(v) { add_member(mut body, "pagerduty_routing_key", std.json.encode(v)) }
+    if input.r#pagerduty_severity is .Some(v) { add_member(mut body, "pagerduty_severity", std.json.encode(v)) }
+    if input.r#pagerduty_region is .Some(v) { add_member(mut body, "pagerduty_region", std.json.encode(v)) }
+    if input.r#incident_io_alert_source_config_id is .Some(v) { add_member(mut body, "incident_io_alert_source_config_id", std.json.encode(v)) }
+    if input.r#incident_io_secret is .Some(v) { add_member(mut body, "incident_io_secret", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdatePlatformAlertReceiversPartialError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog platform_alert_receivers.updatePlatformAlertReceiversPartial (PATCH /api/projects/{project_id}/platform_alert_receivers/{id}/)
+pub fn r#update_platform_alert_receivers_partial(client: Client, input: UpdatePlatformAlertReceiversPartialRequest) -> ModelAlertReceiver
+    needs { Transport } fails { UpdatePlatformAlertReceiversPartialError } {
+    let req = match (try prepare_update_platform_alert_receivers_partial(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelAlertReceiver>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

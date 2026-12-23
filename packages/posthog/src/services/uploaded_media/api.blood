@@ -1,0 +1,545 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace posthog.uploaded_media
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCreateUploadedMediaRequestPurpose {
+    Email,
+    Canvas,
+    Experiment,
+    Conversations,
+    Unknown(str),
+}
+
+pub fn ModelCreateUploadedMediaRequestPurpose.wire(value: ModelCreateUploadedMediaRequestPurpose) -> str {
+    match value {
+        .Email => "email",
+        .Canvas => "canvas",
+        .Experiment => "experiment",
+        .Conversations => "conversations",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCreateUploadedMediaRequestPurpose {
+    fn to_json(value: ModelCreateUploadedMediaRequestPurpose, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateUploadedMediaRequestPurpose fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCreateUploadedMediaRequestPurpose fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateUploadedMediaRequestPurpose", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateUploadedMediaRequestPurpose fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "email" => .Email,
+            "canvas" => .Canvas,
+            "experiment" => .Experiment,
+            "conversations" => .Conversations,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelUploadedMediaCreated {
+    pub r#id: str,
+    pub r#image_location: str,
+    pub r#name: str,
+    pub r#width: i32,
+    pub r#height: i32,
+}
+
+impl std.Json for ModelUploadedMediaCreated {
+    fn absent() -> ModelUploadedMediaCreated fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUploadedMediaCreated", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUploadedMediaCreated fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUploadedMediaCreated fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUploadedMediaCreated {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#image_location: json_required<str>(bytes, offsets, depth, "image_location", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#width: json_required<i32>(bytes, offsets, depth, "width", start)?,
+            r#height: json_required<i32>(bytes, offsets, depth, "height", start)?,
+        }
+    }
+    fn to_json(v: ModelUploadedMediaCreated, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#image_location, "image_location", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#width, "width", mut out, mut at, mut comma)
+        json_write(v.r#height, "height", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelListUploadedMediaRequestPurpose {
+    Canvas,
+    Email,
+    Experiment,
+    Unknown(str),
+}
+
+pub fn ModelListUploadedMediaRequestPurpose.wire(value: ModelListUploadedMediaRequestPurpose) -> str {
+    match value {
+        .Canvas => "canvas",
+        .Email => "email",
+        .Experiment => "experiment",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelListUploadedMediaRequestPurpose {
+    fn to_json(value: ModelListUploadedMediaRequestPurpose, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListUploadedMediaRequestPurpose fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelListUploadedMediaRequestPurpose fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListUploadedMediaRequestPurpose", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListUploadedMediaRequestPurpose fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "canvas" => .Canvas,
+            "email" => .Email,
+            "experiment" => .Experiment,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelPaginatedUploadedMediaList {
+    pub r#count: i32,
+    pub r#next: Option<Option<str>> = .None,
+    pub r#previous: Option<Option<str>> = .None,
+    pub r#results: Vec<ModelUploadedMedia2>,
+}
+
+impl std.Json for ModelPaginatedUploadedMediaList {
+    fn absent() -> ModelPaginatedUploadedMediaList fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPaginatedUploadedMediaList", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPaginatedUploadedMediaList fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPaginatedUploadedMediaList fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPaginatedUploadedMediaList {
+            r#count: json_required<i32>(bytes, offsets, depth, "count", start)?,
+            r#next: json_present<Option<str>>(bytes, offsets, depth, "next")?,
+            r#previous: json_present<Option<str>>(bytes, offsets, depth, "previous")?,
+            r#results: json_required<Vec<ModelUploadedMedia2>>(bytes, offsets, depth, "results", start)?,
+        }
+    }
+    fn to_json(v: ModelPaginatedUploadedMediaList, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#count, "count", mut out, mut at, mut comma)
+        json_write_some(v.r#next, "next", mut out, mut at, mut comma)
+        json_write_some(v.r#previous, "previous", mut out, mut at, mut comma)
+        json_write(v.r#results, "results", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUploadedMedia2 {
+    pub r#id: str,
+    pub r#name: str,
+    pub r#purpose: Option<str>,
+    pub r#content_type: Option<str>,
+    pub r#size_bytes: Option<i32>,
+    pub r#width: Option<i32>,
+    pub r#height: Option<i32>,
+    pub r#url: str,
+    pub r#created_at: str,
+}
+
+impl std.Json for ModelUploadedMedia2 {
+    fn absent() -> ModelUploadedMedia2 fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUploadedMedia2", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUploadedMedia2 fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUploadedMedia2 fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUploadedMedia2 {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#purpose: json_required<Option<str>>(bytes, offsets, depth, "purpose", start)?,
+            r#content_type: json_required<Option<str>>(bytes, offsets, depth, "content_type", start)?,
+            r#size_bytes: json_required<Option<i32>>(bytes, offsets, depth, "size_bytes", start)?,
+            r#width: json_required<Option<i32>>(bytes, offsets, depth, "width", start)?,
+            r#height: json_required<Option<i32>>(bytes, offsets, depth, "height", start)?,
+            r#url: json_required<str>(bytes, offsets, depth, "url", start)?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "created_at", start)?,
+        }
+    }
+    fn to_json(v: ModelUploadedMedia2, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#purpose, "purpose", mut out, mut at, mut comma)
+        json_write(v.r#content_type, "content_type", mut out, mut at, mut comma)
+        json_write(v.r#size_bytes, "size_bytes", mut out, mut at, mut comma)
+        json_write(v.r#width, "width", mut out, mut at, mut comma)
+        json_write(v.r#height, "height", mut out, mut at, mut comma)
+        json_write(v.r#url, "url", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUploadedMediaDestroyResponse {
+}
+
+impl std.Json for ModelUploadedMediaDestroyResponse {
+    fn absent() -> ModelUploadedMediaDestroyResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUploadedMediaDestroyResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUploadedMediaDestroyResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUploadedMediaDestroyResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelUploadedMediaDestroyResponse {
+        }
+    }
+    fn to_json(v: ModelUploadedMediaDestroyResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUploadedMediaUploadStarted {
+    pub r#id: str,
+    pub r#upload_url: str,
+    pub r#form_fields: Map<str, str>,
+    pub r#expires_in: i32,
+}
+
+impl std.Json for ModelUploadedMediaUploadStarted {
+    fn absent() -> ModelUploadedMediaUploadStarted fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUploadedMediaUploadStarted", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUploadedMediaUploadStarted fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUploadedMediaUploadStarted fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUploadedMediaUploadStarted {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#upload_url: json_required<str>(bytes, offsets, depth, "upload_url", start)?,
+            r#form_fields: json_required<Map<str, str>>(bytes, offsets, depth, "form_fields", start)?,
+            r#expires_in: json_required<i32>(bytes, offsets, depth, "expires_in", start)?,
+        }
+    }
+    fn to_json(v: ModelUploadedMediaUploadStarted, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#upload_url, "upload_url", mut out, mut at, mut comma)
+        json_write(v.r#form_fields, "form_fields", mut out, mut at, mut comma)
+        json_write(v.r#expires_in, "expires_in", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /api/projects/{project_id}/uploaded_media/
+pub struct CreateUploadedMediaRequest {
+    pub r#project_id: str,
+    pub r#image: str,
+    pub r#purpose: Option<ModelCreateUploadedMediaRequestPurpose> = .None,
+}
+
+pub fn prepare_create_uploaded_media(input: CreateUploadedMediaRequest) -> BytesRequest fails { TransportError } {
+    let path = "/api/projects/{project_id}/uploaded_media/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let headers: Vec<Header> = []
+    let parts: Vec<FormPart> = []
+    multipart_field(mut parts, "image", std.json.encode(input.r#image))?
+    if input.r#purpose is .Some(v) { multipart_field(mut parts, "purpose", std.json.encode(v))? }
+    let body = multipart_body(parts, mut headers)?
+    BytesRequest { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum CreateUploadedMediaError { Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog uploaded_media.createUploadedMedia (POST /api/projects/{project_id}/uploaded_media/)
+pub fn r#create_uploaded_media(client: Client, input: CreateUploadedMediaRequest) -> ModelUploadedMediaCreated
+    needs { Transport } fails { CreateUploadedMediaError } {
+    let req = match (try prepare_create_uploaded_media(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_bytes(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelUploadedMediaCreated>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/uploaded_media/
+pub struct ListUploadedMediaRequest {
+    pub r#project_id: str,
+    pub r#limit: Option<i32> = .None,
+    pub r#offset: Option<i32> = .None,
+    pub r#purpose: ModelListUploadedMediaRequestPurpose,
+    pub r#search: Option<str> = .None,
+}
+
+pub fn prepare_list_uploaded_media(input: ListUploadedMediaRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/uploaded_media/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    if input.r#offset is .Some(v) { append_query_param(mut path, "offset", std.json.encode(v)) }
+    append_query_param(mut path, "purpose", ModelListUploadedMediaRequestPurpose.wire(input.r#purpose))
+    if input.r#search is .Some(v) { append_query_param(mut path, "search", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListUploadedMediaError { BadRequest, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog uploaded_media.listUploadedMedia (GET /api/projects/{project_id}/uploaded_media/)
+pub fn r#list_uploaded_media(client: Client, input: ListUploadedMediaRequest) -> ModelPaginatedUploadedMediaList
+    needs { Transport } fails { ListUploadedMediaError } {
+    let req = match (try prepare_list_uploaded_media(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPaginatedUploadedMediaList>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/projects/{project_id}/uploaded_media/{id}/complete_upload/
+pub struct UploadedMediaCompleteUploadCreateRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_uploaded_media_complete_upload_create(input: UploadedMediaCompleteUploadCreateRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/uploaded_media/{id}/complete_upload/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UploadedMediaCompleteUploadCreateError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog uploaded_media.uploadedMediaCompleteUploadCreate (POST /api/projects/{project_id}/uploaded_media/{id}/complete_upload/)
+pub fn r#uploaded_media_complete_upload_create(client: Client, input: UploadedMediaCompleteUploadCreateRequest) -> ModelUploadedMedia2
+    needs { Transport } fails { UploadedMediaCompleteUploadCreateError } {
+    let req = match (try prepare_uploaded_media_complete_upload_create(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelUploadedMedia2>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /api/projects/{project_id}/uploaded_media/{id}/
+pub struct UploadedMediaDestroyRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_uploaded_media_destroy(input: UploadedMediaDestroyRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/uploaded_media/{id}/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UploadedMediaDestroyError { NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog uploaded_media.uploadedMediaDestroy (DELETE /api/projects/{project_id}/uploaded_media/{id}/)
+pub fn r#uploaded_media_destroy(client: Client, input: UploadedMediaDestroyRequest) -> ModelUploadedMediaDestroyResponse
+    needs { Transport } fails { UploadedMediaDestroyError } {
+    let req = match (try prepare_uploaded_media_destroy(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelUploadedMediaDestroyResponse>("{}")? } else { std.json.decode<ModelUploadedMediaDestroyResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/projects/{project_id}/uploaded_media/start_upload/
+pub struct UploadedMediaStartUploadCreateRequest {
+    pub r#project_id: str,
+    pub r#name: str,
+    pub r#purpose: str,
+}
+
+pub fn prepare_uploaded_media_start_upload_create(input: UploadedMediaStartUploadCreateRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/uploaded_media/start_upload/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = "{"
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    add_member(mut body, "purpose", std.json.encode(input.r#purpose))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UploadedMediaStartUploadCreateError { BadRequest, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog uploaded_media.uploadedMediaStartUploadCreate (POST /api/projects/{project_id}/uploaded_media/start_upload/)
+pub fn r#uploaded_media_start_upload_create(client: Client, input: UploadedMediaStartUploadCreateRequest) -> ModelUploadedMediaUploadStarted
+    needs { Transport } fails { UploadedMediaStartUploadCreateError } {
+    let req = match (try prepare_uploaded_media_start_upload_create(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelUploadedMediaUploadStarted>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

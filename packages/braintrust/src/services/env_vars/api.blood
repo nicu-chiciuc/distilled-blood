@@ -1,0 +1,781 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace braintrust.env_vars
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCreateEnvVarRequestObjectType {
+    Organization,
+    Project,
+    Function,
+    McpServer,
+    Unknown(str),
+}
+
+pub fn ModelCreateEnvVarRequestObjectType.wire(value: ModelCreateEnvVarRequestObjectType) -> str {
+    match value {
+        .Organization => "organization",
+        .Project => "project",
+        .Function => "function",
+        .McpServer => "mcp_server",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCreateEnvVarRequestObjectType {
+    fn to_json(value: ModelCreateEnvVarRequestObjectType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateEnvVarRequestObjectType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCreateEnvVarRequestObjectType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateEnvVarRequestObjectType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateEnvVarRequestObjectType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "organization" => .Organization,
+            "project" => .Project,
+            "function" => .Function,
+            "mcp_server" => .McpServer,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelCreateEnvVarRequestSecretCategory {
+    EnvVar,
+    AiProvider,
+    SandboxProvider,
+    AutomationIntegration,
+    Unknown(str),
+}
+
+pub fn ModelCreateEnvVarRequestSecretCategory.wire(value: ModelCreateEnvVarRequestSecretCategory) -> str {
+    match value {
+        .EnvVar => "env_var",
+        .AiProvider => "ai_provider",
+        .SandboxProvider => "sandbox_provider",
+        .AutomationIntegration => "automation_integration",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCreateEnvVarRequestSecretCategory {
+    fn to_json(value: ModelCreateEnvVarRequestSecretCategory, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateEnvVarRequestSecretCategory fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCreateEnvVarRequestSecretCategory fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateEnvVarRequestSecretCategory", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateEnvVarRequestSecretCategory fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "env_var" => .EnvVar,
+            "ai_provider" => .AiProvider,
+            "sandbox_provider" => .SandboxProvider,
+            "automation_integration" => .AutomationIntegration,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelEnvVar {
+    pub r#id: str,
+    pub r#object_type: ModelEnvVarObjectType2,
+    pub r#object_id: str,
+    pub r#name: str,
+    pub r#created: Option<Option<str>> = .None,
+    pub r#secret_updated_at: Option<Option<str>> = .None,
+    pub r#secret_updated_by_user_id: Option<Option<str>> = .None,
+    pub r#used: Option<Option<str>> = .None,
+    pub r#metadata: Option<Option<Map<str, std.json.Value>>> = .None,
+    pub r#preview_secret: Option<Option<str>> = .None,
+    pub r#secret_type: Option<Option<str>> = .None,
+    pub r#secret_category: Option<ModelEnvVarSecretCategory2> = .None,
+}
+
+impl std.Json for ModelEnvVar {
+    fn absent() -> ModelEnvVar fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvVar", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvVar fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvVar fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEnvVar {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#object_type: json_required<ModelEnvVarObjectType2>(bytes, offsets, depth, "object_type", start)?,
+            r#object_id: json_required<str>(bytes, offsets, depth, "object_id", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#created: json_present<Option<str>>(bytes, offsets, depth, "created")?,
+            r#secret_updated_at: json_present<Option<str>>(bytes, offsets, depth, "secret_updated_at")?,
+            r#secret_updated_by_user_id: json_present<Option<str>>(bytes, offsets, depth, "secret_updated_by_user_id")?,
+            r#used: json_present<Option<str>>(bytes, offsets, depth, "used")?,
+            r#metadata: json_present<Option<Map<str, std.json.Value>>>(bytes, offsets, depth, "metadata")?,
+            r#preview_secret: json_present<Option<str>>(bytes, offsets, depth, "preview_secret")?,
+            r#secret_type: json_present<Option<str>>(bytes, offsets, depth, "secret_type")?,
+            r#secret_category: json_optional<ModelEnvVarSecretCategory2>(bytes, offsets, depth, "secret_category")?,
+        }
+    }
+    fn to_json(v: ModelEnvVar, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#object_type, "object_type", mut out, mut at, mut comma)
+        json_write(v.r#object_id, "object_id", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#created, "created", mut out, mut at, mut comma)
+        json_write_some(v.r#secret_updated_at, "secret_updated_at", mut out, mut at, mut comma)
+        json_write_some(v.r#secret_updated_by_user_id, "secret_updated_by_user_id", mut out, mut at, mut comma)
+        json_write_some(v.r#used, "used", mut out, mut at, mut comma)
+        json_write_some(v.r#metadata, "metadata", mut out, mut at, mut comma)
+        json_write_some(v.r#preview_secret, "preview_secret", mut out, mut at, mut comma)
+        json_write_some(v.r#secret_type, "secret_type", mut out, mut at, mut comma)
+        json_write_some(v.r#secret_category, "secret_category", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelEnvVarObjectType2 {
+    Organization,
+    Project,
+    Function,
+    McpServer,
+    Unknown(str),
+}
+
+pub fn ModelEnvVarObjectType2.wire(value: ModelEnvVarObjectType2) -> str {
+    match value {
+        .Organization => "organization",
+        .Project => "project",
+        .Function => "function",
+        .McpServer => "mcp_server",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelEnvVarObjectType2 {
+    fn to_json(value: ModelEnvVarObjectType2, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvVarObjectType2 fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelEnvVarObjectType2 fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvVarObjectType2", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvVarObjectType2 fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "organization" => .Organization,
+            "project" => .Project,
+            "function" => .Function,
+            "mcp_server" => .McpServer,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelEnvVarSecretCategory2 {
+    EnvVar,
+    AiProvider,
+    SandboxProvider,
+    AutomationIntegration,
+    Unknown(str),
+}
+
+pub fn ModelEnvVarSecretCategory2.wire(value: ModelEnvVarSecretCategory2) -> str {
+    match value {
+        .EnvVar => "env_var",
+        .AiProvider => "ai_provider",
+        .SandboxProvider => "sandbox_provider",
+        .AutomationIntegration => "automation_integration",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelEnvVarSecretCategory2 {
+    fn to_json(value: ModelEnvVarSecretCategory2, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvVarSecretCategory2 fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelEnvVarSecretCategory2 fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvVarSecretCategory2", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvVarSecretCategory2 fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "env_var" => .EnvVar,
+            "ai_provider" => .AiProvider,
+            "sandbox_provider" => .SandboxProvider,
+            "automation_integration" => .AutomationIntegration,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelIds {
+    Case0(str),
+    Case1(Vec<str>),
+}
+
+impl std.Json for ModelIds {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelIds", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Case0(v) => std.Json.to_json(v, mut out, mut at),
+            .Case1(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelIds>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Str {
+            return .Case0(std.Json.from_json_at<str>(bytes, mut at, depth)?)
+        }
+        if kind is .Array {
+            return .Case1(std.Json.from_json_at<Vec<str>>(bytes, mut at, depth)?)
+        }
+        fail std.json.Bad { at, expected: "ModelIds", found: .Other }
+    }
+}
+
+pub enum ModelEnvVarObjectType {
+    Organization,
+    Project,
+    Function,
+    McpServer,
+    Unknown(str),
+}
+
+pub fn ModelEnvVarObjectType.wire(value: ModelEnvVarObjectType) -> str {
+    match value {
+        .Organization => "organization",
+        .Project => "project",
+        .Function => "function",
+        .McpServer => "mcp_server",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelEnvVarObjectType {
+    fn to_json(value: ModelEnvVarObjectType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvVarObjectType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelEnvVarObjectType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvVarObjectType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvVarObjectType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "organization" => .Organization,
+            "project" => .Project,
+            "function" => .Function,
+            "mcp_server" => .McpServer,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelEnvVarSecretCategory {
+    EnvVar,
+    AiProvider,
+    SandboxProvider,
+    AutomationIntegration,
+    Unknown(str),
+}
+
+pub fn ModelEnvVarSecretCategory.wire(value: ModelEnvVarSecretCategory) -> str {
+    match value {
+        .EnvVar => "env_var",
+        .AiProvider => "ai_provider",
+        .SandboxProvider => "sandbox_provider",
+        .AutomationIntegration => "automation_integration",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelEnvVarSecretCategory {
+    fn to_json(value: ModelEnvVarSecretCategory, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvVarSecretCategory fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelEnvVarSecretCategory fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvVarSecretCategory", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvVarSecretCategory fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "env_var" => .EnvVar,
+            "ai_provider" => .AiProvider,
+            "sandbox_provider" => .SandboxProvider,
+            "automation_integration" => .AutomationIntegration,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelGetEnvVarResponse {
+    pub r#objects: Vec<ModelEnvVar>,
+}
+
+impl std.Json for ModelGetEnvVarResponse {
+    fn absent() -> ModelGetEnvVarResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetEnvVarResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetEnvVarResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetEnvVarResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetEnvVarResponse {
+            r#objects: json_required<Vec<ModelEnvVar>>(bytes, offsets, depth, "objects", start)?,
+        }
+    }
+    fn to_json(v: ModelGetEnvVarResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#objects, "objects", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelPutEnvVarRequestObjectType {
+    Organization,
+    Project,
+    Function,
+    McpServer,
+    Unknown(str),
+}
+
+pub fn ModelPutEnvVarRequestObjectType.wire(value: ModelPutEnvVarRequestObjectType) -> str {
+    match value {
+        .Organization => "organization",
+        .Project => "project",
+        .Function => "function",
+        .McpServer => "mcp_server",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPutEnvVarRequestObjectType {
+    fn to_json(value: ModelPutEnvVarRequestObjectType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPutEnvVarRequestObjectType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPutEnvVarRequestObjectType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPutEnvVarRequestObjectType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPutEnvVarRequestObjectType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "organization" => .Organization,
+            "project" => .Project,
+            "function" => .Function,
+            "mcp_server" => .McpServer,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelPutEnvVarRequestSecretCategory {
+    EnvVar,
+    AiProvider,
+    SandboxProvider,
+    AutomationIntegration,
+    Unknown(str),
+}
+
+pub fn ModelPutEnvVarRequestSecretCategory.wire(value: ModelPutEnvVarRequestSecretCategory) -> str {
+    match value {
+        .EnvVar => "env_var",
+        .AiProvider => "ai_provider",
+        .SandboxProvider => "sandbox_provider",
+        .AutomationIntegration => "automation_integration",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPutEnvVarRequestSecretCategory {
+    fn to_json(value: ModelPutEnvVarRequestSecretCategory, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPutEnvVarRequestSecretCategory fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPutEnvVarRequestSecretCategory fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPutEnvVarRequestSecretCategory", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPutEnvVarRequestSecretCategory fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "env_var" => .EnvVar,
+            "ai_provider" => .AiProvider,
+            "sandbox_provider" => .SandboxProvider,
+            "automation_integration" => .AutomationIntegration,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+/// POST /v1/env_var
+pub struct CreateEnvVarRequest {
+    pub r#object_type: ModelCreateEnvVarRequestObjectType,
+    pub r#object_id: str,
+    pub r#name: str,
+    pub r#value: str,
+    pub r#metadata: Option<Option<Map<str, std.json.Value>>> = .None,
+    pub r#secret_type: Option<Option<str>> = .None,
+    pub r#secret_category: Option<ModelCreateEnvVarRequestSecretCategory> = .None,
+}
+
+pub fn prepare_create_env_var(input: CreateEnvVarRequest) -> Request {
+    let path = "/v1/env_var"
+    let body = "{"
+    add_member(mut body, "object_type", std.json.encode(input.r#object_type))
+    add_member(mut body, "object_id", std.json.encode(input.r#object_id))
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    add_member(mut body, "value", std.json.encode(input.r#value))
+    if input.r#metadata is .Some(v) { add_member(mut body, "metadata", std.json.encode(v)) }
+    if input.r#secret_type is .Some(v) { add_member(mut body, "secret_type", std.json.encode(v)) }
+    if input.r#secret_category is .Some(v) { add_member(mut body, "secret_category", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateEnvVarError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// braintrust env_vars.createEnvVar (POST /v1/env_var)
+pub fn r#create_env_var(client: Client, input: CreateEnvVarRequest) -> ModelEnvVar
+    needs { Transport } fails { CreateEnvVarError } {
+    let req = prepare_create_env_var(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEnvVar>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /v1/env_var/{env_var_id}
+pub struct DeleteEnvVarRequest {
+    pub r#env_var_id: str,
+}
+
+pub fn prepare_delete_env_var(input: DeleteEnvVarRequest) -> Request fails { TransportError } {
+    let path = "/v1/env_var/{env_var_id}"
+    if input.r#env_var_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{env_var_id}", escape(input.r#env_var_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteEnvVarError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// braintrust env_vars.deleteEnvVar (DELETE /v1/env_var/{env_var_id})
+pub fn r#delete_env_var(client: Client, input: DeleteEnvVarRequest) -> ModelEnvVar
+    needs { Transport } fails { DeleteEnvVarError } {
+    let req = match (try prepare_delete_env_var(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEnvVar>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/env_var
+pub struct GetEnvVarRequest {
+    pub r#limit: Option<i32> = .None,
+    pub r#ids: Option<ModelIds> = .None,
+    pub r#env_var_name: Option<str> = .None,
+    pub r#object_type: ModelEnvVarObjectType,
+    pub r#object_id: str,
+    pub r#secret_category: Option<ModelEnvVarSecretCategory> = .None,
+}
+
+pub fn prepare_get_env_var(input: GetEnvVarRequest) -> Request fails { TransportError } {
+    let path = "/v1/env_var"
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    if input.r#ids is .Some(v) { dotted_query(mut path, "ids", std.json.encode(v))? }
+    if input.r#env_var_name is .Some(v) { append_query_param(mut path, "env_var_name", v) }
+    append_query_param(mut path, "object_type", ModelEnvVarObjectType.wire(input.r#object_type))
+    append_query_param(mut path, "object_id", input.r#object_id)
+    if input.r#secret_category is .Some(v) { append_query_param(mut path, "secret_category", ModelEnvVarSecretCategory.wire(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetEnvVarError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// braintrust env_vars.getEnvVar (GET /v1/env_var)
+pub fn r#get_env_var(client: Client, input: GetEnvVarRequest) -> ModelGetEnvVarResponse
+    needs { Transport } fails { GetEnvVarError } {
+    let req = match (try prepare_get_env_var(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetEnvVarResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/env_var/{env_var_id}
+pub struct GetEnvVarByEnvVarIdRequest {
+    pub r#env_var_id: str,
+}
+
+pub fn prepare_get_env_var_by_env_var_id(input: GetEnvVarByEnvVarIdRequest) -> Request fails { TransportError } {
+    let path = "/v1/env_var/{env_var_id}"
+    if input.r#env_var_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{env_var_id}", escape(input.r#env_var_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetEnvVarByEnvVarIdError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// braintrust env_vars.getEnvVarByEnvVarId (GET /v1/env_var/{env_var_id})
+pub fn r#get_env_var_by_env_var_id(client: Client, input: GetEnvVarByEnvVarIdRequest) -> ModelEnvVar
+    needs { Transport } fails { GetEnvVarByEnvVarIdError } {
+    let req = match (try prepare_get_env_var_by_env_var_id(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEnvVar>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /v1/env_var
+pub struct PutEnvVarRequest {
+    pub r#object_type: ModelPutEnvVarRequestObjectType,
+    pub r#object_id: str,
+    pub r#name: str,
+    pub r#value: str,
+    pub r#metadata: Option<Option<Map<str, std.json.Value>>> = .None,
+    pub r#secret_type: Option<Option<str>> = .None,
+    pub r#secret_category: Option<ModelPutEnvVarRequestSecretCategory> = .None,
+}
+
+pub fn prepare_put_env_var(input: PutEnvVarRequest) -> Request {
+    let path = "/v1/env_var"
+    let body = "{"
+    add_member(mut body, "object_type", std.json.encode(input.r#object_type))
+    add_member(mut body, "object_id", std.json.encode(input.r#object_id))
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    add_member(mut body, "value", std.json.encode(input.r#value))
+    if input.r#metadata is .Some(v) { add_member(mut body, "metadata", std.json.encode(v)) }
+    if input.r#secret_type is .Some(v) { add_member(mut body, "secret_type", std.json.encode(v)) }
+    if input.r#secret_category is .Some(v) { add_member(mut body, "secret_category", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PutEnvVarError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// braintrust env_vars.putEnvVar (PUT /v1/env_var)
+pub fn r#put_env_var(client: Client, input: PutEnvVarRequest) -> ModelEnvVar
+    needs { Transport } fails { PutEnvVarError } {
+    let req = prepare_put_env_var(input)
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEnvVar>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /v1/env_var/{env_var_id}
+pub struct UpdateEnvVarRequest {
+    pub r#env_var_id: str,
+    pub r#name: str,
+    pub r#value: Option<Option<str>> = .None,
+    pub r#metadata: Option<Option<Map<str, std.json.Value>>> = .None,
+    pub r#secret_type: Option<Option<str>> = .None,
+}
+
+pub fn prepare_update_env_var(input: UpdateEnvVarRequest) -> Request fails { TransportError } {
+    let path = "/v1/env_var/{env_var_id}"
+    if input.r#env_var_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{env_var_id}", escape(input.r#env_var_id))
+    let body = "{"
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    if input.r#value is .Some(v) { add_member(mut body, "value", std.json.encode(v)) }
+    if input.r#metadata is .Some(v) { add_member(mut body, "metadata", std.json.encode(v)) }
+    if input.r#secret_type is .Some(v) { add_member(mut body, "secret_type", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateEnvVarError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// braintrust env_vars.updateEnvVar (PATCH /v1/env_var/{env_var_id})
+pub fn r#update_env_var(client: Client, input: UpdateEnvVarRequest) -> ModelEnvVar
+    needs { Transport } fails { UpdateEnvVarError } {
+    let req = match (try prepare_update_env_var(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEnvVar>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

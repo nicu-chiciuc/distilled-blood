@@ -1,8 +1,8 @@
 import { test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { render, writePackage, blood, load } from "../src/generate.ts";
-import { cache } from "../src/upstream.ts";
+import { render, writePackage, blood, load } from "../generator/generate.ts";
+import { cache } from "../generator/upstream.ts";
 import { fixtures } from "./blood.ts";
 
 test.skipIf(!process.env.DISTILLED_REAL_MODELS || !existsSync(blood))(

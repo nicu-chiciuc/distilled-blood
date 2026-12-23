@@ -1,0 +1,267 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace clickhouse_cloud.unstable.user_management
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelWhoami {
+    WhoamiUser(ModelWhoamiUser),
+    WhoamiApiKey(ModelWhoamiApiKey),
+}
+
+impl std.Json for ModelWhoami {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWhoami", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .WhoamiUser(v) => std.Json.to_json(v, mut out, mut at),
+            .WhoamiApiKey(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelWhoami>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let chosen_0: Option<ModelWhoami> = .None
+            if (try c.decode<ModelWhoamiUser>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelWhoami", found: .Other } }
+                chosen_0 = .Some(.WhoamiUser(move v))
+            }
+            if (try c.decode<ModelWhoamiApiKey>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelWhoami", found: .Other } }
+                chosen_0 = .Some(.WhoamiApiKey(move v))
+            }
+            if move chosen_0 is .Some(v) { at = end; return move v }
+        }
+        fail std.json.Bad { at, expected: "ModelWhoami", found: .Other }
+    }
+}
+
+pub struct ModelWhoamiUser {
+    pub r#actor_type: str,
+    pub r#user_id: str,
+    pub r#email: str,
+    pub r#name: str,
+    pub r#organizations: Vec<ModelWhoamiOrganization>,
+}
+
+impl std.Json for ModelWhoamiUser {
+    fn absent() -> ModelWhoamiUser fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWhoamiUser", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWhoamiUser fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWhoamiUser fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWhoamiUser {
+            r#actor_type: json_required<str>(bytes, offsets, depth, "actorType", start)?,
+            r#user_id: json_required<str>(bytes, offsets, depth, "userId", start)?,
+            r#email: json_required<str>(bytes, offsets, depth, "email", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#organizations: json_required<Vec<ModelWhoamiOrganization>>(bytes, offsets, depth, "organizations", start)?,
+        }
+    }
+    fn to_json(v: ModelWhoamiUser, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#actor_type, "actorType", mut out, mut at, mut comma)
+        json_write(v.r#user_id, "userId", mut out, mut at, mut comma)
+        json_write(v.r#email, "email", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#organizations, "organizations", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelWhoamiOrganization {
+    pub r#organization_id: str,
+    pub r#organization_name: str,
+}
+
+impl std.Json for ModelWhoamiOrganization {
+    fn absent() -> ModelWhoamiOrganization fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWhoamiOrganization", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWhoamiOrganization fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWhoamiOrganization fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWhoamiOrganization {
+            r#organization_id: json_required<str>(bytes, offsets, depth, "organizationId", start)?,
+            r#organization_name: json_required<str>(bytes, offsets, depth, "organizationName", start)?,
+        }
+    }
+    fn to_json(v: ModelWhoamiOrganization, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#organization_id, "organizationId", mut out, mut at, mut comma)
+        json_write(v.r#organization_name, "organizationName", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelWhoamiApiKey {
+    pub r#actor_type: str,
+    pub r#key_id: str,
+    pub r#name: str,
+    pub r#organization_id: str,
+}
+
+impl std.Json for ModelWhoamiApiKey {
+    fn absent() -> ModelWhoamiApiKey fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWhoamiApiKey", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWhoamiApiKey fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWhoamiApiKey fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWhoamiApiKey {
+            r#actor_type: json_required<str>(bytes, offsets, depth, "actorType", start)?,
+            r#key_id: json_required<str>(bytes, offsets, depth, "keyId", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#organization_id: json_required<str>(bytes, offsets, depth, "organizationId", start)?,
+        }
+    }
+    fn to_json(v: ModelWhoamiApiKey, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#actor_type, "actorType", mut out, mut at, mut comma)
+        json_write(v.r#key_id, "keyId", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#organization_id, "organizationId", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// GET /v1/whoami
+pub struct GetWhoamiRequest {
+}
+
+pub fn prepare_get_whoami(input: GetWhoamiRequest) -> Request {
+    let path = "/v1/whoami"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetWhoamiError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// clickhouse-cloud user_management.getWhoami (GET /v1/whoami)
+pub fn r#get_whoami(client: Client, input: GetWhoamiRequest) -> ModelWhoami
+    needs { Transport } fails { GetWhoamiError } {
+    let req = prepare_get_whoami(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelWhoami>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

@@ -2,9 +2,9 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect, Redacted } from "effect";
-import { blood, load, render, writePackage } from "../src/generate.ts";
-import { cache, revision } from "../src/upstream.ts";
-import { repository, releaseRoot, unpack } from "../src/snapshot.ts";
+import { blood, load, render, writePackage } from "../generator/generate.ts";
+import { cache, revision } from "../generator/upstream.ts";
+import { repository, releaseRoot, unpack } from "../generator/snapshot.ts";
 import { fixtures } from "./blood.ts";
 
 const cases = [

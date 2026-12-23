@@ -2,11 +2,11 @@ import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { Shapes } from "../src/decode.ts";
-import { load, render, writePackage } from "../src/generate.ts";
-import type { Model } from "../src/model.ts";
-import { linksFor } from "../src/recursive.ts";
-import { structRuntime } from "../src/struct.ts";
+import { Shapes } from "../generator/decode.ts";
+import { load, render, writePackage } from "../generator/generate.ts";
+import type { Model } from "../generator/model.ts";
+import { linksFor } from "../generator/recursive.ts";
+import { structRuntime } from "../generator/struct.ts";
 import { fixtures } from "./blood.ts";
 
 const required = { "smithy.api#required": {} };

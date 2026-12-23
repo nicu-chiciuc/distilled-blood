@@ -1,0 +1,555 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace aws.sagemaker_metrics
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMetricQuery {
+    pub r#metric_name: str,
+    pub r#resource_arn: str,
+    pub r#metric_stat: ModelMetricStatistic,
+    pub r#period: ModelPeriod,
+    pub r#x_axis_type: ModelXAxisType,
+    pub r#start: Option<i64> = .None,
+    pub r#end: Option<i64> = .None,
+}
+
+impl std.Json for ModelMetricQuery {
+    fn absent() -> ModelMetricQuery fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMetricQuery", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMetricQuery fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMetricQuery fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMetricQuery {
+            r#metric_name: json_required<str>(bytes, offsets, depth, "MetricName", start)?,
+            r#resource_arn: json_required<str>(bytes, offsets, depth, "ResourceArn", start)?,
+            r#metric_stat: json_required<ModelMetricStatistic>(bytes, offsets, depth, "MetricStat", start)?,
+            r#period: json_required<ModelPeriod>(bytes, offsets, depth, "Period", start)?,
+            r#x_axis_type: json_required<ModelXAxisType>(bytes, offsets, depth, "XAxisType", start)?,
+            r#start: json_optional<i64>(bytes, offsets, depth, "Start")?,
+            r#end: json_optional<i64>(bytes, offsets, depth, "End")?,
+        }
+    }
+    fn to_json(v: ModelMetricQuery, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#metric_name, "MetricName", mut out, mut at, mut comma)
+        json_write(v.r#resource_arn, "ResourceArn", mut out, mut at, mut comma)
+        json_write(v.r#metric_stat, "MetricStat", mut out, mut at, mut comma)
+        json_write(v.r#period, "Period", mut out, mut at, mut comma)
+        json_write(v.r#x_axis_type, "XAxisType", mut out, mut at, mut comma)
+        json_write_some(v.r#start, "Start", mut out, mut at, mut comma)
+        json_write_some(v.r#end, "End", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelMetricStatistic {
+    Min,
+    Max,
+    Avg,
+    Count,
+    StdDev,
+    Last,
+    Unknown(str),
+}
+
+pub fn ModelMetricStatistic.wire(value: ModelMetricStatistic) -> str {
+    match value {
+        .Min => "Min",
+        .Max => "Max",
+        .Avg => "Avg",
+        .Count => "Count",
+        .StdDev => "StdDev",
+        .Last => "Last",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelMetricStatistic {
+    fn to_json(value: ModelMetricStatistic, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMetricStatistic fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelMetricStatistic fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMetricStatistic", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMetricStatistic fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Min" => .Min,
+            "Max" => .Max,
+            "Avg" => .Avg,
+            "Count" => .Count,
+            "StdDev" => .StdDev,
+            "Last" => .Last,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelPeriod {
+    OneMinute,
+    FiveMinute,
+    OneHour,
+    IterationNumber,
+    Unknown(str),
+}
+
+pub fn ModelPeriod.wire(value: ModelPeriod) -> str {
+    match value {
+        .OneMinute => "OneMinute",
+        .FiveMinute => "FiveMinute",
+        .OneHour => "OneHour",
+        .IterationNumber => "IterationNumber",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPeriod {
+    fn to_json(value: ModelPeriod, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPeriod fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPeriod fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPeriod", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPeriod fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "OneMinute" => .OneMinute,
+            "FiveMinute" => .FiveMinute,
+            "OneHour" => .OneHour,
+            "IterationNumber" => .IterationNumber,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelXAxisType {
+    IterationNumber,
+    Timestamp,
+    Unknown(str),
+}
+
+pub fn ModelXAxisType.wire(value: ModelXAxisType) -> str {
+    match value {
+        .IterationNumber => "IterationNumber",
+        .Timestamp => "Timestamp",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelXAxisType {
+    fn to_json(value: ModelXAxisType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelXAxisType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelXAxisType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelXAxisType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelXAxisType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "IterationNumber" => .IterationNumber,
+            "Timestamp" => .Timestamp,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelBatchGetMetricsResponse {
+    pub r#metric_query_results: Option<Vec<ModelMetricQueryResult>> = .None,
+}
+
+impl std.Json for ModelBatchGetMetricsResponse {
+    fn absent() -> ModelBatchGetMetricsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBatchGetMetricsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBatchGetMetricsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBatchGetMetricsResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBatchGetMetricsResponse {
+            r#metric_query_results: json_optional<Vec<ModelMetricQueryResult>>(bytes, offsets, depth, "MetricQueryResults")?,
+        }
+    }
+    fn to_json(v: ModelBatchGetMetricsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#metric_query_results, "MetricQueryResults", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMetricQueryResult {
+    pub r#status: ModelMetricQueryResultStatus,
+    pub r#message: Option<str> = .None,
+    pub r#x_axis_values: Vec<i64>,
+    pub r#metric_values: Vec<f64>,
+}
+
+impl std.Json for ModelMetricQueryResult {
+    fn absent() -> ModelMetricQueryResult fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMetricQueryResult", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMetricQueryResult fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMetricQueryResult fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMetricQueryResult {
+            r#status: json_required<ModelMetricQueryResultStatus>(bytes, offsets, depth, "Status", start)?,
+            r#message: json_optional<str>(bytes, offsets, depth, "Message")?,
+            r#x_axis_values: json_required<Vec<i64>>(bytes, offsets, depth, "XAxisValues", start)?,
+            r#metric_values: json_required<Vec<f64>>(bytes, offsets, depth, "MetricValues", start)?,
+        }
+    }
+    fn to_json(v: ModelMetricQueryResult, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#status, "Status", mut out, mut at, mut comma)
+        json_write_some(v.r#message, "Message", mut out, mut at, mut comma)
+        json_write(v.r#x_axis_values, "XAxisValues", mut out, mut at, mut comma)
+        json_write(v.r#metric_values, "MetricValues", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelMetricQueryResultStatus {
+    Complete,
+    Truncated,
+    InternalError,
+    ValidationError,
+    Unknown(str),
+}
+
+pub fn ModelMetricQueryResultStatus.wire(value: ModelMetricQueryResultStatus) -> str {
+    match value {
+        .Complete => "Complete",
+        .Truncated => "Truncated",
+        .InternalError => "InternalError",
+        .ValidationError => "ValidationError",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelMetricQueryResultStatus {
+    fn to_json(value: ModelMetricQueryResultStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMetricQueryResultStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelMetricQueryResultStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMetricQueryResultStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMetricQueryResultStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Complete" => .Complete,
+            "Truncated" => .Truncated,
+            "InternalError" => .InternalError,
+            "ValidationError" => .ValidationError,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelRawMetricData {
+    pub r#metric_name: str,
+    pub r#timestamp: AwsTimestamp,
+    pub r#step: Option<i32> = .None,
+    pub r#value: f64,
+}
+
+impl std.Json for ModelRawMetricData {
+    fn absent() -> ModelRawMetricData fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRawMetricData", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRawMetricData fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRawMetricData fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelRawMetricData {
+            r#metric_name: json_required<str>(bytes, offsets, depth, "MetricName", start)?,
+            r#timestamp: json_required<AwsTimestamp>(bytes, offsets, depth, "Timestamp", start)?,
+            r#step: json_optional<i32>(bytes, offsets, depth, "Step")?,
+            r#value: json_required<f64>(bytes, offsets, depth, "Value", start)?,
+        }
+    }
+    fn to_json(v: ModelRawMetricData, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#metric_name, "MetricName", mut out, mut at, mut comma)
+        json_write(v.r#timestamp, "Timestamp", mut out, mut at, mut comma)
+        json_write_some(v.r#step, "Step", mut out, mut at, mut comma)
+        json_write(v.r#value, "Value", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBatchPutMetricsResponse {
+    pub r#errors: Option<Vec<ModelBatchPutMetricsError>> = .None,
+}
+
+impl std.Json for ModelBatchPutMetricsResponse {
+    fn absent() -> ModelBatchPutMetricsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBatchPutMetricsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBatchPutMetricsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBatchPutMetricsResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBatchPutMetricsResponse {
+            r#errors: json_optional<Vec<ModelBatchPutMetricsError>>(bytes, offsets, depth, "Errors")?,
+        }
+    }
+    fn to_json(v: ModelBatchPutMetricsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#errors, "Errors", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBatchPutMetricsError {
+    pub r#code: Option<ModelPutMetricsErrorCode> = .None,
+    pub r#metric_index: Option<i32> = .None,
+}
+
+impl std.Json for ModelBatchPutMetricsError {
+    fn absent() -> ModelBatchPutMetricsError fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBatchPutMetricsError", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBatchPutMetricsError fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBatchPutMetricsError fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBatchPutMetricsError {
+            r#code: json_optional<ModelPutMetricsErrorCode>(bytes, offsets, depth, "Code")?,
+            r#metric_index: json_optional<i32>(bytes, offsets, depth, "MetricIndex")?,
+        }
+    }
+    fn to_json(v: ModelBatchPutMetricsError, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#code, "Code", mut out, mut at, mut comma)
+        json_write_some(v.r#metric_index, "MetricIndex", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelPutMetricsErrorCode {
+    MetricLimitExceeded,
+    InternalError,
+    ValidationError,
+    ConflictError,
+    Unknown(str),
+}
+
+pub fn ModelPutMetricsErrorCode.wire(value: ModelPutMetricsErrorCode) -> str {
+    match value {
+        .MetricLimitExceeded => "METRIC_LIMIT_EXCEEDED",
+        .InternalError => "INTERNAL_ERROR",
+        .ValidationError => "VALIDATION_ERROR",
+        .ConflictError => "CONFLICT_ERROR",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPutMetricsErrorCode {
+    fn to_json(value: ModelPutMetricsErrorCode, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPutMetricsErrorCode fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPutMetricsErrorCode fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPutMetricsErrorCode", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPutMetricsErrorCode fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "METRIC_LIMIT_EXCEEDED" => .MetricLimitExceeded,
+            "INTERNAL_ERROR" => .InternalError,
+            "VALIDATION_ERROR" => .ValidationError,
+            "CONFLICT_ERROR" => .ConflictError,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+/// POST /BatchGetMetrics
+pub struct BatchGetMetricsRequest {
+    pub r#metric_queries: Vec<ModelMetricQuery>,
+}
+
+pub fn prepare_batch_get_metrics(input: BatchGetMetricsRequest) -> Request {
+    let path = "/BatchGetMetrics"
+    let body = "{"
+    add_member(mut body, "MetricQueries", std.json.encode(input.r#metric_queries))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum BatchGetMetricsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws sagemaker-metrics.batchGetMetrics (POST /BatchGetMetrics)
+pub fn r#batch_get_metrics(client: AwsClient, input: BatchGetMetricsRequest) -> ModelBatchGetMetricsResponse
+    needs { Transport, std.sys.Clock } fails { BatchGetMetricsError } {
+    let req = prepare_batch_get_metrics(input)
+    let res = match (try aws_rest_send(client, "sagemaker", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBatchGetMetricsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /BatchPutMetrics
+pub struct BatchPutMetricsRequest {
+    pub r#trial_component_name: str,
+    pub r#metric_data: Vec<ModelRawMetricData>,
+}
+
+pub fn prepare_batch_put_metrics(input: BatchPutMetricsRequest) -> Request {
+    let path = "/BatchPutMetrics"
+    let body = "{"
+    add_member(mut body, "TrialComponentName", std.json.encode(input.r#trial_component_name))
+    add_member(mut body, "MetricData", std.json.encode(input.r#metric_data))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum BatchPutMetricsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws sagemaker-metrics.batchPutMetrics (PUT /BatchPutMetrics)
+pub fn r#batch_put_metrics(client: AwsClient, input: BatchPutMetricsRequest) -> ModelBatchPutMetricsResponse
+    needs { Transport, std.sys.Clock } fails { BatchPutMetricsError } {
+    let req = prepare_batch_put_metrics(input)
+    let res = match (try aws_rest_send(client, "sagemaker", "PUT", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBatchPutMetricsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

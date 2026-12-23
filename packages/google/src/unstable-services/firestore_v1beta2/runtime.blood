@@ -1,0 +1,594 @@
+// Generated from packages/core. Edit the original files there.
+namespace google.unstable.firestore_v1beta2
+
+// datetime.blood
+/// A date-time on the wire is a quoted RFC 3339 instant. The native value
+/// preserves subseconds. Encoding always uses the equivalent UTC instant.
+@derive(Copy)
+pub struct JsonDateTime {
+    pub value: std.time.Timestamp,
+}
+
+impl std.Json for JsonDateTime {
+    fn to_json(value: JsonDateTime, mut out: [u8], mut at: u64) {
+        std.Json.to_json(std.time.format_rfc3339(value.value), mut out, mut at)
+    }
+
+    fn from_json(bytes: [u8], mut at: u64) -> JsonDateTime fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+
+    fn absent() -> JsonDateTime fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "RFC 3339 timestamp", found: .Missing }
+    }
+
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> JsonDateTime fails { std.json.Bad } {
+        let start = at
+        let text: str = std.Json.from_json_at(bytes, mut at, depth)?
+        let parsed = try { std.time.parse_rfc3339(text)? } catch {
+            std.Malformed { .. } => fail std.json.Bad { at: start, expected: "RFC 3339 timestamp", found: .Str }
+        }
+        JsonDateTime { value: parsed }
+    }
+}
+
+// errors.blood
+/// Shared failures retain the wire status and numeric API code on the
+/// operation error. Do not attach raw headers, server messages or body data.
+@derive(Copy)
+pub enum ServiceError {
+    Unauthorized, Forbidden, TooManyRequests, InvalidRoute,
+    BadRequest, NotFound, Conflict, UnprocessableEntity, Locked,
+    InternalServerError, BadGateway, ServiceUnavailable, GatewayTimeout,
+}
+
+// Explicit operation matchers take priority. A Cloudflare error can arrive
+// with HTTP 200, so global code mappings precede the HTTP defaults.
+priv fn fault_service(status: u64, code: i64, cloudflare: bool, api_errors: bool) -> Option<ServiceError> {
+    if cloudflare {
+        if code == 971 { return .Some(.TooManyRequests) }
+        if code == 6003 || code == 9103 || code == 9106 || code == 9109 || code == 10000 {
+            return .Some(.Unauthorized)
+        }
+        if code == 10001 { return .Some(.Forbidden) }
+        if code == 7003 { return .Some(.InvalidRoute) }
+        // Code 1000 covers several unrelated API failures.
+        if code == 1000 { return .None }
+    }
+    if api_errors {
+        match status {
+            400 => return .Some(.BadRequest),
+            403 => return .Some(.Forbidden),
+            404 => return .Some(.NotFound),
+            409 => return .Some(.Conflict),
+            422 => return .Some(.UnprocessableEntity),
+            423 => return .Some(.Locked),
+            _ => {},
+        }
+    }
+    match status {
+        401 => .Some(.Unauthorized),
+        429 => .Some(.TooManyRequests),
+        502 => .Some(.BadGateway),
+        503 => .Some(.ServiceUnavailable),
+        408 => .Some(.GatewayTimeout),
+        504 => .Some(.GatewayTimeout),
+        _ => if status >= 500 { .Some(.InternalServerError) } else { .None },
+    }
+}
+
+// Distilled body matchers use JSON pointers. Decode escapes *after* splitting
+// the path. An array index "01" is invalid, an object key "01" is literal.
+priv fn fault_at(body: std.json.Value, pointer: str) -> Option<view std.json.Value> from { body } {
+    if pointer.is_empty() { return .Some(body) }
+    let here: view std.json.Value = body
+    for part in pointer[1..].clone().split("/") {
+        let key = part.replace("~1", "/").replace("~0", "~")
+        if here.is_array() {
+            let index = std.num.parse_u64(key) ?? return .None
+            if std.json.encode(index) != key { return .None }
+            here = here.at_view(index) ?? return .None
+        } else {
+            here = here.get_view(key) ?? return .None
+        }
+    }
+    .Some(here)
+}
+
+priv fn fault_code(body: std.json.Value, pointer: str) -> i64 {
+    let .Some(v) = fault_at(body, pointer) else { return 0 }
+    v.as_i64() ?? 0
+}
+
+priv fn fault_text(body: std.json.Value, paths: Vec<str>) -> Option<str> {
+    for path in paths {
+        if fault_at(body, path) is .Some(v) {
+            if v.as_str() is .Some(text) { return .Some(text) }
+        }
+    }
+    .None
+}
+
+priv fn fault_matches(value: Option<str>, expected: str, includes: bool) -> bool {
+    let .Some(text) = value else { return false }
+    if includes { text.contains(expected) } else { text == expected }
+}
+
+priv fn fault_bool(body: std.json.Value, pointer: str, expected: bool) -> bool {
+    let .Some(v) = fault_at(body, pointer) else { return false }
+    let .Some(b) = v.as_bool() else { return false }
+    b == expected
+}
+
+priv fn fault_envelope_list(body: std.json.Value) -> bool {
+    let .Some(errors) = body.get_view("errors") else { return false }
+    errors.is_array()
+}
+
+priv fn fault_reported(body: std.json.Value) -> bool {
+    let path = if fault_envelope_list(body) { "/errors/0" } else { "/error" }
+    let .Some(error) = fault_at(body, path) else { return false }
+    error.is_object()
+}
+
+// AWS JSON accepts both the full shape ID and its local name. Repeated
+// headers may have been joined by a proxy. Only the first error counts.
+priv fn fault_aws_code(res: Response) -> str fails { std.json.Bad } {
+    let body = if res.body.is_empty() { std.json.Value.Null } else { std.json.Value.parse(res.body)? }
+    let raw = response_header(res, "x-amzn-errortype")
+        ?? response_header(res, "x-amz-errortype")
+        ?? fault_text(body, ["/__type", "/code"])
+        ?? return ""
+    let first = raw[..(raw.find(",") ?? raw.len())].trim()
+    let code = first[..(first.find(":") ?? first.len())]
+    let hash = code.find("#") ?? return code.clone()
+    code[hash + 1..].clone()
+}
+
+// Tencent Cloud reports failures inside a 2xx envelope. Distilled classifies
+// the first component of the error code, never a substring of the message.
+@derive(Copy)
+pub enum TencentError {
+    ActionOffline, AuthFailure, DryRunOperation, FailedOperation,
+    InternalError, InvalidAction, InvalidParameter, InvalidParameterValue,
+    InvalidRequest, IpInBlacklist, IpNotInWhitelist, LimitExceeded,
+    MissingParameter, NoSuchProduct, NoSuchVersion, RequestLimitExceeded,
+    RequestSizeLimitExceeded, ResourceInUse, ResourceInsufficient, ResourceNotFound,
+    ResourceUnavailable, ResponseSizeLimitExceeded, UnauthorizedOperation, UnknownParameter,
+    UnsupportedOperation, UnsupportedProtocol, UnsupportedRegion, ServiceUnavailable,
+    Unknown,
+}
+
+priv fn fault_tencent_error(text: str) -> Option<TencentError> {
+    let response = std.json.Cursor.new(text).field("Response") ?? return .None
+    let problem = response.field("Error") ?? return .None
+    let kind = problem.kind() ?? return .None
+    if kind != .Object { return .None }
+    let code = problem.str_or("Code", "") ?? return .Some(.Unknown)
+    let name = code[..(code.find(".") ?? code.len())]
+    .Some(match name {
+        "ActionOffline" => .ActionOffline,
+        "AuthFailure" => .AuthFailure,
+        "DryRunOperation" => .DryRunOperation,
+        "FailedOperation" => .FailedOperation,
+        "InternalError" => .InternalError,
+        "InvalidAction" => .InvalidAction,
+        "InvalidParameter" => .InvalidParameter,
+        "InvalidParameterValue" => .InvalidParameterValue,
+        "InvalidRequest" => .InvalidRequest,
+        "IpInBlacklist" => .IpInBlacklist,
+        "IpNotInWhitelist" => .IpNotInWhitelist,
+        "LimitExceeded" => .LimitExceeded,
+        "MissingParameter" => .MissingParameter,
+        "NoSuchProduct" => .NoSuchProduct,
+        "NoSuchVersion" => .NoSuchVersion,
+        "RequestLimitExceeded" => .RequestLimitExceeded,
+        "RequestSizeLimitExceeded" => .RequestSizeLimitExceeded,
+        "ResourceInUse" => .ResourceInUse,
+        "ResourceInsufficient" => .ResourceInsufficient,
+        "ResourceNotFound" => .ResourceNotFound,
+        "ResourceUnavailable" => .ResourceUnavailable,
+        "ResponseSizeLimitExceeded" => .ResponseSizeLimitExceeded,
+        "UnauthorizedOperation" => .UnauthorizedOperation,
+        "UnknownParameter" => .UnknownParameter,
+        "UnsupportedOperation" => .UnsupportedOperation,
+        "UnsupportedProtocol" => .UnsupportedProtocol,
+        "UnsupportedRegion" => .UnsupportedRegion,
+        "ServiceUnavailable" => .ServiceUnavailable,
+        _ => .Unknown,
+    })
+}
+
+priv fn fault_tencent_payload(text: str) -> str fails { std.json.Bad } {
+    let response = std.json.Cursor.new(text).field("Response")?
+    if response.kind()? != .Object { fail std.json.Bad { at: 0, expected: "Response object", found: .Other } }
+    std.bytes.to_str(response.raw()?) ?? fail std.json.Bad { at: 0, expected: "JSON text", found: .Other }
+}
+
+priv fn fault_zerossl(text: str) -> bool {
+    let success = std.json.Cursor.new(text).field("success") ?? return false
+    let n = success.as_i64() ?? 1
+    n == 0 || !(success.as_bool() ?? true)
+}
+
+// Distilled uses JavaScript RegExp without flags. A single .* can span any
+// number of characters within one line. Anchors still apply to the full text.
+priv fn fault_pattern(value: Option<str>, first: str, last: str, wildcard: bool, start: bool, end: bool) -> bool {
+    let .Some(text) = value else { return false }
+    if !wildcard {
+        if start && end { return text == first }
+        if start { return text.starts_with(first) }
+        if end { return text.ends_with(first) }
+        return text.contains(first)
+    }
+    let lines = text.replace("\r", "\n").replace("\u{2028}", "\n").replace("\u{2029}", "\n")
+    let offset = 0u64
+    for line in lines.split_views("\n") {
+        let top = offset == 0
+        offset += line.len() + 1
+        if start && !top { break }
+        if end && offset <= lines.len() { continue }
+        let i = line.find(first) ?? continue
+        if start && i != 0 { continue }
+        let rest = line[i + first.len()..]
+        if end {
+            if rest.ends_with(last) { return true }
+        } else if rest.contains(last) { return true }
+    }
+    false
+}
+
+// google.blood
+// Google's {+name} resource paths keep separators and existing %HH escapes.
+// Plain {object} labels encode even '/' and '%' as part of one segment.
+priv fn google_component(value: str) -> str {
+    escape(value).replace("%21", "!").replace("%27", "'")
+        .replace("%28", "(").replace("%29", ")").replace("%2A", "*")
+}
+
+priv fn google_resource(value: str) -> str fails { TransportError } {
+    let bytes: [u8] = value
+    let start: u64 = 0
+    while start < bytes.len() && bytes[start] == 47 { start += 1 }
+    if start == bytes.len() { fail .InvalidRequest }
+    let path = ""
+    let i = start
+    while i < bytes.len() {
+        if bytes[i] == 37 && i + 2 < bytes.len() && std.text.is_ascii_hexdigit(bytes[i + 1]) && std.text.is_ascii_hexdigit(bytes[i + 2]) {
+            path.push(google_component(value[start..i]).replace("%2F", "/"))
+            path.push(value[i..i + 3])
+            i += 3
+            start = i
+        } else { i += 1 }
+    }
+    path.push(google_component(value[start..]).replace("%2F", "/"))
+    if !valid_target(path) { fail .InvalidRequest }
+    path
+}
+
+// json.blood
+@derive(std.Json)
+pub struct PageCursors {
+    pub before: Option<str>,
+    pub after: Option<str>,
+}
+
+@derive(std.Json)
+pub struct PageInfo {
+    pub count: Option<u64>,
+    pub page: Option<u64>,
+    pub per_page: Option<u64>,
+    pub total_count: Option<u64>,
+    pub total_pages: Option<u64>,
+    pub cursor: Option<str>,
+    pub cursors: Option<PageCursors>,
+    pub next_page_token: Option<str>,
+    pub page_token: Option<str>,
+}
+
+pub struct Page<T> {
+    pub value: T,
+    pub info: Option<PageInfo>,
+}
+
+pub struct BytesRequest {
+    pub path: str,
+    pub body: Vec<u8>,
+    pub headers: Vec<Header> = [],
+}
+
+pub struct Request {
+    pub path: str,
+    pub body: str,
+    pub headers: Vec<Header> = [],
+}
+
+priv fn url_number(value: str) -> str {
+    value.strip_suffix(".0") ?? value.clone()
+}
+
+priv fn append_query_param(mut path: str, key: str, value: str) {
+    if path.contains("?") { path.push("&") } else { path.push("?") }
+    std.url.encode_component(mut path, key)
+    path.push("=")
+    std.url.encode_component(mut path, value)
+}
+
+priv fn add_member(mut body: str, key: str, value: str) {
+    if body.len() > 1 { body.push(",") }
+    body.push(std.json.encode(key))
+    body.push(":")
+    body.push(value)
+}
+
+priv fn error_code(text: str) -> i64 {
+    let root = std.json.Cursor.new(text)
+    let first = root.field("errors") ?? return 0
+    let problem = first.index(0) ?? return 0
+    problem.i64_or("code", 0) ?? 0
+}
+
+priv fn succeeded(text: str) -> bool fails { std.json.Bad } {
+    let root = std.json.Cursor.new(text)
+    if root.kind()? != .Object { return true }
+    let .Some(flag) = root.get_field("success")? else { return true }
+    flag.as_bool()?
+}
+
+priv fn envelope(text: str) -> Page<str> fails { std.json.Bad } {
+    let root = std.json.Cursor.new(text)
+    if root.kind()? != .Object { return Page { value: text.clone(), info: .None } }
+    let result = root.get_field("result")? ?? root
+    let payload = try { std.bytes.to_str(result.raw()?)? } catch {
+        std.Malformed { .. } => fail std.json.Bad { at: 0, expected: "JSON text", found: .Other },
+        _ => ?
+    }
+    let info: Option<PageInfo> = if root.get_field("result_info")? is .Some(c) {
+        c.decode<Option<PageInfo>>()?
+    } else { .None }
+    Page { value: move payload, info: move info }
+}
+
+pub struct Nested<T> { pub value: std.Box<T> }
+impl<T: std.Json> std.Json for Nested<T> {
+    fn absent() -> Self fails { std.json.Bad } { fail std.json.Bad { at: 0, expected: "nested value", found: .Missing } }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        std.Json.to_json<T>(x.value.view(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<Nested<T>>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let item = std.Json.from_json_at<T>(bytes, mut at, depth)?
+        Nested { value: std.Box.new(move item) }
+    }
+}
+
+// runtime.blood
+pub struct Header {
+    pub name: str,
+    pub value: str,
+}
+
+pub struct Client {
+    pub base_url: str,
+    pub authorization: str = "",
+    pub headers: Vec<Header> = [],
+}
+
+pub struct Response {
+    pub status: u64,
+    pub body: str,
+    pub headers: Vec<Header> = [],
+}
+
+/// Return the first matching value. Repeated fields are retained in wire order.
+pub fn response_header(response: Response, name: str) -> Option<str> {
+    for header in response.headers {
+        if std.text.eq_ignore_ascii_case(header.name, name) { return .Some(header.value.clone()) }
+    }
+    .None
+}
+
+@derive(Copy)
+pub enum TransportError { InvalidRequest, Unavailable, Network(i32), InvalidResponse, ResponseTooLarge }
+
+/// HTTP bodies stay byte-oriented until the operation selects a decoder.
+pub struct WireResponse {
+    pub status: u64,
+    pub body: Vec<u8>,
+    pub headers: Vec<Header> = [],
+}
+
+pub service Transport {
+    fn exchange(client: Client, method: str, path: str, body: Vec<u8>) -> WireResponse from {} fails { TransportError };
+}
+
+pub layer Fixture(move status: u64, move body_text: str): Transport {
+    fn exchange(client: Client, method: str, path: str, body: Vec<u8>) -> WireResponse fails { TransportError } {
+        validate_wire(client, method, path, !body.is_empty())?
+        WireResponse { status, body: std.bytes.of_str(body_text) }
+    }
+}
+
+priv fn as_text(move wire: WireResponse) -> Response fails { TransportError } {
+    let WireResponse { status, body, headers } = move wire
+    let text = try { std.text.from_utf8(body)? } catch {
+        std.Malformed { .. } => fail .InvalidResponse
+    }
+    Response { status, body: move text, headers: move headers }
+}
+
+priv fn with_headers(client: Client, extra: Vec<Header>) -> Client {
+    let headers = client.headers.clone()
+    for header in extra { headers.push(header.clone()) }
+    Client { base_url: client.base_url.clone(), authorization: client.authorization.clone(), headers: move headers }
+}
+
+pub fn send_headers(client: Client, method: str, path: str, body: str, extra: Vec<Header>) -> Response
+    needs { Transport } fails { TransportError } {
+    send(with_headers(client, extra), method, path, body)?
+}
+
+pub fn send(client: Client, method: str, path: str, body: str) -> Response
+    needs { Transport } fails { TransportError } {
+    validate_request(client, method, path, body)?
+    as_text(Transport.exchange(client, method, path, std.bytes.of_str(body))?)?
+}
+
+pub fn send_bytes(client: Client, method: str, path: str, data: Vec<u8>, extra: Vec<Header>) -> Response
+    needs { Transport } fails { TransportError } {
+    as_text(Transport.exchange(with_headers(client, extra), method, path, data)?)?
+}
+
+/// A successful download bypasses UTF-8 and JSON. Failures use the normal
+/// provider error decoder, including any response headers.
+pub fn download(client: Client, method: str, path: str, data: Vec<u8>, extra: Vec<Header>) -> (Response, Vec<u8>)
+    needs { Transport } fails { TransportError } {
+    let merged = with_headers(client, extra)
+    let accept = false
+    for h in merged.headers { if std.text.eq_ignore_ascii_case(h.name, "accept") { accept = true } }
+    if !accept { merged.headers.push(Header { name: "Accept", value: "*/*" }) }
+    let wire = Transport.exchange(merged, method, path, data)?
+    if wire.status < 200 || wire.status >= 300 { return (as_text(move wire)?, []) }
+    let WireResponse { status, body, headers } = move wire
+    (Response { status, body: "", headers: move headers }, move body)
+}
+
+pub fn escape(value: str) -> str {
+    let encoded = ""
+    std.url.encode_component(mut encoded, value)
+    encoded
+}
+
+priv fn valid_target(text: str) -> bool {
+    for b in std.bytes.of_str(text) {
+        if b <= 32 || b == 127 || b == 34 || b == 35 || b == 92 { return false }
+    }
+    let end = text.find("?") ?? text.len()
+    let decoded = text[..end].clone().replace("%2e", ".").replace("%2E", ".")
+        .replace("%2f", "/").replace("%2F", "/").replace("%5c", "/").replace("%5C", "/")
+    for piece in decoded.split("/") {
+        if piece == "." || piece == ".." { return false }
+    }
+    true
+}
+
+// Plaintext is limited to explicit loopback origins. The client owns the origin;
+// a generated path can only append segments and a query string.
+priv fn valid_origin(base: str) -> bool {
+    if !valid_target(base) || base.contains("?") || base.contains("@") { return false }
+    let tls = base.starts_with("https://")
+    if !tls && !base.starts_with("http://") { return false }
+    let start: u64 = if tls { 8 } else { 7 }
+    let rest = base[start..]
+    let authority = rest[..(rest.find("/") ?? rest.len())]
+    if authority.is_empty() { return false }
+    if tls { return true }
+    for host in ["localhost", "127.0.0.1", "[::1]"] {
+        if authority == host { return true }
+        if authority.starts_with("$host:") {
+            let port = authority[host.len() + 1..]
+            for b in std.bytes.of_str(port) {
+                if b < 48 || b > 57 { return false }
+            }
+            let n = std.num.parse_u64(port) ?? 0
+            return n > 0 && n <= 65535
+        }
+    }
+    false
+}
+
+priv fn validate_wire(client: Client, method: str, path: str, has_body: bool) fails { TransportError } {
+    if !valid_origin(client.base_url) || !path.starts_with("/") || path.starts_with("//") || !valid_target(path) {
+        fail .InvalidRequest
+    }
+    let methods: Vec<str> = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]
+    if !methods.contains(method) {
+        fail .InvalidRequest
+    }
+    if !valid_header_value(client.authorization) { fail .InvalidRequest }
+    let names: Vec<str> = []
+    for header in client.headers {
+        let name = std.text.ascii_lower_str(header.name)
+        if !valid_header_name(name) || !valid_header_value(header.value) || names.contains(name) { fail .InvalidRequest }
+        names.push(move name)
+    }
+    if method == "HEAD" && has_body { fail .InvalidRequest }
+}
+
+priv fn validate_request(client: Client, method: str, path: str, body: str) fails { TransportError } {
+    validate_wire(client, method, path, !body.is_empty())?
+    for b in std.bytes.of_str(body) {
+        if b < 32 && b != 9 && b != 10 && b != 13 { fail .InvalidRequest }
+    }
+}
+
+priv fn valid_header_name(name: str) -> bool {
+    if name.is_empty() { return false }
+    let symbols = std.bytes.of_str(r"!#$%&'*+-.^_`|~")
+    for b in std.bytes.of_str(name) {
+        if (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || symbols.contains(b) {
+            continue
+        }
+        return false
+    }
+    let reserved: Vec<str> = [
+        "authorization", "host", "content-length", "connection", "keep-alive", "expect",
+        "accept-encoding", "content-encoding", "proxy-authenticate", "proxy-authorization",
+        "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade"
+    ]
+    !reserved.contains(std.text.ascii_lower_str(name))
+}
+
+priv fn valid_header_value(value: str) -> bool {
+    for b in std.bytes.of_str(value) {
+        if b < 32 || b >= 127 { return false }
+    }
+    true
+}
+
+// blood_http.blood
+/// Pooled HTTPS with Blood's default DNS, timeouts and network policy.
+/// Provide once around a batch of calls. Use BloodHttp with a custom
+/// http.Client for tests or to override transport policy.
+pub bundle Live = { std.tasks.PoolTasks, http.DnsLookup, http.Client.Live, BloodHttp }
+
+/// Supply http.ClientFetch, http.Client.Reactor or http.Client.Stub at the
+/// application boundary. Retry and redirect behavior belongs to that caller.
+pub layer BloodHttp: Transport needs { http.Client } {
+    fn exchange(client: Client, method: str, path: str, body: Vec<u8>) -> WireResponse fails { TransportError } {
+        validate_wire(client, method, path, !body.is_empty())?
+        let verb: http.Method = match method {
+            "GET" => .Get, "HEAD" => .Head, "POST" => .Post, "PUT" => .Put,
+            "PATCH" => .Patch, "DELETE" => .Delete, "OPTIONS" => .Options,
+            _ => fail .InvalidRequest
+        }
+        let base = std.text.strip_suffix(client.base_url, "/") ?? client.base_url.clone()
+        let req = http.ClientRequest.new(verb, "$base$path").with_max_response_bytes(16777216)
+        try {
+            for h in client.headers { req.headers.append(h.name, h.value)? }
+            if !client.authorization.is_empty() { req.headers.set("Authorization", client.authorization)? }
+            if !req.headers.contains("Accept") { req.headers.set("Accept", "application/json")? }
+            if !body.is_empty() && !req.headers.contains("Content-Type") {
+                req.headers.set("Content-Type", "application/json")?
+            }
+        } catch { _ => fail .InvalidRequest }
+        if !body.is_empty() { req = req.with_bytes_body(body.clone()) }
+        let response = try { http.Client.execute(req)? } catch {
+            http.ClientError.Response { kind: .BodyTooLarge { .. }, .. } => fail .ResponseTooLarge,
+            http.ClientError.Response { .. } => fail .InvalidResponse,
+            http.ClientError.Request { kind: .InvalidUrl { .. }, .. } => fail .InvalidRequest,
+            http.ClientError.Request { kind: .InvalidHeader { .. }, .. } => fail .InvalidRequest,
+            http.ClientError.Request { kind: .Insecure, .. } => fail .InvalidRequest,
+            _ => fail .Unavailable
+        }
+        let headers: Vec<Header> = []
+        for h in response.headers.entries() {
+            let value = try { std.text.from_utf8(h.value)? } catch { _ => fail .InvalidResponse }
+            headers.push(Header { name: h.name.clone(), value: move value })
+        }
+        let http.ClientResponse { status, body: data, .. } = move response
+        WireResponse { status: status.to_u64(), body: move data, headers: move headers }
+    }
+}

@@ -1,0 +1,556 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace steel.browser_tools
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPdfResponse {
+    pub r#url: str,
+}
+
+impl std.Json for ModelPdfResponse {
+    fn absent() -> ModelPdfResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPdfResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPdfResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPdfResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPdfResponse {
+            r#url: json_required<str>(bytes, offsets, depth, "url", start)?,
+        }
+    }
+    fn to_json(v: ModelPdfResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#url, "url", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelScrapeRequestFormatItem {
+    Html,
+    Readability,
+    CleanedHtml,
+    Markdown,
+    Unknown(str),
+}
+
+pub fn ModelScrapeRequestFormatItem.wire(value: ModelScrapeRequestFormatItem) -> str {
+    match value {
+        .Html => "html",
+        .Readability => "readability",
+        .CleanedHtml => "cleaned_html",
+        .Markdown => "markdown",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelScrapeRequestFormatItem {
+    fn to_json(value: ModelScrapeRequestFormatItem, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelScrapeRequestFormatItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelScrapeRequestFormatItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelScrapeRequestFormatItem", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelScrapeRequestFormatItem fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "html" => .Html,
+            "readability" => .Readability,
+            "cleaned_html" => .CleanedHtml,
+            "markdown" => .Markdown,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelScrapeResponse {
+    pub r#content: ModelScrapeResponseContent,
+    pub r#links: Vec<ModelScrapeResponseLinksItem>,
+    pub r#metadata: ModelScrapeResponseMetadata,
+    pub r#pdf: Option<ModelScrapeResponsePdf> = .None,
+    pub r#screenshot: Option<ModelScrapeResponseScreenshot> = .None,
+}
+
+impl std.Json for ModelScrapeResponse {
+    fn absent() -> ModelScrapeResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelScrapeResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelScrapeResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelScrapeResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelScrapeResponse {
+            r#content: json_required<ModelScrapeResponseContent>(bytes, offsets, depth, "content", start)?,
+            r#links: json_required<Vec<ModelScrapeResponseLinksItem>>(bytes, offsets, depth, "links", start)?,
+            r#metadata: json_required<ModelScrapeResponseMetadata>(bytes, offsets, depth, "metadata", start)?,
+            r#pdf: json_optional<ModelScrapeResponsePdf>(bytes, offsets, depth, "pdf")?,
+            r#screenshot: json_optional<ModelScrapeResponseScreenshot>(bytes, offsets, depth, "screenshot")?,
+        }
+    }
+    fn to_json(v: ModelScrapeResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#content, "content", mut out, mut at, mut comma)
+        json_write(v.r#links, "links", mut out, mut at, mut comma)
+        json_write(v.r#metadata, "metadata", mut out, mut at, mut comma)
+        json_write_some(v.r#pdf, "pdf", mut out, mut at, mut comma)
+        json_write_some(v.r#screenshot, "screenshot", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelScrapeResponseContent {
+    pub r#cleaned_html: Option<str> = .None,
+    pub r#html: Option<str> = .None,
+    pub r#markdown: Option<str> = .None,
+    pub r#readability: Option<Map<str, std.json.Value>> = .None,
+}
+
+impl std.Json for ModelScrapeResponseContent {
+    fn absent() -> ModelScrapeResponseContent fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelScrapeResponseContent", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelScrapeResponseContent fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelScrapeResponseContent fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelScrapeResponseContent {
+            r#cleaned_html: json_optional<str>(bytes, offsets, depth, "cleaned_html")?,
+            r#html: json_optional<str>(bytes, offsets, depth, "html")?,
+            r#markdown: json_optional<str>(bytes, offsets, depth, "markdown")?,
+            r#readability: json_optional<Map<str, std.json.Value>>(bytes, offsets, depth, "readability")?,
+        }
+    }
+    fn to_json(v: ModelScrapeResponseContent, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#cleaned_html, "cleaned_html", mut out, mut at, mut comma)
+        json_write_some(v.r#html, "html", mut out, mut at, mut comma)
+        json_write_some(v.r#markdown, "markdown", mut out, mut at, mut comma)
+        json_write_some(v.r#readability, "readability", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelScrapeResponseLinksItem {
+    pub r#text: str,
+    pub r#url: str,
+}
+
+impl std.Json for ModelScrapeResponseLinksItem {
+    fn absent() -> ModelScrapeResponseLinksItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelScrapeResponseLinksItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelScrapeResponseLinksItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelScrapeResponseLinksItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelScrapeResponseLinksItem {
+            r#text: json_required<str>(bytes, offsets, depth, "text", start)?,
+            r#url: json_required<str>(bytes, offsets, depth, "url", start)?,
+        }
+    }
+    fn to_json(v: ModelScrapeResponseLinksItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#text, "text", mut out, mut at, mut comma)
+        json_write(v.r#url, "url", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelScrapeResponseMetadata {
+    pub r#article_author: Option<str> = .None,
+    pub r#author: Option<str> = .None,
+    pub r#canonical: Option<str> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#favicon: Option<str> = .None,
+    pub r#json_ld: Option<std.json.Value> = .None,
+    pub r#keywords: Option<str> = .None,
+    pub r#language: Option<str> = .None,
+    pub r#modified_time: Option<str> = .None,
+    pub r#og_description: Option<str> = .None,
+    pub r#og_image: Option<str> = .None,
+    pub r#og_site_name: Option<str> = .None,
+    pub r#og_title: Option<str> = .None,
+    pub r#og_url: Option<str> = .None,
+    pub r#published_time: Option<str> = .None,
+    pub r#status_code: i32,
+    pub r#timestamp: Option<str> = .None,
+    pub r#title: Option<str> = .None,
+    pub r#url_source: Option<str> = .None,
+}
+
+impl std.Json for ModelScrapeResponseMetadata {
+    fn absent() -> ModelScrapeResponseMetadata fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelScrapeResponseMetadata", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelScrapeResponseMetadata fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelScrapeResponseMetadata fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelScrapeResponseMetadata {
+            r#article_author: json_optional<str>(bytes, offsets, depth, "articleAuthor")?,
+            r#author: json_optional<str>(bytes, offsets, depth, "author")?,
+            r#canonical: json_optional<str>(bytes, offsets, depth, "canonical")?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#favicon: json_optional<str>(bytes, offsets, depth, "favicon")?,
+            r#json_ld: json_present<std.json.Value>(bytes, offsets, depth, "jsonLd")?,
+            r#keywords: json_optional<str>(bytes, offsets, depth, "keywords")?,
+            r#language: json_optional<str>(bytes, offsets, depth, "language")?,
+            r#modified_time: json_optional<str>(bytes, offsets, depth, "modifiedTime")?,
+            r#og_description: json_optional<str>(bytes, offsets, depth, "ogDescription")?,
+            r#og_image: json_optional<str>(bytes, offsets, depth, "ogImage")?,
+            r#og_site_name: json_optional<str>(bytes, offsets, depth, "ogSiteName")?,
+            r#og_title: json_optional<str>(bytes, offsets, depth, "ogTitle")?,
+            r#og_url: json_optional<str>(bytes, offsets, depth, "ogUrl")?,
+            r#published_time: json_optional<str>(bytes, offsets, depth, "publishedTime")?,
+            r#status_code: json_required<i32>(bytes, offsets, depth, "statusCode", start)?,
+            r#timestamp: json_optional<str>(bytes, offsets, depth, "timestamp")?,
+            r#title: json_optional<str>(bytes, offsets, depth, "title")?,
+            r#url_source: json_optional<str>(bytes, offsets, depth, "urlSource")?,
+        }
+    }
+    fn to_json(v: ModelScrapeResponseMetadata, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#article_author, "articleAuthor", mut out, mut at, mut comma)
+        json_write_some(v.r#author, "author", mut out, mut at, mut comma)
+        json_write_some(v.r#canonical, "canonical", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write_some(v.r#favicon, "favicon", mut out, mut at, mut comma)
+        json_write_some(v.r#json_ld, "jsonLd", mut out, mut at, mut comma)
+        json_write_some(v.r#keywords, "keywords", mut out, mut at, mut comma)
+        json_write_some(v.r#language, "language", mut out, mut at, mut comma)
+        json_write_some(v.r#modified_time, "modifiedTime", mut out, mut at, mut comma)
+        json_write_some(v.r#og_description, "ogDescription", mut out, mut at, mut comma)
+        json_write_some(v.r#og_image, "ogImage", mut out, mut at, mut comma)
+        json_write_some(v.r#og_site_name, "ogSiteName", mut out, mut at, mut comma)
+        json_write_some(v.r#og_title, "ogTitle", mut out, mut at, mut comma)
+        json_write_some(v.r#og_url, "ogUrl", mut out, mut at, mut comma)
+        json_write_some(v.r#published_time, "publishedTime", mut out, mut at, mut comma)
+        json_write(v.r#status_code, "statusCode", mut out, mut at, mut comma)
+        json_write_some(v.r#timestamp, "timestamp", mut out, mut at, mut comma)
+        json_write_some(v.r#title, "title", mut out, mut at, mut comma)
+        json_write_some(v.r#url_source, "urlSource", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelScrapeResponsePdf {
+    pub r#url: str,
+}
+
+impl std.Json for ModelScrapeResponsePdf {
+    fn absent() -> ModelScrapeResponsePdf fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelScrapeResponsePdf", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelScrapeResponsePdf fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelScrapeResponsePdf fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelScrapeResponsePdf {
+            r#url: json_required<str>(bytes, offsets, depth, "url", start)?,
+        }
+    }
+    fn to_json(v: ModelScrapeResponsePdf, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#url, "url", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelScrapeResponseScreenshot {
+    pub r#url: str,
+}
+
+impl std.Json for ModelScrapeResponseScreenshot {
+    fn absent() -> ModelScrapeResponseScreenshot fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelScrapeResponseScreenshot", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelScrapeResponseScreenshot fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelScrapeResponseScreenshot fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelScrapeResponseScreenshot {
+            r#url: json_required<str>(bytes, offsets, depth, "url", start)?,
+        }
+    }
+    fn to_json(v: ModelScrapeResponseScreenshot, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#url, "url", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelScreenshotResponse {
+    pub r#url: str,
+}
+
+impl std.Json for ModelScreenshotResponse {
+    fn absent() -> ModelScreenshotResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelScreenshotResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelScreenshotResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelScreenshotResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelScreenshotResponse {
+            r#url: json_required<str>(bytes, offsets, depth, "url", start)?,
+        }
+    }
+    fn to_json(v: ModelScreenshotResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#url, "url", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /v1/pdf
+pub struct PdfRequest {
+    pub r#delay: Option<f64> = .None,
+    pub r#project_id: Option<str> = .None,
+    pub r#region: Option<std.json.Value> = .None,
+    pub r#url: str,
+    pub r#use_proxy: Option<bool> = .None,
+}
+
+pub fn prepare_pdf(input: PdfRequest) -> Request {
+    let path = "/v1/pdf"
+    let body = "{"
+    if input.r#delay is .Some(v) { add_member(mut body, "delay", std.json.encode(v)) }
+    if input.r#project_id is .Some(v) { add_member(mut body, "projectId", std.json.encode(v)) }
+    if input.r#region is .Some(v) { add_member(mut body, "region", std.json.encode(v)) }
+    add_member(mut body, "url", std.json.encode(input.r#url))
+    if input.r#use_proxy is .Some(v) { add_member(mut body, "useProxy", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PdfError { BadRequest, UnprocessableEntity, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// steel browser_tools.pdf (POST /v1/pdf)
+pub fn r#pdf(client: Client, input: PdfRequest) -> ModelPdfResponse
+    needs { Transport } fails { PdfError } {
+    let req = prepare_pdf(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 422 { fail .UnprocessableEntity }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPdfResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v1/scrape
+pub struct ScrapeRequest {
+    pub r#delay: Option<f64> = .None,
+    pub r#format: Option<Vec<ModelScrapeRequestFormatItem>> = .None,
+    pub r#pdf: Option<bool> = .None,
+    pub r#project_id: Option<str> = .None,
+    pub r#region: Option<std.json.Value> = .None,
+    pub r#screenshot: Option<bool> = .None,
+    pub r#url: str,
+    pub r#use_proxy: Option<bool> = .None,
+}
+
+pub fn prepare_scrape(input: ScrapeRequest) -> Request {
+    let path = "/v1/scrape"
+    let body = "{"
+    if input.r#delay is .Some(v) { add_member(mut body, "delay", std.json.encode(v)) }
+    if input.r#format is .Some(v) { add_member(mut body, "format", std.json.encode(v)) }
+    if input.r#pdf is .Some(v) { add_member(mut body, "pdf", std.json.encode(v)) }
+    if input.r#project_id is .Some(v) { add_member(mut body, "projectId", std.json.encode(v)) }
+    if input.r#region is .Some(v) { add_member(mut body, "region", std.json.encode(v)) }
+    if input.r#screenshot is .Some(v) { add_member(mut body, "screenshot", std.json.encode(v)) }
+    add_member(mut body, "url", std.json.encode(input.r#url))
+    if input.r#use_proxy is .Some(v) { add_member(mut body, "useProxy", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ScrapeError { BadRequest, UnprocessableEntity, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// steel browser_tools.scrape (POST /v1/scrape)
+pub fn r#scrape(client: Client, input: ScrapeRequest) -> ModelScrapeResponse
+    needs { Transport } fails { ScrapeError } {
+    let req = prepare_scrape(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 422 { fail .UnprocessableEntity }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelScrapeResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v1/screenshot
+pub struct ScreenshotRequest {
+    pub r#delay: Option<f64> = .None,
+    pub r#full_page: Option<bool> = .None,
+    pub r#project_id: Option<str> = .None,
+    pub r#region: Option<std.json.Value> = .None,
+    pub r#url: str,
+    pub r#use_proxy: Option<bool> = .None,
+}
+
+pub fn prepare_screenshot(input: ScreenshotRequest) -> Request {
+    let path = "/v1/screenshot"
+    let body = "{"
+    if input.r#delay is .Some(v) { add_member(mut body, "delay", std.json.encode(v)) }
+    if input.r#full_page is .Some(v) { add_member(mut body, "fullPage", std.json.encode(v)) }
+    if input.r#project_id is .Some(v) { add_member(mut body, "projectId", std.json.encode(v)) }
+    if input.r#region is .Some(v) { add_member(mut body, "region", std.json.encode(v)) }
+    add_member(mut body, "url", std.json.encode(input.r#url))
+    if input.r#use_proxy is .Some(v) { add_member(mut body, "useProxy", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ScreenshotError { BadRequest, UnprocessableEntity, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// steel browser_tools.screenshot (POST /v1/screenshot)
+pub fn r#screenshot(client: Client, input: ScreenshotRequest) -> ModelScreenshotResponse
+    needs { Transport } fails { ScreenshotError } {
+    let req = prepare_screenshot(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 422 { fail .UnprocessableEntity }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelScreenshotResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

@@ -1,0 +1,717 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace clickhouse_cloud.user_management
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCreateInvitationRequestRole {
+    Admin,
+    Developer,
+    Unknown(str),
+}
+
+pub fn ModelCreateInvitationRequestRole.wire(value: ModelCreateInvitationRequestRole) -> str {
+    match value {
+        .Admin => "admin",
+        .Developer => "developer",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCreateInvitationRequestRole {
+    fn to_json(value: ModelCreateInvitationRequestRole, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateInvitationRequestRole fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCreateInvitationRequestRole fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateInvitationRequestRole", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateInvitationRequestRole fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "admin" => .Admin,
+            "developer" => .Developer,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelInvitation {
+    pub r#role: Option<ModelInvitationRole> = .None,
+    pub r#id: Option<str> = .None,
+    pub r#email: Option<str> = .None,
+    pub r#created_at: Option<str> = .None,
+    pub r#expire_at: Option<str> = .None,
+    pub r#assigned_roles: Option<Vec<ModelAssignedRole>> = .None,
+}
+
+impl std.Json for ModelInvitation {
+    fn absent() -> ModelInvitation fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInvitation", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInvitation fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInvitation fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelInvitation {
+            r#role: json_optional<ModelInvitationRole>(bytes, offsets, depth, "role")?,
+            r#id: json_optional<str>(bytes, offsets, depth, "id")?,
+            r#email: json_optional<str>(bytes, offsets, depth, "email")?,
+            r#created_at: json_optional<str>(bytes, offsets, depth, "createdAt")?,
+            r#expire_at: json_optional<str>(bytes, offsets, depth, "expireAt")?,
+            r#assigned_roles: json_optional<Vec<ModelAssignedRole>>(bytes, offsets, depth, "assignedRoles")?,
+        }
+    }
+    fn to_json(v: ModelInvitation, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#role, "role", mut out, mut at, mut comma)
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#email, "email", mut out, mut at, mut comma)
+        json_write_some(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#expire_at, "expireAt", mut out, mut at, mut comma)
+        json_write_some(v.r#assigned_roles, "assignedRoles", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelInvitationRole {
+    Admin,
+    Developer,
+    Unknown(str),
+}
+
+pub fn ModelInvitationRole.wire(value: ModelInvitationRole) -> str {
+    match value {
+        .Admin => "admin",
+        .Developer => "developer",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelInvitationRole {
+    fn to_json(value: ModelInvitationRole, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInvitationRole fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelInvitationRole fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInvitationRole", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInvitationRole fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "admin" => .Admin,
+            "developer" => .Developer,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelAssignedRole {
+    pub r#role_id: Option<str> = .None,
+    pub r#role_name: Option<str> = .None,
+    pub r#role_type: Option<ModelAssignedRoleRoleType> = .None,
+}
+
+impl std.Json for ModelAssignedRole {
+    fn absent() -> ModelAssignedRole fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAssignedRole", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAssignedRole fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAssignedRole fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAssignedRole {
+            r#role_id: json_optional<str>(bytes, offsets, depth, "roleId")?,
+            r#role_name: json_optional<str>(bytes, offsets, depth, "roleName")?,
+            r#role_type: json_optional<ModelAssignedRoleRoleType>(bytes, offsets, depth, "roleType")?,
+        }
+    }
+    fn to_json(v: ModelAssignedRole, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#role_id, "roleId", mut out, mut at, mut comma)
+        json_write_some(v.r#role_name, "roleName", mut out, mut at, mut comma)
+        json_write_some(v.r#role_type, "roleType", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelAssignedRoleRoleType {
+    System,
+    Custom,
+    Unknown(str),
+}
+
+pub fn ModelAssignedRoleRoleType.wire(value: ModelAssignedRoleRoleType) -> str {
+    match value {
+        .System => "system",
+        .Custom => "custom",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelAssignedRoleRoleType {
+    fn to_json(value: ModelAssignedRoleRoleType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAssignedRoleRoleType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelAssignedRoleRoleType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAssignedRoleRoleType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAssignedRoleRoleType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "system" => .System,
+            "custom" => .Custom,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelDeleteInvitationResponse {
+    pub r#status: Option<f64> = .None,
+    pub r#request_id: Option<str> = .None,
+}
+
+impl std.Json for ModelDeleteInvitationResponse {
+    fn absent() -> ModelDeleteInvitationResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteInvitationResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteInvitationResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteInvitationResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteInvitationResponse {
+            r#status: json_optional<f64>(bytes, offsets, depth, "status")?,
+            r#request_id: json_optional<str>(bytes, offsets, depth, "requestId")?,
+        }
+    }
+    fn to_json(v: ModelDeleteInvitationResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#request_id, "requestId", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteMemberResponse {
+    pub r#status: Option<f64> = .None,
+    pub r#request_id: Option<str> = .None,
+}
+
+impl std.Json for ModelDeleteMemberResponse {
+    fn absent() -> ModelDeleteMemberResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteMemberResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteMemberResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteMemberResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteMemberResponse {
+            r#status: json_optional<f64>(bytes, offsets, depth, "status")?,
+            r#request_id: json_optional<str>(bytes, offsets, depth, "requestId")?,
+        }
+    }
+    fn to_json(v: ModelDeleteMemberResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#request_id, "requestId", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMember {
+    pub r#user_id: Option<str> = .None,
+    pub r#name: Option<str> = .None,
+    pub r#email: Option<str> = .None,
+    pub r#role: Option<ModelMemberRole> = .None,
+    pub r#joined_at: Option<str> = .None,
+    pub r#assigned_roles: Option<Vec<ModelAssignedRole>> = .None,
+}
+
+impl std.Json for ModelMember {
+    fn absent() -> ModelMember fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMember", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMember fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMember fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMember {
+            r#user_id: json_optional<str>(bytes, offsets, depth, "userId")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#email: json_optional<str>(bytes, offsets, depth, "email")?,
+            r#role: json_optional<ModelMemberRole>(bytes, offsets, depth, "role")?,
+            r#joined_at: json_optional<str>(bytes, offsets, depth, "joinedAt")?,
+            r#assigned_roles: json_optional<Vec<ModelAssignedRole>>(bytes, offsets, depth, "assignedRoles")?,
+        }
+    }
+    fn to_json(v: ModelMember, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#user_id, "userId", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#email, "email", mut out, mut at, mut comma)
+        json_write_some(v.r#role, "role", mut out, mut at, mut comma)
+        json_write_some(v.r#joined_at, "joinedAt", mut out, mut at, mut comma)
+        json_write_some(v.r#assigned_roles, "assignedRoles", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelMemberRole {
+    Admin,
+    Developer,
+    Unknown(str),
+}
+
+pub fn ModelMemberRole.wire(value: ModelMemberRole) -> str {
+    match value {
+        .Admin => "admin",
+        .Developer => "developer",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelMemberRole {
+    fn to_json(value: ModelMemberRole, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMemberRole fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelMemberRole fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMemberRole", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMemberRole fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "admin" => .Admin,
+            "developer" => .Developer,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelUpdateMemberRequestRole {
+    Admin,
+    Developer,
+    Unknown(str),
+}
+
+pub fn ModelUpdateMemberRequestRole.wire(value: ModelUpdateMemberRequestRole) -> str {
+    match value {
+        .Admin => "admin",
+        .Developer => "developer",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelUpdateMemberRequestRole {
+    fn to_json(value: ModelUpdateMemberRequestRole, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateMemberRequestRole fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelUpdateMemberRequestRole fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateMemberRequestRole", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateMemberRequestRole fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "admin" => .Admin,
+            "developer" => .Developer,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+/// POST /v1/organizations/{organizationId}/invitations
+pub struct CreateInvitationRequest {
+    pub r#organization_id: str,
+    pub r#email: str,
+    pub r#role: Option<ModelCreateInvitationRequestRole> = .None,
+    pub r#assigned_role_ids: Option<Vec<str>> = .None,
+}
+
+pub fn prepare_create_invitation(input: CreateInvitationRequest) -> Request fails { TransportError } {
+    let path = "/v1/organizations/{organizationId}/invitations"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organizationId}", escape(input.r#organization_id))
+    let body = "{"
+    add_member(mut body, "email", std.json.encode(input.r#email))
+    if input.r#role is .Some(v) { add_member(mut body, "role", std.json.encode(v)) }
+    if input.r#assigned_role_ids is .Some(v) { add_member(mut body, "assignedRoleIds", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateInvitationError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// clickhouse-cloud user_management.createInvitation (POST /v1/organizations/{organizationId}/invitations)
+pub fn r#create_invitation(client: Client, input: CreateInvitationRequest) -> ModelInvitation
+    needs { Transport } fails { CreateInvitationError } {
+    let req = match (try prepare_create_invitation(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelInvitation>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /v1/organizations/{organizationId}/invitations/{invitationId}
+pub struct DeleteInvitationRequest {
+    pub r#organization_id: str,
+    pub r#invitation_id: str,
+}
+
+pub fn prepare_delete_invitation(input: DeleteInvitationRequest) -> Request fails { TransportError } {
+    let path = "/v1/organizations/{organizationId}/invitations/{invitationId}"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organizationId}", escape(input.r#organization_id))
+    if input.r#invitation_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{invitationId}", escape(input.r#invitation_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteInvitationError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// clickhouse-cloud user_management.deleteInvitation (DELETE /v1/organizations/{organizationId}/invitations/{invitationId})
+pub fn r#delete_invitation(client: Client, input: DeleteInvitationRequest) -> ModelDeleteInvitationResponse
+    needs { Transport } fails { DeleteInvitationError } {
+    let req = match (try prepare_delete_invitation(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelDeleteInvitationResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /v1/organizations/{organizationId}/members/{userId}
+pub struct DeleteMemberRequest {
+    pub r#organization_id: str,
+    pub r#user_id: str,
+}
+
+pub fn prepare_delete_member(input: DeleteMemberRequest) -> Request fails { TransportError } {
+    let path = "/v1/organizations/{organizationId}/members/{userId}"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organizationId}", escape(input.r#organization_id))
+    if input.r#user_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{userId}", escape(input.r#user_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteMemberError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// clickhouse-cloud user_management.deleteMember (DELETE /v1/organizations/{organizationId}/members/{userId})
+pub fn r#delete_member(client: Client, input: DeleteMemberRequest) -> ModelDeleteMemberResponse
+    needs { Transport } fails { DeleteMemberError } {
+    let req = match (try prepare_delete_member(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelDeleteMemberResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/organizations/{organizationId}/invitations/{invitationId}
+pub struct GetInvitationRequest {
+    pub r#organization_id: str,
+    pub r#invitation_id: str,
+}
+
+pub fn prepare_get_invitation(input: GetInvitationRequest) -> Request fails { TransportError } {
+    let path = "/v1/organizations/{organizationId}/invitations/{invitationId}"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organizationId}", escape(input.r#organization_id))
+    if input.r#invitation_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{invitationId}", escape(input.r#invitation_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetInvitationError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// clickhouse-cloud user_management.getInvitation (GET /v1/organizations/{organizationId}/invitations/{invitationId})
+pub fn r#get_invitation(client: Client, input: GetInvitationRequest) -> ModelInvitation
+    needs { Transport } fails { GetInvitationError } {
+    let req = match (try prepare_get_invitation(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelInvitation>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/organizations/{organizationId}/members/{userId}
+pub struct GetMemberRequest {
+    pub r#organization_id: str,
+    pub r#user_id: str,
+}
+
+pub fn prepare_get_member(input: GetMemberRequest) -> Request fails { TransportError } {
+    let path = "/v1/organizations/{organizationId}/members/{userId}"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organizationId}", escape(input.r#organization_id))
+    if input.r#user_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{userId}", escape(input.r#user_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetMemberError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// clickhouse-cloud user_management.getMember (GET /v1/organizations/{organizationId}/members/{userId})
+pub fn r#get_member(client: Client, input: GetMemberRequest) -> ModelMember
+    needs { Transport } fails { GetMemberError } {
+    let req = match (try prepare_get_member(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelMember>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/organizations/{organizationId}/invitations
+pub struct ListInvitationsRequest {
+    pub r#organization_id: str,
+}
+
+pub fn prepare_list_invitations(input: ListInvitationsRequest) -> Request fails { TransportError } {
+    let path = "/v1/organizations/{organizationId}/invitations"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organizationId}", escape(input.r#organization_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListInvitationsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// clickhouse-cloud user_management.listInvitations (GET /v1/organizations/{organizationId}/invitations)
+pub fn r#list_invitations(client: Client, input: ListInvitationsRequest) -> Vec<ModelInvitation>
+    needs { Transport } fails { ListInvitationsError } {
+    let req = match (try prepare_list_invitations(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<Vec<ModelInvitation>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/organizations/{organizationId}/members
+pub struct ListMembersRequest {
+    pub r#organization_id: str,
+}
+
+pub fn prepare_list_members(input: ListMembersRequest) -> Request fails { TransportError } {
+    let path = "/v1/organizations/{organizationId}/members"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organizationId}", escape(input.r#organization_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListMembersError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// clickhouse-cloud user_management.listMembers (GET /v1/organizations/{organizationId}/members)
+pub fn r#list_members(client: Client, input: ListMembersRequest) -> Vec<ModelMember>
+    needs { Transport } fails { ListMembersError } {
+    let req = match (try prepare_list_members(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<Vec<ModelMember>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /v1/organizations/{organizationId}/members/{userId}
+pub struct UpdateMemberRequest {
+    pub r#organization_id: str,
+    pub r#user_id: str,
+    pub r#role: Option<ModelUpdateMemberRequestRole> = .None,
+    pub r#assigned_role_ids: Option<Vec<str>> = .None,
+}
+
+pub fn prepare_update_member(input: UpdateMemberRequest) -> Request fails { TransportError } {
+    let path = "/v1/organizations/{organizationId}/members/{userId}"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organizationId}", escape(input.r#organization_id))
+    if input.r#user_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{userId}", escape(input.r#user_id))
+    let body = "{"
+    if input.r#role is .Some(v) { add_member(mut body, "role", std.json.encode(v)) }
+    if input.r#assigned_role_ids is .Some(v) { add_member(mut body, "assignedRoleIds", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateMemberError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// clickhouse-cloud user_management.updateMember (PATCH /v1/organizations/{organizationId}/members/{userId})
+pub fn r#update_member(client: Client, input: UpdateMemberRequest) -> ModelMember
+    needs { Transport } fails { UpdateMemberError } {
+    let req = match (try prepare_update_member(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelMember>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

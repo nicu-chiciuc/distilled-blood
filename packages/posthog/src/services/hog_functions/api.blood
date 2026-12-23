@@ -1,0 +1,2938 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace posthog.hog_functions
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelHogFunctionTypeEnum {
+    Destination,
+    SiteDestination,
+    InternalDestination,
+    SourceWebhook,
+    WarehouseSourceWebhook,
+    SiteApp,
+    Transformation,
+    TransformationLog,
+    LegacyDestination,
+    Unknown(str),
+}
+
+pub fn ModelHogFunctionTypeEnum.wire(value: ModelHogFunctionTypeEnum) -> str {
+    match value {
+        .Destination => "destination",
+        .SiteDestination => "site_destination",
+        .InternalDestination => "internal_destination",
+        .SourceWebhook => "source_webhook",
+        .WarehouseSourceWebhook => "warehouse_source_webhook",
+        .SiteApp => "site_app",
+        .Transformation => "transformation",
+        .TransformationLog => "transformation_log",
+        .LegacyDestination => "legacy_destination",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelHogFunctionTypeEnum {
+    fn to_json(value: ModelHogFunctionTypeEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHogFunctionTypeEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelHogFunctionTypeEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHogFunctionTypeEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHogFunctionTypeEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "destination" => .Destination,
+            "site_destination" => .SiteDestination,
+            "internal_destination" => .InternalDestination,
+            "source_webhook" => .SourceWebhook,
+            "warehouse_source_webhook" => .WarehouseSourceWebhook,
+            "site_app" => .SiteApp,
+            "transformation" => .Transformation,
+            "transformation_log" => .TransformationLog,
+            "legacy_destination" => .LegacyDestination,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelInputsSchemaItem {
+    pub r#type: Option<ModelInputsSchemaItemTypeEnum> = .None,
+    pub r#key: Option<str> = .None,
+    pub r#label: Option<str> = .None,
+    pub r#choices: Option<Vec<Map<str, std.json.Value>>> = .None,
+    pub r#searchable: Option<bool> = .None,
+    pub r#required: Option<bool> = .None,
+    pub r#default: Option<std.json.Value> = .None,
+    pub r#secret: Option<bool> = .None,
+    pub r#hidden: Option<bool> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#integration: Option<str> = .None,
+    pub r#integration_key: Option<str> = .None,
+    pub r#requires_field: Option<str> = .None,
+    pub r#integration_field: Option<str> = .None,
+    pub r#required_scopes: Option<str> = .None,
+    pub r#templating: Option<ModelInputsSchemaItemTemplating> = .None,
+}
+
+impl std.Json for ModelInputsSchemaItem {
+    fn absent() -> ModelInputsSchemaItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInputsSchemaItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInputsSchemaItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInputsSchemaItem fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelInputsSchemaItem {
+            r#type: json_optional<ModelInputsSchemaItemTypeEnum>(bytes, offsets, depth, "type")?,
+            r#key: json_optional<str>(bytes, offsets, depth, "key")?,
+            r#label: json_optional<str>(bytes, offsets, depth, "label")?,
+            r#choices: json_optional<Vec<Map<str, std.json.Value>>>(bytes, offsets, depth, "choices")?,
+            r#searchable: json_optional<bool>(bytes, offsets, depth, "searchable")?,
+            r#required: json_optional<bool>(bytes, offsets, depth, "required")?,
+            r#default: json_present<std.json.Value>(bytes, offsets, depth, "default")?,
+            r#secret: json_optional<bool>(bytes, offsets, depth, "secret")?,
+            r#hidden: json_optional<bool>(bytes, offsets, depth, "hidden")?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#integration: json_optional<str>(bytes, offsets, depth, "integration")?,
+            r#integration_key: json_optional<str>(bytes, offsets, depth, "integration_key")?,
+            r#requires_field: json_optional<str>(bytes, offsets, depth, "requires_field")?,
+            r#integration_field: json_optional<str>(bytes, offsets, depth, "integration_field")?,
+            r#required_scopes: json_optional<str>(bytes, offsets, depth, "requiredScopes")?,
+            r#templating: json_optional<ModelInputsSchemaItemTemplating>(bytes, offsets, depth, "templating")?,
+        }
+    }
+    fn to_json(v: ModelInputsSchemaItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#type, "type", mut out, mut at, mut comma)
+        json_write_some(v.r#key, "key", mut out, mut at, mut comma)
+        json_write_some(v.r#label, "label", mut out, mut at, mut comma)
+        json_write_some(v.r#choices, "choices", mut out, mut at, mut comma)
+        json_write_some(v.r#searchable, "searchable", mut out, mut at, mut comma)
+        json_write_some(v.r#required, "required", mut out, mut at, mut comma)
+        json_write_some(v.r#default, "default", mut out, mut at, mut comma)
+        json_write_some(v.r#secret, "secret", mut out, mut at, mut comma)
+        json_write_some(v.r#hidden, "hidden", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write_some(v.r#integration, "integration", mut out, mut at, mut comma)
+        json_write_some(v.r#integration_key, "integration_key", mut out, mut at, mut comma)
+        json_write_some(v.r#requires_field, "requires_field", mut out, mut at, mut comma)
+        json_write_some(v.r#integration_field, "integration_field", mut out, mut at, mut comma)
+        json_write_some(v.r#required_scopes, "requiredScopes", mut out, mut at, mut comma)
+        json_write_some(v.r#templating, "templating", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelInputsSchemaItemTypeEnum {
+    String,
+    Number,
+    Boolean,
+    Dictionary,
+    Choice,
+    Json,
+    Integration,
+    IntegrationMulti,
+    IntegrationField,
+    Email,
+    NativeEmail,
+    PosthogAssignee,
+    PosthogTicketTags,
+    PosthogBusinessHours,
+    NonFailureStatusCodes,
+    CustomerAnalyticsAccountProperties,
+    CustomerAnalyticsAccountRelationships,
+    TaskModel,
+    TaskRepository,
+    TaskMcpInstallations,
+    TaskSandboxEnvironment,
+    SignalsScout,
+    PosthogSurvey,
+    TaskSkills,
+    ReplayVisionScan,
+    Unknown(str),
+}
+
+pub fn ModelInputsSchemaItemTypeEnum.wire(value: ModelInputsSchemaItemTypeEnum) -> str {
+    match value {
+        .String => "string",
+        .Number => "number",
+        .Boolean => "boolean",
+        .Dictionary => "dictionary",
+        .Choice => "choice",
+        .Json => "json",
+        .Integration => "integration",
+        .IntegrationMulti => "integration_multi",
+        .IntegrationField => "integration_field",
+        .Email => "email",
+        .NativeEmail => "native_email",
+        .PosthogAssignee => "posthog_assignee",
+        .PosthogTicketTags => "posthog_ticket_tags",
+        .PosthogBusinessHours => "posthog_business_hours",
+        .NonFailureStatusCodes => "non_failure_status_codes",
+        .CustomerAnalyticsAccountProperties => "customer_analytics_account_properties",
+        .CustomerAnalyticsAccountRelationships => "customer_analytics_account_relationships",
+        .TaskModel => "task_model",
+        .TaskRepository => "task_repository",
+        .TaskMcpInstallations => "task_mcp_installations",
+        .TaskSandboxEnvironment => "task_sandbox_environment",
+        .SignalsScout => "signals_scout",
+        .PosthogSurvey => "posthog_survey",
+        .TaskSkills => "task_skills",
+        .ReplayVisionScan => "replay_vision_scan",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelInputsSchemaItemTypeEnum {
+    fn to_json(value: ModelInputsSchemaItemTypeEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInputsSchemaItemTypeEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelInputsSchemaItemTypeEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInputsSchemaItemTypeEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInputsSchemaItemTypeEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "string" => .String,
+            "number" => .Number,
+            "boolean" => .Boolean,
+            "dictionary" => .Dictionary,
+            "choice" => .Choice,
+            "json" => .Json,
+            "integration" => .Integration,
+            "integration_multi" => .IntegrationMulti,
+            "integration_field" => .IntegrationField,
+            "email" => .Email,
+            "native_email" => .NativeEmail,
+            "posthog_assignee" => .PosthogAssignee,
+            "posthog_ticket_tags" => .PosthogTicketTags,
+            "posthog_business_hours" => .PosthogBusinessHours,
+            "non_failure_status_codes" => .NonFailureStatusCodes,
+            "customer_analytics_account_properties" => .CustomerAnalyticsAccountProperties,
+            "customer_analytics_account_relationships" => .CustomerAnalyticsAccountRelationships,
+            "task_model" => .TaskModel,
+            "task_repository" => .TaskRepository,
+            "task_mcp_installations" => .TaskMcpInstallations,
+            "task_sandbox_environment" => .TaskSandboxEnvironment,
+            "signals_scout" => .SignalsScout,
+            "posthog_survey" => .PosthogSurvey,
+            "task_skills" => .TaskSkills,
+            "replay_vision_scan" => .ReplayVisionScan,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelInputsSchemaItemTemplating {
+    Case0(bool),
+    Case1(ModelInputsSchemaItemTemplatingCase1),
+}
+
+impl std.Json for ModelInputsSchemaItemTemplating {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInputsSchemaItemTemplating", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Case0(v) => std.Json.to_json(v, mut out, mut at),
+            .Case1(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelInputsSchemaItemTemplating>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Bool {
+            return .Case0(std.Json.from_json_at<bool>(bytes, mut at, depth)?)
+        }
+        if kind is .Str {
+            return .Case1(std.Json.from_json_at<ModelInputsSchemaItemTemplatingCase1>(bytes, mut at, depth)?)
+        }
+        fail std.json.Bad { at, expected: "ModelInputsSchemaItemTemplating", found: .Other }
+    }
+}
+
+pub enum ModelInputsSchemaItemTemplatingCase1 {
+    Hog,
+    Liquid,
+    Unknown(str),
+}
+
+pub fn ModelInputsSchemaItemTemplatingCase1.wire(value: ModelInputsSchemaItemTemplatingCase1) -> str {
+    match value {
+        .Hog => "hog",
+        .Liquid => "liquid",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelInputsSchemaItemTemplatingCase1 {
+    fn to_json(value: ModelInputsSchemaItemTemplatingCase1, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInputsSchemaItemTemplatingCase1 fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelInputsSchemaItemTemplatingCase1 fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInputsSchemaItemTemplatingCase1", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInputsSchemaItemTemplatingCase1 fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "hog" => .Hog,
+            "liquid" => .Liquid,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelInputsItemInput {
+    pub r#value: Option<std.json.Value> = .None,
+    pub r#templating: Option<ModelHogFunctionTemplatingEnum> = .None,
+}
+
+impl std.Json for ModelInputsItemInput {
+    fn absent() -> ModelInputsItemInput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInputsItemInput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInputsItemInput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInputsItemInput fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelInputsItemInput {
+            r#value: json_present<std.json.Value>(bytes, offsets, depth, "value")?,
+            r#templating: json_optional<ModelHogFunctionTemplatingEnum>(bytes, offsets, depth, "templating")?,
+        }
+    }
+    fn to_json(v: ModelInputsItemInput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#value, "value", mut out, mut at, mut comma)
+        json_write_some(v.r#templating, "templating", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelHogFunctionTemplatingEnum {
+    Hog,
+    Liquid,
+    Unknown(str),
+}
+
+pub fn ModelHogFunctionTemplatingEnum.wire(value: ModelHogFunctionTemplatingEnum) -> str {
+    match value {
+        .Hog => "hog",
+        .Liquid => "liquid",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelHogFunctionTemplatingEnum {
+    fn to_json(value: ModelHogFunctionTemplatingEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHogFunctionTemplatingEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelHogFunctionTemplatingEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHogFunctionTemplatingEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHogFunctionTemplatingEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "hog" => .Hog,
+            "liquid" => .Liquid,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelHogFunctionFilters {
+    pub r#source: Option<ModelHogFunctionFiltersSourceEnum> = .None,
+    pub r#actions: Option<Vec<Map<str, std.json.Value>>> = .None,
+    pub r#events: Option<Vec<Map<str, std.json.Value>>> = .None,
+    pub r#data_warehouse: Option<Vec<Map<str, std.json.Value>>> = .None,
+    pub r#properties: Option<Vec<Map<str, std.json.Value>>> = .None,
+    pub r#bytecode: Option<std.json.Value> = .None,
+    pub r#transpiled: Option<std.json.Value> = .None,
+    pub r#filter_test_accounts: Option<bool> = .None,
+    pub r#filter_group: Option<std.json.Value> = .None,
+    pub r#bytecode_error: Option<str> = .None,
+    pub r#bytecode_contract: Option<str> = .None,
+}
+
+impl std.Json for ModelHogFunctionFilters {
+    fn absent() -> ModelHogFunctionFilters fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHogFunctionFilters", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHogFunctionFilters fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHogFunctionFilters fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelHogFunctionFilters {
+            r#source: json_optional<ModelHogFunctionFiltersSourceEnum>(bytes, offsets, depth, "source")?,
+            r#actions: json_optional<Vec<Map<str, std.json.Value>>>(bytes, offsets, depth, "actions")?,
+            r#events: json_optional<Vec<Map<str, std.json.Value>>>(bytes, offsets, depth, "events")?,
+            r#data_warehouse: json_optional<Vec<Map<str, std.json.Value>>>(bytes, offsets, depth, "data_warehouse")?,
+            r#properties: json_optional<Vec<Map<str, std.json.Value>>>(bytes, offsets, depth, "properties")?,
+            r#bytecode: json_present<std.json.Value>(bytes, offsets, depth, "bytecode")?,
+            r#transpiled: json_present<std.json.Value>(bytes, offsets, depth, "transpiled")?,
+            r#filter_test_accounts: json_optional<bool>(bytes, offsets, depth, "filter_test_accounts")?,
+            r#filter_group: json_present<std.json.Value>(bytes, offsets, depth, "filter_group")?,
+            r#bytecode_error: json_optional<str>(bytes, offsets, depth, "bytecode_error")?,
+            r#bytecode_contract: json_optional<str>(bytes, offsets, depth, "bytecode_contract")?,
+        }
+    }
+    fn to_json(v: ModelHogFunctionFilters, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#source, "source", mut out, mut at, mut comma)
+        json_write_some(v.r#actions, "actions", mut out, mut at, mut comma)
+        json_write_some(v.r#events, "events", mut out, mut at, mut comma)
+        json_write_some(v.r#data_warehouse, "data_warehouse", mut out, mut at, mut comma)
+        json_write_some(v.r#properties, "properties", mut out, mut at, mut comma)
+        json_write_some(v.r#bytecode, "bytecode", mut out, mut at, mut comma)
+        json_write_some(v.r#transpiled, "transpiled", mut out, mut at, mut comma)
+        json_write_some(v.r#filter_test_accounts, "filter_test_accounts", mut out, mut at, mut comma)
+        json_write_some(v.r#filter_group, "filter_group", mut out, mut at, mut comma)
+        json_write_some(v.r#bytecode_error, "bytecode_error", mut out, mut at, mut comma)
+        json_write_some(v.r#bytecode_contract, "bytecode_contract", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelHogFunctionFiltersSourceEnum {
+    Events,
+    InternalEvents,
+    PersonUpdates,
+    DataWarehouseTable,
+    DataWarehouseView,
+    Unknown(str),
+}
+
+pub fn ModelHogFunctionFiltersSourceEnum.wire(value: ModelHogFunctionFiltersSourceEnum) -> str {
+    match value {
+        .Events => "events",
+        .InternalEvents => "internal-events",
+        .PersonUpdates => "person-updates",
+        .DataWarehouseTable => "data-warehouse-table",
+        .DataWarehouseView => "data-warehouse-view",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelHogFunctionFiltersSourceEnum {
+    fn to_json(value: ModelHogFunctionFiltersSourceEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHogFunctionFiltersSourceEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelHogFunctionFiltersSourceEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHogFunctionFiltersSourceEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHogFunctionFiltersSourceEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "events" => .Events,
+            "internal-events" => .InternalEvents,
+            "person-updates" => .PersonUpdates,
+            "data-warehouse-table" => .DataWarehouseTable,
+            "data-warehouse-view" => .DataWarehouseView,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelHogFunctionMasking {
+    pub r#ttl: Option<i32> = .None,
+    pub r#threshold: Option<Option<i32>> = .None,
+    pub r#hash: Option<str> = .None,
+    pub r#bytecode: Option<std.json.Value> = .None,
+}
+
+impl std.Json for ModelHogFunctionMasking {
+    fn absent() -> ModelHogFunctionMasking fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHogFunctionMasking", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHogFunctionMasking fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHogFunctionMasking fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelHogFunctionMasking {
+            r#ttl: json_optional<i32>(bytes, offsets, depth, "ttl")?,
+            r#threshold: json_present<Option<i32>>(bytes, offsets, depth, "threshold")?,
+            r#hash: json_optional<str>(bytes, offsets, depth, "hash")?,
+            r#bytecode: json_present<std.json.Value>(bytes, offsets, depth, "bytecode")?,
+        }
+    }
+    fn to_json(v: ModelHogFunctionMasking, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#ttl, "ttl", mut out, mut at, mut comma)
+        json_write_some(v.r#threshold, "threshold", mut out, mut at, mut comma)
+        json_write_some(v.r#hash, "hash", mut out, mut at, mut comma)
+        json_write_some(v.r#bytecode, "bytecode", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMappingsInput {
+    pub r#inputs_schema: Option<Vec<ModelInputsSchemaItem>> = .None,
+    pub r#inputs: Option<Map<str, ModelInputsItemInput>> = .None,
+    pub r#name: Option<str> = .None,
+    pub r#filters: Option<ModelHogFunctionFilters> = .None,
+}
+
+impl std.Json for ModelMappingsInput {
+    fn absent() -> ModelMappingsInput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMappingsInput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMappingsInput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMappingsInput fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMappingsInput {
+            r#inputs_schema: json_optional<Vec<ModelInputsSchemaItem>>(bytes, offsets, depth, "inputs_schema")?,
+            r#inputs: json_optional<Map<str, ModelInputsItemInput>>(bytes, offsets, depth, "inputs")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#filters: json_optional<ModelHogFunctionFilters>(bytes, offsets, depth, "filters")?,
+        }
+    }
+    fn to_json(v: ModelMappingsInput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#inputs_schema, "inputs_schema", mut out, mut at, mut comma)
+        json_write_some(v.r#inputs, "inputs", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#filters, "filters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelHogFunctionOutput {
+    pub r#id: Option<str> = .None,
+    pub r#type: Option<Option<ModelHogFunctionTypeEnum>> = .None,
+    pub r#name: Option<Option<str>> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#created_at: Option<str> = .None,
+    pub r#created_by: Option<Option<ModelUserBasic>> = .None,
+    pub r#updated_at: Option<str> = .None,
+    pub r#enabled: Option<bool> = .None,
+    pub r#hog: Option<str> = .None,
+    pub r#bytecode: Option<std.json.Value> = .None,
+    pub r#transpiled: Option<Option<str>> = .None,
+    pub r#inputs_schema: Option<Vec<ModelInputsSchemaItem>> = .None,
+    pub r#inputs: Option<Map<str, ModelInputsItem>> = .None,
+    pub r#filters: Option<ModelHogFunctionFilters> = .None,
+    pub r#masking: Option<Option<ModelHogFunctionMasking>> = .None,
+    pub r#mappings: Option<Option<Vec<ModelMappings>>> = .None,
+    pub r#icon_url: Option<Option<str>> = .None,
+    pub r#template: Option<ModelHogFunctionTemplate> = .None,
+    pub r#status: Option<Option<ModelHogFunctionStatus>> = .None,
+    pub r#execution_order: Option<Option<i32>> = .None,
+    pub r#batch_export_id: Option<Option<str>> = .None,
+    pub r#search_match_type: Option<Option<ModelSearchMatchTypeEnum>> = .None,
+    pub r#version: Option<i32> = .None,
+    pub r#draft: Option<std.json.Value> = .None,
+    pub r#draft_updated_at: Option<Option<str>> = .None,
+}
+
+impl std.Json for ModelHogFunctionOutput {
+    fn absent() -> ModelHogFunctionOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHogFunctionOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHogFunctionOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHogFunctionOutput fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelHogFunctionOutput {
+            r#id: json_optional<str>(bytes, offsets, depth, "id")?,
+            r#type: json_present<Option<ModelHogFunctionTypeEnum>>(bytes, offsets, depth, "type")?,
+            r#name: json_present<Option<str>>(bytes, offsets, depth, "name")?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#created_at: json_optional<str>(bytes, offsets, depth, "created_at")?,
+            r#created_by: json_present<Option<ModelUserBasic>>(bytes, offsets, depth, "created_by")?,
+            r#updated_at: json_optional<str>(bytes, offsets, depth, "updated_at")?,
+            r#enabled: json_optional<bool>(bytes, offsets, depth, "enabled")?,
+            r#hog: json_optional<str>(bytes, offsets, depth, "hog")?,
+            r#bytecode: json_present<std.json.Value>(bytes, offsets, depth, "bytecode")?,
+            r#transpiled: json_present<Option<str>>(bytes, offsets, depth, "transpiled")?,
+            r#inputs_schema: json_optional<Vec<ModelInputsSchemaItem>>(bytes, offsets, depth, "inputs_schema")?,
+            r#inputs: json_optional<Map<str, ModelInputsItem>>(bytes, offsets, depth, "inputs")?,
+            r#filters: json_optional<ModelHogFunctionFilters>(bytes, offsets, depth, "filters")?,
+            r#masking: json_present<Option<ModelHogFunctionMasking>>(bytes, offsets, depth, "masking")?,
+            r#mappings: json_present<Option<Vec<ModelMappings>>>(bytes, offsets, depth, "mappings")?,
+            r#icon_url: json_present<Option<str>>(bytes, offsets, depth, "icon_url")?,
+            r#template: json_optional<ModelHogFunctionTemplate>(bytes, offsets, depth, "template")?,
+            r#status: json_present<Option<ModelHogFunctionStatus>>(bytes, offsets, depth, "status")?,
+            r#execution_order: json_present<Option<i32>>(bytes, offsets, depth, "execution_order")?,
+            r#batch_export_id: json_present<Option<str>>(bytes, offsets, depth, "batch_export_id")?,
+            r#search_match_type: json_present<Option<ModelSearchMatchTypeEnum>>(bytes, offsets, depth, "search_match_type")?,
+            r#version: json_optional<i32>(bytes, offsets, depth, "version")?,
+            r#draft: json_present<std.json.Value>(bytes, offsets, depth, "draft")?,
+            r#draft_updated_at: json_present<Option<str>>(bytes, offsets, depth, "draft_updated_at")?,
+        }
+    }
+    fn to_json(v: ModelHogFunctionOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#type, "type", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write_some(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        json_write_some(v.r#created_by, "created_by", mut out, mut at, mut comma)
+        json_write_some(v.r#updated_at, "updated_at", mut out, mut at, mut comma)
+        json_write_some(v.r#enabled, "enabled", mut out, mut at, mut comma)
+        json_write_some(v.r#hog, "hog", mut out, mut at, mut comma)
+        json_write_some(v.r#bytecode, "bytecode", mut out, mut at, mut comma)
+        json_write_some(v.r#transpiled, "transpiled", mut out, mut at, mut comma)
+        json_write_some(v.r#inputs_schema, "inputs_schema", mut out, mut at, mut comma)
+        json_write_some(v.r#inputs, "inputs", mut out, mut at, mut comma)
+        json_write_some(v.r#filters, "filters", mut out, mut at, mut comma)
+        json_write_some(v.r#masking, "masking", mut out, mut at, mut comma)
+        json_write_some(v.r#mappings, "mappings", mut out, mut at, mut comma)
+        json_write_some(v.r#icon_url, "icon_url", mut out, mut at, mut comma)
+        json_write_some(v.r#template, "template", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#execution_order, "execution_order", mut out, mut at, mut comma)
+        json_write_some(v.r#batch_export_id, "batch_export_id", mut out, mut at, mut comma)
+        json_write_some(v.r#search_match_type, "search_match_type", mut out, mut at, mut comma)
+        json_write_some(v.r#version, "version", mut out, mut at, mut comma)
+        json_write_some(v.r#draft, "draft", mut out, mut at, mut comma)
+        json_write_some(v.r#draft_updated_at, "draft_updated_at", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUserBasic {
+    pub r#id: Option<i32> = .None,
+    pub r#uuid: Option<str> = .None,
+    pub r#distinct_id: Option<Option<str>> = .None,
+    pub r#type: ModelUserTypeEnum,
+    pub r#first_name: Option<str> = .None,
+    pub r#last_name: Option<str> = .None,
+    pub r#email: Option<str> = .None,
+    pub r#is_email_verified: Option<Option<bool>> = .None,
+    pub r#hedgehog_config: Option<Option<Map<str, std.json.Value>>> = .None,
+    pub r#role_at_organization: Option<Option<ModelUserBasicRoleAtOrganization>> = .None,
+}
+
+impl std.Json for ModelUserBasic {
+    fn absent() -> ModelUserBasic fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUserBasic", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUserBasic fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUserBasic fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUserBasic {
+            r#id: json_optional<i32>(bytes, offsets, depth, "id")?,
+            r#uuid: json_optional<str>(bytes, offsets, depth, "uuid")?,
+            r#distinct_id: json_present<Option<str>>(bytes, offsets, depth, "distinct_id")?,
+            r#type: json_required<ModelUserTypeEnum>(bytes, offsets, depth, "type", start)?,
+            r#first_name: json_optional<str>(bytes, offsets, depth, "first_name")?,
+            r#last_name: json_optional<str>(bytes, offsets, depth, "last_name")?,
+            r#email: json_optional<str>(bytes, offsets, depth, "email")?,
+            r#is_email_verified: json_present<Option<bool>>(bytes, offsets, depth, "is_email_verified")?,
+            r#hedgehog_config: json_present<Option<Map<str, std.json.Value>>>(bytes, offsets, depth, "hedgehog_config")?,
+            r#role_at_organization: json_present<Option<ModelUserBasicRoleAtOrganization>>(bytes, offsets, depth, "role_at_organization")?,
+        }
+    }
+    fn to_json(v: ModelUserBasic, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#uuid, "uuid", mut out, mut at, mut comma)
+        json_write_some(v.r#distinct_id, "distinct_id", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write_some(v.r#first_name, "first_name", mut out, mut at, mut comma)
+        json_write_some(v.r#last_name, "last_name", mut out, mut at, mut comma)
+        json_write_some(v.r#email, "email", mut out, mut at, mut comma)
+        json_write_some(v.r#is_email_verified, "is_email_verified", mut out, mut at, mut comma)
+        json_write_some(v.r#hedgehog_config, "hedgehog_config", mut out, mut at, mut comma)
+        json_write_some(v.r#role_at_organization, "role_at_organization", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelUserTypeEnum {
+    Human,
+    ServiceAccount,
+    Unknown(str),
+}
+
+pub fn ModelUserTypeEnum.wire(value: ModelUserTypeEnum) -> str {
+    match value {
+        .Human => "human",
+        .ServiceAccount => "service_account",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelUserTypeEnum {
+    fn to_json(value: ModelUserTypeEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUserTypeEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelUserTypeEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUserTypeEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUserTypeEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "human" => .Human,
+            "service_account" => .ServiceAccount,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelUserBasicRoleAtOrganization {
+    RoleAtOrganizationEnum(ModelRoleAtOrganizationEnum),
+    BlankEnum(ModelBlankEnum),
+}
+
+impl std.Json for ModelUserBasicRoleAtOrganization {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUserBasicRoleAtOrganization", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .RoleAtOrganizationEnum(v) => std.Json.to_json(v, mut out, mut at),
+            .BlankEnum(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelUserBasicRoleAtOrganization>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Str {
+            let chosen_0: Option<ModelUserBasicRoleAtOrganization> = .None
+            if (try c.decode<ModelRoleAtOrganizationEnum>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelUserBasicRoleAtOrganization", found: .Other } }
+                chosen_0 = .Some(.RoleAtOrganizationEnum(move v))
+            }
+            if (try c.decode<ModelBlankEnum>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelUserBasicRoleAtOrganization", found: .Other } }
+                chosen_0 = .Some(.BlankEnum(move v))
+            }
+            if move chosen_0 is .Some(v) { at = end; return move v }
+        }
+        fail std.json.Bad { at, expected: "ModelUserBasicRoleAtOrganization", found: .Other }
+    }
+}
+
+pub enum ModelRoleAtOrganizationEnum {
+    Engineering,
+    Data,
+    Product,
+    Founder,
+    Leadership,
+    Marketing,
+    Sales,
+    Student,
+    Other,
+}
+
+pub fn ModelRoleAtOrganizationEnum.wire(value: ModelRoleAtOrganizationEnum) -> str {
+    match value {
+        .Engineering => "engineering",
+        .Data => "data",
+        .Product => "product",
+        .Founder => "founder",
+        .Leadership => "leadership",
+        .Marketing => "marketing",
+        .Sales => "sales",
+        .Student => "student",
+        .Other => "other",
+    }
+}
+
+impl std.Json for ModelRoleAtOrganizationEnum {
+    fn to_json(value: ModelRoleAtOrganizationEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRoleAtOrganizationEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelRoleAtOrganizationEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRoleAtOrganizationEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRoleAtOrganizationEnum fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "engineering" => .Engineering,
+            "data" => .Data,
+            "product" => .Product,
+            "founder" => .Founder,
+            "leadership" => .Leadership,
+            "marketing" => .Marketing,
+            "sales" => .Sales,
+            "student" => .Student,
+            "other" => .Other,
+            _ => fail std.json.Bad { at: start, expected: "ModelRoleAtOrganizationEnum", found: .Str },
+        }
+    }
+}
+
+pub enum ModelBlankEnum {
+    Value,
+}
+
+pub fn ModelBlankEnum.wire(value: ModelBlankEnum) -> str {
+    match value {
+        .Value => "",
+    }
+}
+
+impl std.Json for ModelBlankEnum {
+    fn to_json(value: ModelBlankEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBlankEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelBlankEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBlankEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBlankEnum fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "" => .Value,
+            _ => fail std.json.Bad { at: start, expected: "ModelBlankEnum", found: .Str },
+        }
+    }
+}
+
+pub struct ModelInputsItem {
+    pub r#value: Option<std.json.Value> = .None,
+    pub r#templating: Option<ModelHogFunctionTemplatingEnum> = .None,
+    pub r#bytecode: Option<Vec<std.json.Value>> = .None,
+    pub r#bytecode_contract: Option<str> = .None,
+    pub r#order: Option<i32> = .None,
+    pub r#transpiled: Option<std.json.Value> = .None,
+}
+
+impl std.Json for ModelInputsItem {
+    fn absent() -> ModelInputsItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInputsItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInputsItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInputsItem fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelInputsItem {
+            r#value: json_present<std.json.Value>(bytes, offsets, depth, "value")?,
+            r#templating: json_optional<ModelHogFunctionTemplatingEnum>(bytes, offsets, depth, "templating")?,
+            r#bytecode: json_optional<Vec<std.json.Value>>(bytes, offsets, depth, "bytecode")?,
+            r#bytecode_contract: json_optional<str>(bytes, offsets, depth, "bytecode_contract")?,
+            r#order: json_optional<i32>(bytes, offsets, depth, "order")?,
+            r#transpiled: json_present<std.json.Value>(bytes, offsets, depth, "transpiled")?,
+        }
+    }
+    fn to_json(v: ModelInputsItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#value, "value", mut out, mut at, mut comma)
+        json_write_some(v.r#templating, "templating", mut out, mut at, mut comma)
+        json_write_some(v.r#bytecode, "bytecode", mut out, mut at, mut comma)
+        json_write_some(v.r#bytecode_contract, "bytecode_contract", mut out, mut at, mut comma)
+        json_write_some(v.r#order, "order", mut out, mut at, mut comma)
+        json_write_some(v.r#transpiled, "transpiled", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMappings {
+    pub r#inputs_schema: Option<Vec<ModelInputsSchemaItem>> = .None,
+    pub r#inputs: Option<Map<str, ModelInputsItem>> = .None,
+    pub r#name: Option<str> = .None,
+    pub r#filters: Option<ModelHogFunctionFilters> = .None,
+}
+
+impl std.Json for ModelMappings {
+    fn absent() -> ModelMappings fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMappings", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMappings fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMappings fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMappings {
+            r#inputs_schema: json_optional<Vec<ModelInputsSchemaItem>>(bytes, offsets, depth, "inputs_schema")?,
+            r#inputs: json_optional<Map<str, ModelInputsItem>>(bytes, offsets, depth, "inputs")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#filters: json_optional<ModelHogFunctionFilters>(bytes, offsets, depth, "filters")?,
+        }
+    }
+    fn to_json(v: ModelMappings, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#inputs_schema, "inputs_schema", mut out, mut at, mut comma)
+        json_write_some(v.r#inputs, "inputs", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#filters, "filters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelHogFunctionTemplate {
+    pub r#id: Option<str> = .None,
+    pub r#name: Option<str> = .None,
+    pub r#description: Option<Option<str>> = .None,
+    pub r#code: Option<str> = .None,
+    pub r#code_language: Option<str> = .None,
+    pub r#inputs_schema: Option<std.json.Value> = .None,
+    pub r#type: Option<str> = .None,
+    pub r#status: Option<str> = .None,
+    pub r#category: Option<std.json.Value> = .None,
+    pub r#free: Option<bool> = .None,
+    pub r#icon_url: Option<Option<str>> = .None,
+    pub r#filters: Option<std.json.Value> = .None,
+    pub r#masking: Option<std.json.Value> = .None,
+    pub r#mapping_templates: Option<Option<Vec<ModelHogFunctionMappingTemplate>>> = .None,
+}
+
+impl std.Json for ModelHogFunctionTemplate {
+    fn absent() -> ModelHogFunctionTemplate fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHogFunctionTemplate", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHogFunctionTemplate fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHogFunctionTemplate fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelHogFunctionTemplate {
+            r#id: json_optional<str>(bytes, offsets, depth, "id")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#description: json_present<Option<str>>(bytes, offsets, depth, "description")?,
+            r#code: json_optional<str>(bytes, offsets, depth, "code")?,
+            r#code_language: json_optional<str>(bytes, offsets, depth, "code_language")?,
+            r#inputs_schema: json_present<std.json.Value>(bytes, offsets, depth, "inputs_schema")?,
+            r#type: json_optional<str>(bytes, offsets, depth, "type")?,
+            r#status: json_optional<str>(bytes, offsets, depth, "status")?,
+            r#category: json_present<std.json.Value>(bytes, offsets, depth, "category")?,
+            r#free: json_optional<bool>(bytes, offsets, depth, "free")?,
+            r#icon_url: json_present<Option<str>>(bytes, offsets, depth, "icon_url")?,
+            r#filters: json_present<std.json.Value>(bytes, offsets, depth, "filters")?,
+            r#masking: json_present<std.json.Value>(bytes, offsets, depth, "masking")?,
+            r#mapping_templates: json_present<Option<Vec<ModelHogFunctionMappingTemplate>>>(bytes, offsets, depth, "mapping_templates")?,
+        }
+    }
+    fn to_json(v: ModelHogFunctionTemplate, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write_some(v.r#code, "code", mut out, mut at, mut comma)
+        json_write_some(v.r#code_language, "code_language", mut out, mut at, mut comma)
+        json_write_some(v.r#inputs_schema, "inputs_schema", mut out, mut at, mut comma)
+        json_write_some(v.r#type, "type", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#category, "category", mut out, mut at, mut comma)
+        json_write_some(v.r#free, "free", mut out, mut at, mut comma)
+        json_write_some(v.r#icon_url, "icon_url", mut out, mut at, mut comma)
+        json_write_some(v.r#filters, "filters", mut out, mut at, mut comma)
+        json_write_some(v.r#masking, "masking", mut out, mut at, mut comma)
+        json_write_some(v.r#mapping_templates, "mapping_templates", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelHogFunctionMappingTemplate {
+    pub r#name: Option<str> = .None,
+    pub r#include_by_default: Option<Option<bool>> = .None,
+    pub r#use_all_events_by_default: Option<Option<bool>> = .None,
+    pub r#filters: Option<std.json.Value> = .None,
+    pub r#inputs: Option<std.json.Value> = .None,
+    pub r#inputs_schema: Option<std.json.Value> = .None,
+}
+
+impl std.Json for ModelHogFunctionMappingTemplate {
+    fn absent() -> ModelHogFunctionMappingTemplate fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHogFunctionMappingTemplate", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHogFunctionMappingTemplate fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHogFunctionMappingTemplate fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelHogFunctionMappingTemplate {
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#include_by_default: json_present<Option<bool>>(bytes, offsets, depth, "include_by_default")?,
+            r#use_all_events_by_default: json_present<Option<bool>>(bytes, offsets, depth, "use_all_events_by_default")?,
+            r#filters: json_present<std.json.Value>(bytes, offsets, depth, "filters")?,
+            r#inputs: json_present<std.json.Value>(bytes, offsets, depth, "inputs")?,
+            r#inputs_schema: json_present<std.json.Value>(bytes, offsets, depth, "inputs_schema")?,
+        }
+    }
+    fn to_json(v: ModelHogFunctionMappingTemplate, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#include_by_default, "include_by_default", mut out, mut at, mut comma)
+        json_write_some(v.r#use_all_events_by_default, "use_all_events_by_default", mut out, mut at, mut comma)
+        json_write_some(v.r#filters, "filters", mut out, mut at, mut comma)
+        json_write_some(v.r#inputs, "inputs", mut out, mut at, mut comma)
+        json_write_some(v.r#inputs_schema, "inputs_schema", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelHogFunctionStatus {
+    pub r#state: Option<ModelHogFunctionStatusStateEnum> = .None,
+    pub r#tokens: Option<i32> = .None,
+}
+
+impl std.Json for ModelHogFunctionStatus {
+    fn absent() -> ModelHogFunctionStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHogFunctionStatus", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHogFunctionStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHogFunctionStatus fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelHogFunctionStatus {
+            r#state: json_optional<ModelHogFunctionStatusStateEnum>(bytes, offsets, depth, "state")?,
+            r#tokens: json_optional<i32>(bytes, offsets, depth, "tokens")?,
+        }
+    }
+    fn to_json(v: ModelHogFunctionStatus, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#state, "state", mut out, mut at, mut comma)
+        json_write_some(v.r#tokens, "tokens", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelHogFunctionStatusStateEnum {
+    Value0,
+    Value1,
+    Value2,
+    Value3,
+    Value11,
+    Value12,
+    Unknown(i64),
+}
+
+pub fn ModelHogFunctionStatusStateEnum.wire(value: ModelHogFunctionStatusStateEnum) -> str { std.json.encode(value.number()) }
+pub fn ModelHogFunctionStatusStateEnum.number(value: ModelHogFunctionStatusStateEnum) -> i64 {
+    match value {
+        .Value0 => 0,
+        .Value1 => 1,
+        .Value2 => 2,
+        .Value3 => 3,
+        .Value11 => 11,
+        .Value12 => 12,
+        .Unknown(v) => v,
+    }
+}
+
+impl std.Json for ModelHogFunctionStatusStateEnum {
+    fn to_json(value: ModelHogFunctionStatusStateEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.number(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHogFunctionStatusStateEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelHogFunctionStatusStateEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHogFunctionStatusStateEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHogFunctionStatusStateEnum fails { std.json.Bad } {
+        let value: i64 = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            0 => .Value0,
+            1 => .Value1,
+            2 => .Value2,
+            3 => .Value3,
+            11 => .Value11,
+            12 => .Value12,
+            _ => .Unknown(value),
+        }
+    }
+}
+
+pub enum ModelSearchMatchTypeEnum {
+    Exact,
+    Similar,
+    Unknown(str),
+}
+
+pub fn ModelSearchMatchTypeEnum.wire(value: ModelSearchMatchTypeEnum) -> str {
+    match value {
+        .Exact => "exact",
+        .Similar => "similar",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSearchMatchTypeEnum {
+    fn to_json(value: ModelSearchMatchTypeEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchMatchTypeEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSearchMatchTypeEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchMatchTypeEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchMatchTypeEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "exact" => .Exact,
+            "similar" => .Similar,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelHogFunctionInput {
+    pub r#type: Option<Option<ModelHogFunctionTypeEnum>> = .None,
+    pub r#name: Option<Option<str>> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#enabled: Option<bool> = .None,
+    pub r#deleted: Option<bool> = .None,
+    pub r#hog: Option<str> = .None,
+    pub r#inputs_schema: Option<Vec<ModelInputsSchemaItem>> = .None,
+    pub r#inputs: Option<Map<str, ModelInputsItemInput>> = .None,
+    pub r#filters: Option<ModelHogFunctionFilters> = .None,
+    pub r#masking: Option<Option<ModelHogFunctionMasking>> = .None,
+    pub r#mappings: Option<Option<Vec<ModelMappingsInput>>> = .None,
+    pub r#icon_url: Option<Option<str>> = .None,
+    pub r#template_id: Option<Option<str>> = .None,
+    pub r#execution_order: Option<Option<i32>> = .None,
+    pub r#create_in_folder: Option<str> = .None,
+    pub r#base_updated_at: Option<str> = .None,
+}
+
+impl std.Json for ModelHogFunctionInput {
+    fn absent() -> ModelHogFunctionInput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHogFunctionInput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHogFunctionInput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHogFunctionInput fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelHogFunctionInput {
+            r#type: json_present<Option<ModelHogFunctionTypeEnum>>(bytes, offsets, depth, "type")?,
+            r#name: json_present<Option<str>>(bytes, offsets, depth, "name")?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#enabled: json_optional<bool>(bytes, offsets, depth, "enabled")?,
+            r#deleted: json_optional<bool>(bytes, offsets, depth, "deleted")?,
+            r#hog: json_optional<str>(bytes, offsets, depth, "hog")?,
+            r#inputs_schema: json_optional<Vec<ModelInputsSchemaItem>>(bytes, offsets, depth, "inputs_schema")?,
+            r#inputs: json_optional<Map<str, ModelInputsItemInput>>(bytes, offsets, depth, "inputs")?,
+            r#filters: json_optional<ModelHogFunctionFilters>(bytes, offsets, depth, "filters")?,
+            r#masking: json_present<Option<ModelHogFunctionMasking>>(bytes, offsets, depth, "masking")?,
+            r#mappings: json_present<Option<Vec<ModelMappingsInput>>>(bytes, offsets, depth, "mappings")?,
+            r#icon_url: json_present<Option<str>>(bytes, offsets, depth, "icon_url")?,
+            r#template_id: json_present<Option<str>>(bytes, offsets, depth, "template_id")?,
+            r#execution_order: json_present<Option<i32>>(bytes, offsets, depth, "execution_order")?,
+            r#create_in_folder: json_optional<str>(bytes, offsets, depth, "_create_in_folder")?,
+            r#base_updated_at: json_optional<str>(bytes, offsets, depth, "base_updated_at")?,
+        }
+    }
+    fn to_json(v: ModelHogFunctionInput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#type, "type", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write_some(v.r#enabled, "enabled", mut out, mut at, mut comma)
+        json_write_some(v.r#deleted, "deleted", mut out, mut at, mut comma)
+        json_write_some(v.r#hog, "hog", mut out, mut at, mut comma)
+        json_write_some(v.r#inputs_schema, "inputs_schema", mut out, mut at, mut comma)
+        json_write_some(v.r#inputs, "inputs", mut out, mut at, mut comma)
+        json_write_some(v.r#filters, "filters", mut out, mut at, mut comma)
+        json_write_some(v.r#masking, "masking", mut out, mut at, mut comma)
+        json_write_some(v.r#mappings, "mappings", mut out, mut at, mut comma)
+        json_write_some(v.r#icon_url, "icon_url", mut out, mut at, mut comma)
+        json_write_some(v.r#template_id, "template_id", mut out, mut at, mut comma)
+        json_write_some(v.r#execution_order, "execution_order", mut out, mut at, mut comma)
+        json_write_some(v.r#create_in_folder, "_create_in_folder", mut out, mut at, mut comma)
+        json_write_some(v.r#base_updated_at, "base_updated_at", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelHogFunctionInvocationOutput {
+    pub r#status: Option<str> = .None,
+    pub r#logs: Option<Vec<std.json.Value>> = .None,
+    pub r#invocation_id: Option<Option<str>> = .None,
+}
+
+impl std.Json for ModelHogFunctionInvocationOutput {
+    fn absent() -> ModelHogFunctionInvocationOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHogFunctionInvocationOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHogFunctionInvocationOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHogFunctionInvocationOutput fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelHogFunctionInvocationOutput {
+            r#status: json_optional<str>(bytes, offsets, depth, "status")?,
+            r#logs: json_optional<Vec<std.json.Value>>(bytes, offsets, depth, "logs")?,
+            r#invocation_id: json_present<Option<str>>(bytes, offsets, depth, "invocation_id")?,
+        }
+    }
+    fn to_json(v: ModelHogFunctionInvocationOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#logs, "logs", mut out, mut at, mut comma)
+        json_write_some(v.r#invocation_id, "invocation_id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelHogInvocationRerunFilter {
+    pub r#window_start: str,
+    pub r#window_end: str,
+    pub r#status: Option<Vec<ModelHogInvocationRerunFilterStatusEnum>> = .None,
+    pub r#error_kind: Option<Vec<str>> = .None,
+    pub r#error_message_contains: Option<str> = .None,
+    pub r#max_attempts: Option<i32> = .None,
+    pub r#max_count: Option<i32> = .None,
+    pub r#invocation_ids: Option<Vec<str>> = .None,
+}
+
+impl std.Json for ModelHogInvocationRerunFilter {
+    fn absent() -> ModelHogInvocationRerunFilter fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHogInvocationRerunFilter", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHogInvocationRerunFilter fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHogInvocationRerunFilter fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelHogInvocationRerunFilter {
+            r#window_start: json_required<str>(bytes, offsets, depth, "window_start", start)?,
+            r#window_end: json_required<str>(bytes, offsets, depth, "window_end", start)?,
+            r#status: json_optional<Vec<ModelHogInvocationRerunFilterStatusEnum>>(bytes, offsets, depth, "status")?,
+            r#error_kind: json_optional<Vec<str>>(bytes, offsets, depth, "error_kind")?,
+            r#error_message_contains: json_optional<str>(bytes, offsets, depth, "error_message_contains")?,
+            r#max_attempts: json_optional<i32>(bytes, offsets, depth, "max_attempts")?,
+            r#max_count: json_optional<i32>(bytes, offsets, depth, "max_count")?,
+            r#invocation_ids: json_optional<Vec<str>>(bytes, offsets, depth, "invocation_ids")?,
+        }
+    }
+    fn to_json(v: ModelHogInvocationRerunFilter, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#window_start, "window_start", mut out, mut at, mut comma)
+        json_write(v.r#window_end, "window_end", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#error_kind, "error_kind", mut out, mut at, mut comma)
+        json_write_some(v.r#error_message_contains, "error_message_contains", mut out, mut at, mut comma)
+        json_write_some(v.r#max_attempts, "max_attempts", mut out, mut at, mut comma)
+        json_write_some(v.r#max_count, "max_count", mut out, mut at, mut comma)
+        json_write_some(v.r#invocation_ids, "invocation_ids", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelHogInvocationRerunFilterStatusEnum {
+    Running,
+    Succeeded,
+    Failed,
+    Canceled,
+    Unknown(str),
+}
+
+pub fn ModelHogInvocationRerunFilterStatusEnum.wire(value: ModelHogInvocationRerunFilterStatusEnum) -> str {
+    match value {
+        .Running => "running",
+        .Succeeded => "succeeded",
+        .Failed => "failed",
+        .Canceled => "canceled",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelHogInvocationRerunFilterStatusEnum {
+    fn to_json(value: ModelHogInvocationRerunFilterStatusEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHogInvocationRerunFilterStatusEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelHogInvocationRerunFilterStatusEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHogInvocationRerunFilterStatusEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHogInvocationRerunFilterStatusEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "running" => .Running,
+            "succeeded" => .Succeeded,
+            "failed" => .Failed,
+            "canceled" => .Canceled,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelHogInvocationRerunResponse {
+    pub r#rerun_job_id: str,
+    pub r#queued_count: i32,
+    pub r#skipped_count: i32,
+}
+
+impl std.Json for ModelHogInvocationRerunResponse {
+    fn absent() -> ModelHogInvocationRerunResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHogInvocationRerunResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHogInvocationRerunResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHogInvocationRerunResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelHogInvocationRerunResponse {
+            r#rerun_job_id: json_required<str>(bytes, offsets, depth, "rerun_job_id", start)?,
+            r#queued_count: json_required<i32>(bytes, offsets, depth, "queued_count", start)?,
+            r#skipped_count: json_required<i32>(bytes, offsets, depth, "skipped_count", start)?,
+        }
+    }
+    fn to_json(v: ModelHogInvocationRerunResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#rerun_job_id, "rerun_job_id", mut out, mut at, mut comma)
+        json_write(v.r#queued_count, "queued_count", mut out, mut at, mut comma)
+        json_write(v.r#skipped_count, "skipped_count", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetHogFunctionsIconResponse {
+}
+
+impl std.Json for ModelGetHogFunctionsIconResponse {
+    fn absent() -> ModelGetHogFunctionsIconResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetHogFunctionsIconResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetHogFunctionsIconResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetHogFunctionsIconResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelGetHogFunctionsIconResponse {
+        }
+    }
+    fn to_json(v: ModelGetHogFunctionsIconResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetHogFunctionsIcon2Response {
+}
+
+impl std.Json for ModelGetHogFunctionsIcon2Response {
+    fn absent() -> ModelGetHogFunctionsIcon2Response fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetHogFunctionsIcon2Response", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetHogFunctionsIcon2Response fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetHogFunctionsIcon2Response fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelGetHogFunctionsIcon2Response {
+        }
+    }
+    fn to_json(v: ModelGetHogFunctionsIcon2Response, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetHogFunctionsLogResponse {
+}
+
+impl std.Json for ModelGetHogFunctionsLogResponse {
+    fn absent() -> ModelGetHogFunctionsLogResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetHogFunctionsLogResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetHogFunctionsLogResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetHogFunctionsLogResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelGetHogFunctionsLogResponse {
+        }
+    }
+    fn to_json(v: ModelGetHogFunctionsLogResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelHogFunctionMaskedSecret {
+    pub r#id: str,
+    pub r#name: str,
+    pub r#type: str,
+    pub r#enabled: bool,
+    pub r#input_keys: Vec<str>,
+    pub r#draft_input_keys: Vec<str>,
+}
+
+impl std.Json for ModelHogFunctionMaskedSecret {
+    fn absent() -> ModelHogFunctionMaskedSecret fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHogFunctionMaskedSecret", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHogFunctionMaskedSecret fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHogFunctionMaskedSecret fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelHogFunctionMaskedSecret {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#type: json_required<str>(bytes, offsets, depth, "type", start)?,
+            r#enabled: json_required<bool>(bytes, offsets, depth, "enabled", start)?,
+            r#input_keys: json_required<Vec<str>>(bytes, offsets, depth, "input_keys", start)?,
+            r#draft_input_keys: json_required<Vec<str>>(bytes, offsets, depth, "draft_input_keys", start)?,
+        }
+    }
+    fn to_json(v: ModelHogFunctionMaskedSecret, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#enabled, "enabled", mut out, mut at, mut comma)
+        json_write(v.r#input_keys, "input_keys", mut out, mut at, mut comma)
+        json_write(v.r#draft_input_keys, "draft_input_keys", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelGetHogFunctionsMetricsRequestBreakdownBy {
+    Name,
+    Kind,
+    Unknown(str),
+}
+
+pub fn ModelGetHogFunctionsMetricsRequestBreakdownBy.wire(value: ModelGetHogFunctionsMetricsRequestBreakdownBy) -> str {
+    match value {
+        .Name => "name",
+        .Kind => "kind",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelGetHogFunctionsMetricsRequestBreakdownBy {
+    fn to_json(value: ModelGetHogFunctionsMetricsRequestBreakdownBy, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetHogFunctionsMetricsRequestBreakdownBy fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelGetHogFunctionsMetricsRequestBreakdownBy fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetHogFunctionsMetricsRequestBreakdownBy", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetHogFunctionsMetricsRequestBreakdownBy fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "name" => .Name,
+            "kind" => .Kind,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelGetHogFunctionsMetricsRequestInterval {
+    Hour,
+    Day,
+    Week,
+    Unknown(str),
+}
+
+pub fn ModelGetHogFunctionsMetricsRequestInterval.wire(value: ModelGetHogFunctionsMetricsRequestInterval) -> str {
+    match value {
+        .Hour => "hour",
+        .Day => "day",
+        .Week => "week",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelGetHogFunctionsMetricsRequestInterval {
+    fn to_json(value: ModelGetHogFunctionsMetricsRequestInterval, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetHogFunctionsMetricsRequestInterval fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelGetHogFunctionsMetricsRequestInterval fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetHogFunctionsMetricsRequestInterval", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetHogFunctionsMetricsRequestInterval fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "hour" => .Hour,
+            "day" => .Day,
+            "week" => .Week,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelAppMetricsResponse {
+    pub r#labels: Option<Vec<str>> = .None,
+    pub r#series: Option<Vec<ModelAppMetricSeries>> = .None,
+}
+
+impl std.Json for ModelAppMetricsResponse {
+    fn absent() -> ModelAppMetricsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAppMetricsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAppMetricsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAppMetricsResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAppMetricsResponse {
+            r#labels: json_optional<Vec<str>>(bytes, offsets, depth, "labels")?,
+            r#series: json_optional<Vec<ModelAppMetricSeries>>(bytes, offsets, depth, "series")?,
+        }
+    }
+    fn to_json(v: ModelAppMetricsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#labels, "labels", mut out, mut at, mut comma)
+        json_write_some(v.r#series, "series", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAppMetricSeries {
+    pub r#name: Option<str> = .None,
+    pub r#values: Option<Vec<i32>> = .None,
+}
+
+impl std.Json for ModelAppMetricSeries {
+    fn absent() -> ModelAppMetricSeries fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAppMetricSeries", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAppMetricSeries fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAppMetricSeries fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAppMetricSeries {
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#values: json_optional<Vec<i32>>(bytes, offsets, depth, "values")?,
+        }
+    }
+    fn to_json(v: ModelAppMetricSeries, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#values, "values", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelGetHogFunctionsMetricsTotalRequestBreakdownBy {
+    Name,
+    Kind,
+    Unknown(str),
+}
+
+pub fn ModelGetHogFunctionsMetricsTotalRequestBreakdownBy.wire(value: ModelGetHogFunctionsMetricsTotalRequestBreakdownBy) -> str {
+    match value {
+        .Name => "name",
+        .Kind => "kind",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelGetHogFunctionsMetricsTotalRequestBreakdownBy {
+    fn to_json(value: ModelGetHogFunctionsMetricsTotalRequestBreakdownBy, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetHogFunctionsMetricsTotalRequestBreakdownBy fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelGetHogFunctionsMetricsTotalRequestBreakdownBy fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetHogFunctionsMetricsTotalRequestBreakdownBy", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetHogFunctionsMetricsTotalRequestBreakdownBy fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "name" => .Name,
+            "kind" => .Kind,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelGetHogFunctionsMetricsTotalRequestInterval {
+    Hour,
+    Day,
+    Week,
+    Unknown(str),
+}
+
+pub fn ModelGetHogFunctionsMetricsTotalRequestInterval.wire(value: ModelGetHogFunctionsMetricsTotalRequestInterval) -> str {
+    match value {
+        .Hour => "hour",
+        .Day => "day",
+        .Week => "week",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelGetHogFunctionsMetricsTotalRequestInterval {
+    fn to_json(value: ModelGetHogFunctionsMetricsTotalRequestInterval, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetHogFunctionsMetricsTotalRequestInterval fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelGetHogFunctionsMetricsTotalRequestInterval fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetHogFunctionsMetricsTotalRequestInterval", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetHogFunctionsMetricsTotalRequestInterval fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "hour" => .Hour,
+            "day" => .Day,
+            "week" => .Week,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelAppMetricsTotalsResponse {
+    pub r#totals: Option<Map<str, i32>> = .None,
+}
+
+impl std.Json for ModelAppMetricsTotalsResponse {
+    fn absent() -> ModelAppMetricsTotalsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAppMetricsTotalsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAppMetricsTotalsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAppMetricsTotalsResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAppMetricsTotalsResponse {
+            r#totals: json_optional<Map<str, i32>>(bytes, offsets, depth, "totals")?,
+        }
+    }
+    fn to_json(v: ModelAppMetricsTotalsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#totals, "totals", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelHogFunctionRevision {
+    pub r#version: i32,
+    pub r#created_at: str,
+    pub r#created_by: Option<ModelUserBasic>,
+    pub r#content: std.json.Value,
+}
+
+impl std.Json for ModelHogFunctionRevision {
+    fn absent() -> ModelHogFunctionRevision fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHogFunctionRevision", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHogFunctionRevision fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHogFunctionRevision fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelHogFunctionRevision {
+            r#version: json_required<i32>(bytes, offsets, depth, "version", start)?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "created_at", start)?,
+            r#created_by: json_required<Option<ModelUserBasic>>(bytes, offsets, depth, "created_by", start)?,
+            r#content: json_required<std.json.Value>(bytes, offsets, depth, "content", start)?,
+        }
+    }
+    fn to_json(v: ModelHogFunctionRevision, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#version, "version", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        json_write(v.r#created_by, "created_by", mut out, mut at, mut comma)
+        json_write(v.r#content, "content", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelHogFunctionsDestroyResponse {
+}
+
+impl std.Json for ModelHogFunctionsDestroyResponse {
+    fn absent() -> ModelHogFunctionsDestroyResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHogFunctionsDestroyResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHogFunctionsDestroyResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHogFunctionsDestroyResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelHogFunctionsDestroyResponse {
+        }
+    }
+    fn to_json(v: ModelHogFunctionsDestroyResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelHogFunctionPublishResponseOutput {
+    pub r#published: bool,
+    pub r#draft_updated_at: Option<str>,
+    pub r#confirm_token: Option<str>,
+    pub r#changed_fields: Option<Vec<str>>,
+    pub r#function: Option<Option<ModelHogFunctionOutput>> = .None,
+}
+
+impl std.Json for ModelHogFunctionPublishResponseOutput {
+    fn absent() -> ModelHogFunctionPublishResponseOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHogFunctionPublishResponseOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHogFunctionPublishResponseOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHogFunctionPublishResponseOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelHogFunctionPublishResponseOutput {
+            r#published: json_required<bool>(bytes, offsets, depth, "published", start)?,
+            r#draft_updated_at: json_required<Option<str>>(bytes, offsets, depth, "draft_updated_at", start)?,
+            r#confirm_token: json_required<Option<str>>(bytes, offsets, depth, "confirm_token", start)?,
+            r#changed_fields: json_required<Option<Vec<str>>>(bytes, offsets, depth, "changed_fields", start)?,
+            r#function: json_present<Option<ModelHogFunctionOutput>>(bytes, offsets, depth, "function")?,
+        }
+    }
+    fn to_json(v: ModelHogFunctionPublishResponseOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#published, "published", mut out, mut at, mut comma)
+        json_write(v.r#draft_updated_at, "draft_updated_at", mut out, mut at, mut comma)
+        json_write(v.r#confirm_token, "confirm_token", mut out, mut at, mut comma)
+        json_write(v.r#changed_fields, "changed_fields", mut out, mut at, mut comma)
+        json_write_some(v.r#function, "function", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPaginatedHogFunctionMinimalList {
+    pub r#count: Option<i32> = .None,
+    pub r#next: Option<Option<str>> = .None,
+    pub r#previous: Option<Option<str>> = .None,
+    pub r#results: Option<Vec<ModelHogFunctionMinimal>> = .None,
+}
+
+impl std.Json for ModelPaginatedHogFunctionMinimalList {
+    fn absent() -> ModelPaginatedHogFunctionMinimalList fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPaginatedHogFunctionMinimalList", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPaginatedHogFunctionMinimalList fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPaginatedHogFunctionMinimalList fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPaginatedHogFunctionMinimalList {
+            r#count: json_optional<i32>(bytes, offsets, depth, "count")?,
+            r#next: json_present<Option<str>>(bytes, offsets, depth, "next")?,
+            r#previous: json_present<Option<str>>(bytes, offsets, depth, "previous")?,
+            r#results: json_optional<Vec<ModelHogFunctionMinimal>>(bytes, offsets, depth, "results")?,
+        }
+    }
+    fn to_json(v: ModelPaginatedHogFunctionMinimalList, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#count, "count", mut out, mut at, mut comma)
+        json_write_some(v.r#next, "next", mut out, mut at, mut comma)
+        json_write_some(v.r#previous, "previous", mut out, mut at, mut comma)
+        json_write_some(v.r#results, "results", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelHogFunctionMinimal {
+    pub r#id: Option<str> = .None,
+    pub r#type: Option<Option<str>> = .None,
+    pub r#name: Option<Option<str>> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#created_at: Option<str> = .None,
+    pub r#created_by: Option<Option<ModelUserBasic>> = .None,
+    pub r#updated_at: Option<str> = .None,
+    pub r#enabled: Option<bool> = .None,
+    pub r#hog: Option<str> = .None,
+    pub r#filters: Option<std.json.Value> = .None,
+    pub r#icon_url: Option<Option<str>> = .None,
+    pub r#template: Option<ModelHogFunctionTemplate> = .None,
+    pub r#status: Option<Option<ModelHogFunctionStatus>> = .None,
+    pub r#execution_order: Option<Option<i32>> = .None,
+    pub r#search_match_type: Option<Option<ModelSearchMatchTypeEnum>> = .None,
+    pub r#draft_updated_at: Option<Option<str>> = .None,
+}
+
+impl std.Json for ModelHogFunctionMinimal {
+    fn absent() -> ModelHogFunctionMinimal fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHogFunctionMinimal", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHogFunctionMinimal fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHogFunctionMinimal fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelHogFunctionMinimal {
+            r#id: json_optional<str>(bytes, offsets, depth, "id")?,
+            r#type: json_present<Option<str>>(bytes, offsets, depth, "type")?,
+            r#name: json_present<Option<str>>(bytes, offsets, depth, "name")?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#created_at: json_optional<str>(bytes, offsets, depth, "created_at")?,
+            r#created_by: json_present<Option<ModelUserBasic>>(bytes, offsets, depth, "created_by")?,
+            r#updated_at: json_optional<str>(bytes, offsets, depth, "updated_at")?,
+            r#enabled: json_optional<bool>(bytes, offsets, depth, "enabled")?,
+            r#hog: json_optional<str>(bytes, offsets, depth, "hog")?,
+            r#filters: json_present<std.json.Value>(bytes, offsets, depth, "filters")?,
+            r#icon_url: json_present<Option<str>>(bytes, offsets, depth, "icon_url")?,
+            r#template: json_optional<ModelHogFunctionTemplate>(bytes, offsets, depth, "template")?,
+            r#status: json_present<Option<ModelHogFunctionStatus>>(bytes, offsets, depth, "status")?,
+            r#execution_order: json_present<Option<i32>>(bytes, offsets, depth, "execution_order")?,
+            r#search_match_type: json_present<Option<ModelSearchMatchTypeEnum>>(bytes, offsets, depth, "search_match_type")?,
+            r#draft_updated_at: json_present<Option<str>>(bytes, offsets, depth, "draft_updated_at")?,
+        }
+    }
+    fn to_json(v: ModelHogFunctionMinimal, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#type, "type", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write_some(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        json_write_some(v.r#created_by, "created_by", mut out, mut at, mut comma)
+        json_write_some(v.r#updated_at, "updated_at", mut out, mut at, mut comma)
+        json_write_some(v.r#enabled, "enabled", mut out, mut at, mut comma)
+        json_write_some(v.r#hog, "hog", mut out, mut at, mut comma)
+        json_write_some(v.r#filters, "filters", mut out, mut at, mut comma)
+        json_write_some(v.r#icon_url, "icon_url", mut out, mut at, mut comma)
+        json_write_some(v.r#template, "template", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#execution_order, "execution_order", mut out, mut at, mut comma)
+        json_write_some(v.r#search_match_type, "search_match_type", mut out, mut at, mut comma)
+        json_write_some(v.r#draft_updated_at, "draft_updated_at", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPaginatedHogFunctionRevisionBasicList {
+    pub r#count: i32,
+    pub r#next: Option<Option<str>> = .None,
+    pub r#previous: Option<Option<str>> = .None,
+    pub r#results: Vec<ModelHogFunctionRevisionBasic>,
+}
+
+impl std.Json for ModelPaginatedHogFunctionRevisionBasicList {
+    fn absent() -> ModelPaginatedHogFunctionRevisionBasicList fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPaginatedHogFunctionRevisionBasicList", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPaginatedHogFunctionRevisionBasicList fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPaginatedHogFunctionRevisionBasicList fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPaginatedHogFunctionRevisionBasicList {
+            r#count: json_required<i32>(bytes, offsets, depth, "count", start)?,
+            r#next: json_present<Option<str>>(bytes, offsets, depth, "next")?,
+            r#previous: json_present<Option<str>>(bytes, offsets, depth, "previous")?,
+            r#results: json_required<Vec<ModelHogFunctionRevisionBasic>>(bytes, offsets, depth, "results", start)?,
+        }
+    }
+    fn to_json(v: ModelPaginatedHogFunctionRevisionBasicList, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#count, "count", mut out, mut at, mut comma)
+        json_write_some(v.r#next, "next", mut out, mut at, mut comma)
+        json_write_some(v.r#previous, "previous", mut out, mut at, mut comma)
+        json_write(v.r#results, "results", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelHogFunctionRevisionBasic {
+    pub r#version: i32,
+    pub r#created_at: str,
+    pub r#created_by: Option<ModelUserBasic>,
+}
+
+impl std.Json for ModelHogFunctionRevisionBasic {
+    fn absent() -> ModelHogFunctionRevisionBasic fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHogFunctionRevisionBasic", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHogFunctionRevisionBasic fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHogFunctionRevisionBasic fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelHogFunctionRevisionBasic {
+            r#version: json_required<i32>(bytes, offsets, depth, "version", start)?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "created_at", start)?,
+            r#created_by: json_required<Option<ModelUserBasic>>(bytes, offsets, depth, "created_by", start)?,
+        }
+    }
+    fn to_json(v: ModelHogFunctionRevisionBasic, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#version, "version", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        json_write(v.r#created_by, "created_by", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /api/projects/{project_id}/hog_functions/
+pub struct CreateHogFunctionRequest {
+    pub r#project_id: str,
+    pub r#type: Option<Option<ModelHogFunctionTypeEnum>> = .None,
+    pub r#name: Option<Option<str>> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#enabled: Option<bool> = .None,
+    pub r#deleted: Option<bool> = .None,
+    pub r#hog: Option<str> = .None,
+    pub r#inputs_schema: Option<Vec<ModelInputsSchemaItem>> = .None,
+    pub r#inputs: Option<Map<str, ModelInputsItemInput>> = .None,
+    pub r#filters: Option<ModelHogFunctionFilters> = .None,
+    pub r#masking: Option<Option<ModelHogFunctionMasking>> = .None,
+    pub r#mappings: Option<Option<Vec<ModelMappingsInput>>> = .None,
+    pub r#icon_url: Option<Option<str>> = .None,
+    pub r#template_id: Option<Option<str>> = .None,
+    pub r#execution_order: Option<Option<i32>> = .None,
+    pub r#create_in_folder: Option<str> = .None,
+    pub r#base_updated_at: Option<str> = .None,
+}
+
+pub fn prepare_create_hog_function(input: CreateHogFunctionRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/hog_functions/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = "{"
+    if input.r#type is .Some(v) { add_member(mut body, "type", std.json.encode(v)) }
+    if input.r#name is .Some(v) { add_member(mut body, "name", std.json.encode(v)) }
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    if input.r#enabled is .Some(v) { add_member(mut body, "enabled", std.json.encode(v)) }
+    if input.r#deleted is .Some(v) { add_member(mut body, "deleted", std.json.encode(v)) }
+    if input.r#hog is .Some(v) { add_member(mut body, "hog", std.json.encode(v)) }
+    if input.r#inputs_schema is .Some(v) { add_member(mut body, "inputs_schema", std.json.encode(v)) }
+    if input.r#inputs is .Some(v) { add_member(mut body, "inputs", std.json.encode(v)) }
+    if input.r#filters is .Some(v) { add_member(mut body, "filters", std.json.encode(v)) }
+    if input.r#masking is .Some(v) { add_member(mut body, "masking", std.json.encode(v)) }
+    if input.r#mappings is .Some(v) { add_member(mut body, "mappings", std.json.encode(v)) }
+    if input.r#icon_url is .Some(v) { add_member(mut body, "icon_url", std.json.encode(v)) }
+    if input.r#template_id is .Some(v) { add_member(mut body, "template_id", std.json.encode(v)) }
+    if input.r#execution_order is .Some(v) { add_member(mut body, "execution_order", std.json.encode(v)) }
+    if input.r#create_in_folder is .Some(v) { add_member(mut body, "_create_in_folder", std.json.encode(v)) }
+    if input.r#base_updated_at is .Some(v) { add_member(mut body, "base_updated_at", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateHogFunctionError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog hog_functions.createHogFunction (POST /api/projects/{project_id}/hog_functions/)
+pub fn r#create_hog_function(client: Client, input: CreateHogFunctionRequest) -> ModelHogFunctionOutput
+    needs { Transport } fails { CreateHogFunctionError } {
+    let req = match (try prepare_create_hog_function(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelHogFunctionOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/projects/{project_id}/hog_functions/{id}/discard_draft/
+pub struct CreateHogFunctionsDiscardDraftRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_create_hog_functions_discard_draft(input: CreateHogFunctionsDiscardDraftRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/hog_functions/{id}/discard_draft/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateHogFunctionsDiscardDraftError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog hog_functions.createHogFunctionsDiscardDraft (POST /api/projects/{project_id}/hog_functions/{id}/discard_draft/)
+pub fn r#create_hog_functions_discard_draft(client: Client, input: CreateHogFunctionsDiscardDraftRequest) -> ModelHogFunctionOutput
+    needs { Transport } fails { CreateHogFunctionsDiscardDraftError } {
+    let req = match (try prepare_create_hog_functions_discard_draft(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelHogFunctionOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/projects/{project_id}/hog_functions/{id}/invocations/
+pub struct CreateHogFunctionsInvocationRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#configuration: Option<ModelHogFunctionInput> = .None,
+    pub r#use_draft: Option<bool> = .None,
+    pub r#globals: Option<Map<str, std.json.Value>> = .None,
+    pub r#clickhouse_event: Option<Map<str, std.json.Value>> = .None,
+    pub r#mock_async_functions: Option<bool> = .None,
+    pub r#invocation_id: Option<Option<str>> = .None,
+}
+
+pub fn prepare_create_hog_functions_invocation(input: CreateHogFunctionsInvocationRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/hog_functions/{id}/invocations/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = "{"
+    if input.r#configuration is .Some(v) { add_member(mut body, "configuration", std.json.encode(v)) }
+    if input.r#use_draft is .Some(v) { add_member(mut body, "use_draft", std.json.encode(v)) }
+    if input.r#globals is .Some(v) { add_member(mut body, "globals", std.json.encode(v)) }
+    if input.r#clickhouse_event is .Some(v) { add_member(mut body, "clickhouse_event", std.json.encode(v)) }
+    if input.r#mock_async_functions is .Some(v) { add_member(mut body, "mock_async_functions", std.json.encode(v)) }
+    if input.r#invocation_id is .Some(v) { add_member(mut body, "invocation_id", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateHogFunctionsInvocationError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog hog_functions.createHogFunctionsInvocation (POST /api/projects/{project_id}/hog_functions/{id}/invocations/)
+pub fn r#create_hog_functions_invocation(client: Client, input: CreateHogFunctionsInvocationRequest) -> ModelHogFunctionInvocationOutput
+    needs { Transport } fails { CreateHogFunctionsInvocationError } {
+    let req = match (try prepare_create_hog_functions_invocation(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelHogFunctionInvocationOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/projects/{project_id}/hog_functions/{id}/rerun/
+pub struct CreateHogFunctionsRerunRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#filter: ModelHogInvocationRerunFilter,
+}
+
+pub fn prepare_create_hog_functions_rerun(input: CreateHogFunctionsRerunRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/hog_functions/{id}/rerun/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = "{"
+    add_member(mut body, "filter", std.json.encode(input.r#filter))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateHogFunctionsRerunError { BadRequest, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog hog_functions.createHogFunctionsRerun (POST /api/projects/{project_id}/hog_functions/{id}/rerun/)
+pub fn r#create_hog_functions_rerun(client: Client, input: CreateHogFunctionsRerunRequest) -> ModelHogInvocationRerunResponse
+    needs { Transport } fails { CreateHogFunctionsRerunError } {
+    let req = match (try prepare_create_hog_functions_rerun(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelHogInvocationRerunResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/hog_functions/{id}/
+pub struct GetHogFunctionRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_get_hog_function(input: GetHogFunctionRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/hog_functions/{id}/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetHogFunctionError { Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog hog_functions.getHogFunction (GET /api/projects/{project_id}/hog_functions/{id}/)
+pub fn r#get_hog_function(client: Client, input: GetHogFunctionRequest) -> ModelHogFunctionOutput
+    needs { Transport } fails { GetHogFunctionError } {
+    let req = match (try prepare_get_hog_function(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelHogFunctionOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/hog_functions/icon/
+pub struct GetHogFunctionsIconRequest {
+    pub r#project_id: str,
+}
+
+pub fn prepare_get_hog_functions_icon(input: GetHogFunctionsIconRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/hog_functions/icon/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetHogFunctionsIconError { Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog hog_functions.getHogFunctionsIcon (GET /api/projects/{project_id}/hog_functions/icon/)
+pub fn r#get_hog_functions_icon(client: Client, input: GetHogFunctionsIconRequest) -> ModelGetHogFunctionsIconResponse
+    needs { Transport } fails { GetHogFunctionsIconError } {
+    let req = match (try prepare_get_hog_functions_icon(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelGetHogFunctionsIconResponse>("{}")? } else { std.json.decode<ModelGetHogFunctionsIconResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/hog_functions/icons/
+pub struct GetHogFunctionsIcon2Request {
+    pub r#project_id: str,
+}
+
+pub fn prepare_get_hog_functions_icon2(input: GetHogFunctionsIcon2Request) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/hog_functions/icons/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetHogFunctionsIcon2Error { Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog hog_functions.getHogFunctionsIcon2 (GET /api/projects/{project_id}/hog_functions/icons/)
+pub fn r#get_hog_functions_icon2(client: Client, input: GetHogFunctionsIcon2Request) -> ModelGetHogFunctionsIcon2Response
+    needs { Transport } fails { GetHogFunctionsIcon2Error } {
+    let req = match (try prepare_get_hog_functions_icon2(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelGetHogFunctionsIcon2Response>("{}")? } else { std.json.decode<ModelGetHogFunctionsIcon2Response>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/hog_functions/{id}/logs/
+pub struct GetHogFunctionsLogRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#after: Option<str> = .None,
+    pub r#before: Option<str> = .None,
+    pub r#instance_id: Option<str> = .None,
+    pub r#level: Option<str> = .None,
+    pub r#limit: Option<i32> = .None,
+    pub r#offset: Option<i32> = .None,
+    pub r#search: Option<str> = .None,
+}
+
+pub fn prepare_get_hog_functions_log(input: GetHogFunctionsLogRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/hog_functions/{id}/logs/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    if input.r#after is .Some(v) { append_query_param(mut path, "after", v) }
+    if input.r#before is .Some(v) { append_query_param(mut path, "before", v) }
+    if input.r#instance_id is .Some(v) { append_query_param(mut path, "instance_id", v) }
+    if input.r#level is .Some(v) { append_query_param(mut path, "level", v) }
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    if input.r#offset is .Some(v) { append_query_param(mut path, "offset", std.json.encode(v)) }
+    if input.r#search is .Some(v) { append_query_param(mut path, "search", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetHogFunctionsLogError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog hog_functions.getHogFunctionsLog (GET /api/projects/{project_id}/hog_functions/{id}/logs/)
+pub fn r#get_hog_functions_log(client: Client, input: GetHogFunctionsLogRequest) -> ModelGetHogFunctionsLogResponse
+    needs { Transport } fails { GetHogFunctionsLogError } {
+    let req = match (try prepare_get_hog_functions_log(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelGetHogFunctionsLogResponse>("{}")? } else { std.json.decode<ModelGetHogFunctionsLogResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/hog_functions/masked_secrets/
+pub struct GetHogFunctionsMaskedSecretRequest {
+    pub r#project_id: str,
+}
+
+pub fn prepare_get_hog_functions_masked_secret(input: GetHogFunctionsMaskedSecretRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/hog_functions/masked_secrets/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetHogFunctionsMaskedSecretError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog hog_functions.getHogFunctionsMaskedSecret (GET /api/projects/{project_id}/hog_functions/masked_secrets/)
+pub fn r#get_hog_functions_masked_secret(client: Client, input: GetHogFunctionsMaskedSecretRequest) -> Vec<ModelHogFunctionMaskedSecret>
+    needs { Transport } fails { GetHogFunctionsMaskedSecretError } {
+    let req = match (try prepare_get_hog_functions_masked_secret(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<Vec<ModelHogFunctionMaskedSecret>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/hog_functions/{id}/metrics/
+pub struct GetHogFunctionsMetricsRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#after: Option<str> = .None,
+    pub r#before: Option<str> = .None,
+    pub r#breakdown_by: Option<ModelGetHogFunctionsMetricsRequestBreakdownBy> = .None,
+    pub r#instance_id: Option<str> = .None,
+    pub r#interval: Option<ModelGetHogFunctionsMetricsRequestInterval> = .None,
+    pub r#kind: Option<str> = .None,
+    pub r#name: Option<str> = .None,
+}
+
+pub fn prepare_get_hog_functions_metrics(input: GetHogFunctionsMetricsRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/hog_functions/{id}/metrics/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    if input.r#after is .Some(v) { append_query_param(mut path, "after", v) }
+    if input.r#before is .Some(v) { append_query_param(mut path, "before", v) }
+    if input.r#breakdown_by is .Some(v) { append_query_param(mut path, "breakdown_by", ModelGetHogFunctionsMetricsRequestBreakdownBy.wire(v)) }
+    if input.r#instance_id is .Some(v) { append_query_param(mut path, "instance_id", v) }
+    if input.r#interval is .Some(v) { append_query_param(mut path, "interval", ModelGetHogFunctionsMetricsRequestInterval.wire(v)) }
+    if input.r#kind is .Some(v) { append_query_param(mut path, "kind", v) }
+    if input.r#name is .Some(v) { append_query_param(mut path, "name", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetHogFunctionsMetricsError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog hog_functions.getHogFunctionsMetrics (GET /api/projects/{project_id}/hog_functions/{id}/metrics/)
+pub fn r#get_hog_functions_metrics(client: Client, input: GetHogFunctionsMetricsRequest) -> ModelAppMetricsResponse
+    needs { Transport } fails { GetHogFunctionsMetricsError } {
+    let req = match (try prepare_get_hog_functions_metrics(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelAppMetricsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/hog_functions/{id}/metrics/totals/
+pub struct GetHogFunctionsMetricsTotalRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#after: Option<str> = .None,
+    pub r#before: Option<str> = .None,
+    pub r#breakdown_by: Option<ModelGetHogFunctionsMetricsTotalRequestBreakdownBy> = .None,
+    pub r#instance_id: Option<str> = .None,
+    pub r#interval: Option<ModelGetHogFunctionsMetricsTotalRequestInterval> = .None,
+    pub r#kind: Option<str> = .None,
+    pub r#name: Option<str> = .None,
+}
+
+pub fn prepare_get_hog_functions_metrics_total(input: GetHogFunctionsMetricsTotalRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/hog_functions/{id}/metrics/totals/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    if input.r#after is .Some(v) { append_query_param(mut path, "after", v) }
+    if input.r#before is .Some(v) { append_query_param(mut path, "before", v) }
+    if input.r#breakdown_by is .Some(v) { append_query_param(mut path, "breakdown_by", ModelGetHogFunctionsMetricsTotalRequestBreakdownBy.wire(v)) }
+    if input.r#instance_id is .Some(v) { append_query_param(mut path, "instance_id", v) }
+    if input.r#interval is .Some(v) { append_query_param(mut path, "interval", ModelGetHogFunctionsMetricsTotalRequestInterval.wire(v)) }
+    if input.r#kind is .Some(v) { append_query_param(mut path, "kind", v) }
+    if input.r#name is .Some(v) { append_query_param(mut path, "name", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetHogFunctionsMetricsTotalError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog hog_functions.getHogFunctionsMetricsTotal (GET /api/projects/{project_id}/hog_functions/{id}/metrics/totals/)
+pub fn r#get_hog_functions_metrics_total(client: Client, input: GetHogFunctionsMetricsTotalRequest) -> ModelAppMetricsTotalsResponse
+    needs { Transport } fails { GetHogFunctionsMetricsTotalError } {
+    let req = match (try prepare_get_hog_functions_metrics_total(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelAppMetricsTotalsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/hog_functions/{id}/revisions/{version}/
+pub struct GetHogFunctionsRevisionRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#version: i32,
+}
+
+pub fn prepare_get_hog_functions_revision(input: GetHogFunctionsRevisionRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/hog_functions/{id}/revisions/{version}/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    path = path.replace("{version}", escape(std.json.encode(input.r#version)))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetHogFunctionsRevisionError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog hog_functions.getHogFunctionsRevision (GET /api/projects/{project_id}/hog_functions/{id}/revisions/{version}/)
+pub fn r#get_hog_functions_revision(client: Client, input: GetHogFunctionsRevisionRequest) -> ModelHogFunctionRevision
+    needs { Transport } fails { GetHogFunctionsRevisionError } {
+    let req = match (try prepare_get_hog_functions_revision(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelHogFunctionRevision>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /api/projects/{project_id}/hog_functions/{id}/
+pub struct HogFunctionsDestroyRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_hog_functions_destroy(input: HogFunctionsDestroyRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/hog_functions/{id}/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum HogFunctionsDestroyError { Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog hog_functions.hogFunctionsDestroy (DELETE /api/projects/{project_id}/hog_functions/{id}/)
+pub fn r#hog_functions_destroy(client: Client, input: HogFunctionsDestroyRequest) -> ModelHogFunctionsDestroyResponse
+    needs { Transport } fails { HogFunctionsDestroyError } {
+    let req = match (try prepare_hog_functions_destroy(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelHogFunctionsDestroyResponse>("{}")? } else { std.json.decode<ModelHogFunctionsDestroyResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/projects/{project_id}/hog_functions/{id}/publish/
+pub struct HogFunctionsPublishCreateRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#confirm: Option<bool> = .None,
+    pub r#confirm_token: Option<str> = .None,
+}
+
+pub fn prepare_hog_functions_publish_create(input: HogFunctionsPublishCreateRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/hog_functions/{id}/publish/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = "{"
+    if input.r#confirm is .Some(v) { add_member(mut body, "confirm", std.json.encode(v)) }
+    if input.r#confirm_token is .Some(v) { add_member(mut body, "confirm_token", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum HogFunctionsPublishCreateError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog hog_functions.hogFunctionsPublishCreate (POST /api/projects/{project_id}/hog_functions/{id}/publish/)
+pub fn r#hog_functions_publish_create(client: Client, input: HogFunctionsPublishCreateRequest) -> ModelHogFunctionPublishResponseOutput
+    needs { Transport } fails { HogFunctionsPublishCreateError } {
+    let req = match (try prepare_hog_functions_publish_create(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelHogFunctionPublishResponseOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/projects/{project_id}/hog_functions/{id}/revisions/{version}/restore/
+pub struct HogFunctionsRevisionsRestoreCreateRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#version: i32,
+    pub r#overwrite: Option<bool> = .None,
+    pub r#expected_draft_updated_at: Option<Option<str>> = .None,
+}
+
+pub fn prepare_hog_functions_revisions_restore_create(input: HogFunctionsRevisionsRestoreCreateRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/hog_functions/{id}/revisions/{version}/restore/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    path = path.replace("{version}", escape(std.json.encode(input.r#version)))
+    let body = "{"
+    if input.r#overwrite is .Some(v) { add_member(mut body, "overwrite", std.json.encode(v)) }
+    if input.r#expected_draft_updated_at is .Some(v) { add_member(mut body, "expected_draft_updated_at", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum HogFunctionsRevisionsRestoreCreateError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog hog_functions.hogFunctionsRevisionsRestoreCreate (POST /api/projects/{project_id}/hog_functions/{id}/revisions/{version}/restore/)
+pub fn r#hog_functions_revisions_restore_create(client: Client, input: HogFunctionsRevisionsRestoreCreateRequest) -> ModelHogFunctionOutput
+    needs { Transport } fails { HogFunctionsRevisionsRestoreCreateError } {
+    let req = match (try prepare_hog_functions_revisions_restore_create(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelHogFunctionOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/hog_functions/
+pub struct ListHogFunctionsRequest {
+    pub r#project_id: str,
+    pub r#created_at: Option<str> = .None,
+    pub r#created_by: Option<i32> = .None,
+    pub r#enabled: Option<bool> = .None,
+    pub r#id: Option<str> = .None,
+    pub r#limit: Option<i32> = .None,
+    pub r#offset: Option<i32> = .None,
+    pub r#type: Option<Vec<str>> = .None,
+    pub r#updated_at: Option<str> = .None,
+}
+
+pub fn prepare_list_hog_functions(input: ListHogFunctionsRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/hog_functions/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#created_at is .Some(v) { append_query_param(mut path, "created_at", v) }
+    if input.r#created_by is .Some(v) { append_query_param(mut path, "created_by", std.json.encode(v)) }
+    if input.r#enabled is .Some(v) { append_query_param(mut path, "enabled", std.json.encode(v)) }
+    if input.r#id is .Some(v) { append_query_param(mut path, "id", v) }
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    if input.r#offset is .Some(v) { append_query_param(mut path, "offset", std.json.encode(v)) }
+    if input.r#type is .Some(v) { let values: Vec<str> = []; for item in v { values.push(item.clone()) }; append_query_param(mut path, "type", std.text.join(values, ",")) }
+    if input.r#updated_at is .Some(v) { append_query_param(mut path, "updated_at", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListHogFunctionsError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog hog_functions.listHogFunctions (GET /api/projects/{project_id}/hog_functions/)
+pub fn r#list_hog_functions(client: Client, input: ListHogFunctionsRequest) -> ModelPaginatedHogFunctionMinimalList
+    needs { Transport } fails { ListHogFunctionsError } {
+    let req = match (try prepare_list_hog_functions(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPaginatedHogFunctionMinimalList>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/hog_functions/{id}/revisions/
+pub struct ListHogFunctionsRevisionsRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#limit: Option<i32> = .None,
+    pub r#offset: Option<i32> = .None,
+}
+
+pub fn prepare_list_hog_functions_revisions(input: ListHogFunctionsRevisionsRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/hog_functions/{id}/revisions/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    if input.r#offset is .Some(v) { append_query_param(mut path, "offset", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListHogFunctionsRevisionsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog hog_functions.listHogFunctionsRevisions (GET /api/projects/{project_id}/hog_functions/{id}/revisions/)
+pub fn r#list_hog_functions_revisions(client: Client, input: ListHogFunctionsRevisionsRequest) -> ModelPaginatedHogFunctionRevisionBasicList
+    needs { Transport } fails { ListHogFunctionsRevisionsError } {
+    let req = match (try prepare_list_hog_functions_revisions(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPaginatedHogFunctionRevisionBasicList>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /api/projects/{project_id}/hog_functions/{id}/
+pub struct UpdateHogFunctionRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#type: Option<Option<ModelHogFunctionTypeEnum>> = .None,
+    pub r#name: Option<Option<str>> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#enabled: Option<bool> = .None,
+    pub r#deleted: Option<bool> = .None,
+    pub r#hog: Option<str> = .None,
+    pub r#inputs_schema: Option<Vec<ModelInputsSchemaItem>> = .None,
+    pub r#inputs: Option<Map<str, ModelInputsItemInput>> = .None,
+    pub r#filters: Option<ModelHogFunctionFilters> = .None,
+    pub r#masking: Option<Option<ModelHogFunctionMasking>> = .None,
+    pub r#mappings: Option<Option<Vec<ModelMappingsInput>>> = .None,
+    pub r#icon_url: Option<Option<str>> = .None,
+    pub r#template_id: Option<Option<str>> = .None,
+    pub r#execution_order: Option<Option<i32>> = .None,
+    pub r#create_in_folder: Option<str> = .None,
+    pub r#base_updated_at: Option<str> = .None,
+}
+
+pub fn prepare_update_hog_function(input: UpdateHogFunctionRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/hog_functions/{id}/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = "{"
+    if input.r#type is .Some(v) { add_member(mut body, "type", std.json.encode(v)) }
+    if input.r#name is .Some(v) { add_member(mut body, "name", std.json.encode(v)) }
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    if input.r#enabled is .Some(v) { add_member(mut body, "enabled", std.json.encode(v)) }
+    if input.r#deleted is .Some(v) { add_member(mut body, "deleted", std.json.encode(v)) }
+    if input.r#hog is .Some(v) { add_member(mut body, "hog", std.json.encode(v)) }
+    if input.r#inputs_schema is .Some(v) { add_member(mut body, "inputs_schema", std.json.encode(v)) }
+    if input.r#inputs is .Some(v) { add_member(mut body, "inputs", std.json.encode(v)) }
+    if input.r#filters is .Some(v) { add_member(mut body, "filters", std.json.encode(v)) }
+    if input.r#masking is .Some(v) { add_member(mut body, "masking", std.json.encode(v)) }
+    if input.r#mappings is .Some(v) { add_member(mut body, "mappings", std.json.encode(v)) }
+    if input.r#icon_url is .Some(v) { add_member(mut body, "icon_url", std.json.encode(v)) }
+    if input.r#template_id is .Some(v) { add_member(mut body, "template_id", std.json.encode(v)) }
+    if input.r#execution_order is .Some(v) { add_member(mut body, "execution_order", std.json.encode(v)) }
+    if input.r#create_in_folder is .Some(v) { add_member(mut body, "_create_in_folder", std.json.encode(v)) }
+    if input.r#base_updated_at is .Some(v) { add_member(mut body, "base_updated_at", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateHogFunctionError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog hog_functions.updateHogFunction (PUT /api/projects/{project_id}/hog_functions/{id}/)
+pub fn r#update_hog_function(client: Client, input: UpdateHogFunctionRequest) -> ModelHogFunctionOutput
+    needs { Transport } fails { UpdateHogFunctionError } {
+    let req = match (try prepare_update_hog_function(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelHogFunctionOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /api/projects/{project_id}/hog_functions/{id}/
+pub struct UpdateHogFunctionsPartialRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#type: Option<Option<ModelHogFunctionTypeEnum>> = .None,
+    pub r#name: Option<Option<str>> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#enabled: Option<bool> = .None,
+    pub r#deleted: Option<bool> = .None,
+    pub r#hog: Option<str> = .None,
+    pub r#inputs_schema: Option<Vec<ModelInputsSchemaItem>> = .None,
+    pub r#inputs: Option<Map<str, ModelInputsItemInput>> = .None,
+    pub r#filters: Option<ModelHogFunctionFilters> = .None,
+    pub r#masking: Option<Option<ModelHogFunctionMasking>> = .None,
+    pub r#mappings: Option<Option<Vec<ModelMappingsInput>>> = .None,
+    pub r#icon_url: Option<Option<str>> = .None,
+    pub r#template_id: Option<Option<str>> = .None,
+    pub r#execution_order: Option<Option<i32>> = .None,
+    pub r#create_in_folder: Option<str> = .None,
+    pub r#base_updated_at: Option<str> = .None,
+}
+
+pub fn prepare_update_hog_functions_partial(input: UpdateHogFunctionsPartialRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/hog_functions/{id}/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = "{"
+    if input.r#type is .Some(v) { add_member(mut body, "type", std.json.encode(v)) }
+    if input.r#name is .Some(v) { add_member(mut body, "name", std.json.encode(v)) }
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    if input.r#enabled is .Some(v) { add_member(mut body, "enabled", std.json.encode(v)) }
+    if input.r#deleted is .Some(v) { add_member(mut body, "deleted", std.json.encode(v)) }
+    if input.r#hog is .Some(v) { add_member(mut body, "hog", std.json.encode(v)) }
+    if input.r#inputs_schema is .Some(v) { add_member(mut body, "inputs_schema", std.json.encode(v)) }
+    if input.r#inputs is .Some(v) { add_member(mut body, "inputs", std.json.encode(v)) }
+    if input.r#filters is .Some(v) { add_member(mut body, "filters", std.json.encode(v)) }
+    if input.r#masking is .Some(v) { add_member(mut body, "masking", std.json.encode(v)) }
+    if input.r#mappings is .Some(v) { add_member(mut body, "mappings", std.json.encode(v)) }
+    if input.r#icon_url is .Some(v) { add_member(mut body, "icon_url", std.json.encode(v)) }
+    if input.r#template_id is .Some(v) { add_member(mut body, "template_id", std.json.encode(v)) }
+    if input.r#execution_order is .Some(v) { add_member(mut body, "execution_order", std.json.encode(v)) }
+    if input.r#create_in_folder is .Some(v) { add_member(mut body, "_create_in_folder", std.json.encode(v)) }
+    if input.r#base_updated_at is .Some(v) { add_member(mut body, "base_updated_at", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateHogFunctionsPartialError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog hog_functions.updateHogFunctionsPartial (PATCH /api/projects/{project_id}/hog_functions/{id}/)
+pub fn r#update_hog_functions_partial(client: Client, input: UpdateHogFunctionsPartialRequest) -> ModelHogFunctionOutput
+    needs { Transport } fails { UpdateHogFunctionsPartialError } {
+    let req = match (try prepare_update_hog_functions_partial(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelHogFunctionOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /api/projects/{project_id}/hog_functions/rearrange/
+pub struct UpdateHogFunctionsRearrangePartialRequest {
+    pub r#project_id: str,
+    pub r#orders: Option<Map<str, i32>> = .None,
+}
+
+pub fn prepare_update_hog_functions_rearrange_partial(input: UpdateHogFunctionsRearrangePartialRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/hog_functions/rearrange/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = "{"
+    if input.r#orders is .Some(v) { add_member(mut body, "orders", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateHogFunctionsRearrangePartialError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog hog_functions.updateHogFunctionsRearrangePartial (PATCH /api/projects/{project_id}/hog_functions/rearrange/)
+pub fn r#update_hog_functions_rearrange_partial(client: Client, input: UpdateHogFunctionsRearrangePartialRequest) -> Vec<ModelHogFunctionOutput>
+    needs { Transport } fails { UpdateHogFunctionsRearrangePartialError } {
+    let req = match (try prepare_update_hog_functions_rearrange_partial(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<Vec<ModelHogFunctionOutput>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

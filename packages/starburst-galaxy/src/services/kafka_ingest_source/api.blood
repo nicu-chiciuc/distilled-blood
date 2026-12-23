@@ -1,0 +1,992 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace starburst_galaxy.kafka_ingest_source
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelKafkaAuth {
+    KafkaAuthNoAuth(ModelKafkaAuthNoAuth),
+    KafkaAuthSaslPlainAuth(ModelKafkaAuthSaslPlainAuth),
+    KafkaAuthSaslScramAuth(ModelKafkaAuthSaslScramAuth),
+    KafkaAuthIamAuth(ModelKafkaAuthIamAuth),
+}
+
+impl std.Json for ModelKafkaAuth {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelKafkaAuth", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .KafkaAuthNoAuth(v) => std.Json.to_json(v, mut out, mut at),
+            .KafkaAuthSaslPlainAuth(v) => std.Json.to_json(v, mut out, mut at),
+            .KafkaAuthSaslScramAuth(v) => std.Json.to_json(v, mut out, mut at),
+            .KafkaAuthIamAuth(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelKafkaAuth>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let tag = c.field("authType")?.as_str()?
+            if tag == "noAuth" { return .KafkaAuthNoAuth(std.Json.from_json_at<ModelKafkaAuthNoAuth>(bytes, mut at, depth)?) }
+            if tag == "saslPlainAuth" { return .KafkaAuthSaslPlainAuth(std.Json.from_json_at<ModelKafkaAuthSaslPlainAuth>(bytes, mut at, depth)?) }
+            if tag == "saslScramAuth" { return .KafkaAuthSaslScramAuth(std.Json.from_json_at<ModelKafkaAuthSaslScramAuth>(bytes, mut at, depth)?) }
+            if tag == "iamAuth" { return .KafkaAuthIamAuth(std.Json.from_json_at<ModelKafkaAuthIamAuth>(bytes, mut at, depth)?) }
+        }
+        fail std.json.Bad { at, expected: "ModelKafkaAuth", found: .Other }
+    }
+}
+
+pub struct ModelKafkaAuthNoAuth {
+    pub r#auth_type: ModelKafkaAuthNoAuthAuthType,
+}
+
+impl std.Json for ModelKafkaAuthNoAuth {
+    fn absent() -> ModelKafkaAuthNoAuth fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelKafkaAuthNoAuth", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelKafkaAuthNoAuth fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelKafkaAuthNoAuth fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelKafkaAuthNoAuth {
+            r#auth_type: json_required<ModelKafkaAuthNoAuthAuthType>(bytes, offsets, depth, "authType", start)?,
+        }
+    }
+    fn to_json(v: ModelKafkaAuthNoAuth, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#auth_type, "authType", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelKafkaAuthNoAuthAuthType {
+    Noauth,
+}
+
+pub fn ModelKafkaAuthNoAuthAuthType.wire(value: ModelKafkaAuthNoAuthAuthType) -> str {
+    match value {
+        .Noauth => "noAuth",
+    }
+}
+
+impl std.Json for ModelKafkaAuthNoAuthAuthType {
+    fn to_json(value: ModelKafkaAuthNoAuthAuthType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelKafkaAuthNoAuthAuthType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelKafkaAuthNoAuthAuthType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelKafkaAuthNoAuthAuthType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelKafkaAuthNoAuthAuthType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "noAuth" => .Noauth,
+            _ => fail std.json.Bad { at: start, expected: "ModelKafkaAuthNoAuthAuthType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelKafkaAuthSaslPlainAuth {
+    pub r#auth_type: ModelKafkaAuthSaslPlainAuthAuthType,
+    pub r#username: str,
+    pub r#password: str,
+}
+
+impl std.Json for ModelKafkaAuthSaslPlainAuth {
+    fn absent() -> ModelKafkaAuthSaslPlainAuth fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelKafkaAuthSaslPlainAuth", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelKafkaAuthSaslPlainAuth fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelKafkaAuthSaslPlainAuth fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelKafkaAuthSaslPlainAuth {
+            r#auth_type: json_required<ModelKafkaAuthSaslPlainAuthAuthType>(bytes, offsets, depth, "authType", start)?,
+            r#username: json_required<str>(bytes, offsets, depth, "username", start)?,
+            r#password: json_required<str>(bytes, offsets, depth, "password", start)?,
+        }
+    }
+    fn to_json(v: ModelKafkaAuthSaslPlainAuth, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#auth_type, "authType", mut out, mut at, mut comma)
+        json_write(v.r#username, "username", mut out, mut at, mut comma)
+        json_write(v.r#password, "password", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelKafkaAuthSaslPlainAuthAuthType {
+    Saslplainauth,
+}
+
+pub fn ModelKafkaAuthSaslPlainAuthAuthType.wire(value: ModelKafkaAuthSaslPlainAuthAuthType) -> str {
+    match value {
+        .Saslplainauth => "saslPlainAuth",
+    }
+}
+
+impl std.Json for ModelKafkaAuthSaslPlainAuthAuthType {
+    fn to_json(value: ModelKafkaAuthSaslPlainAuthAuthType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelKafkaAuthSaslPlainAuthAuthType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelKafkaAuthSaslPlainAuthAuthType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelKafkaAuthSaslPlainAuthAuthType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelKafkaAuthSaslPlainAuthAuthType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "saslPlainAuth" => .Saslplainauth,
+            _ => fail std.json.Bad { at: start, expected: "ModelKafkaAuthSaslPlainAuthAuthType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelKafkaAuthSaslScramAuth {
+    pub r#auth_type: ModelKafkaAuthSaslScramAuthAuthType,
+    pub r#username: str,
+    pub r#password: str,
+    pub r#scram_type: ModelScramType,
+}
+
+impl std.Json for ModelKafkaAuthSaslScramAuth {
+    fn absent() -> ModelKafkaAuthSaslScramAuth fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelKafkaAuthSaslScramAuth", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelKafkaAuthSaslScramAuth fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelKafkaAuthSaslScramAuth fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelKafkaAuthSaslScramAuth {
+            r#auth_type: json_required<ModelKafkaAuthSaslScramAuthAuthType>(bytes, offsets, depth, "authType", start)?,
+            r#username: json_required<str>(bytes, offsets, depth, "username", start)?,
+            r#password: json_required<str>(bytes, offsets, depth, "password", start)?,
+            r#scram_type: json_required<ModelScramType>(bytes, offsets, depth, "scramType", start)?,
+        }
+    }
+    fn to_json(v: ModelKafkaAuthSaslScramAuth, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#auth_type, "authType", mut out, mut at, mut comma)
+        json_write(v.r#username, "username", mut out, mut at, mut comma)
+        json_write(v.r#password, "password", mut out, mut at, mut comma)
+        json_write(v.r#scram_type, "scramType", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelKafkaAuthSaslScramAuthAuthType {
+    Saslscramauth,
+}
+
+pub fn ModelKafkaAuthSaslScramAuthAuthType.wire(value: ModelKafkaAuthSaslScramAuthAuthType) -> str {
+    match value {
+        .Saslscramauth => "saslScramAuth",
+    }
+}
+
+impl std.Json for ModelKafkaAuthSaslScramAuthAuthType {
+    fn to_json(value: ModelKafkaAuthSaslScramAuthAuthType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelKafkaAuthSaslScramAuthAuthType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelKafkaAuthSaslScramAuthAuthType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelKafkaAuthSaslScramAuthAuthType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelKafkaAuthSaslScramAuthAuthType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "saslScramAuth" => .Saslscramauth,
+            _ => fail std.json.Bad { at: start, expected: "ModelKafkaAuthSaslScramAuthAuthType", found: .Str },
+        }
+    }
+}
+
+pub enum ModelScramType {
+    Sha256,
+    Sha512,
+    Unknown(str),
+}
+
+pub fn ModelScramType.wire(value: ModelScramType) -> str {
+    match value {
+        .Sha256 => "Sha256",
+        .Sha512 => "Sha512",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelScramType {
+    fn to_json(value: ModelScramType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelScramType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelScramType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelScramType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelScramType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Sha256" => .Sha256,
+            "Sha512" => .Sha512,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelKafkaAuthIamAuth {
+    pub r#auth_type: ModelKafkaAuthIamAuthAuthType,
+    pub r#aws_role_arn: str,
+}
+
+impl std.Json for ModelKafkaAuthIamAuth {
+    fn absent() -> ModelKafkaAuthIamAuth fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelKafkaAuthIamAuth", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelKafkaAuthIamAuth fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelKafkaAuthIamAuth fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelKafkaAuthIamAuth {
+            r#auth_type: json_required<ModelKafkaAuthIamAuthAuthType>(bytes, offsets, depth, "authType", start)?,
+            r#aws_role_arn: json_required<str>(bytes, offsets, depth, "awsRoleArn", start)?,
+        }
+    }
+    fn to_json(v: ModelKafkaAuthIamAuth, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#auth_type, "authType", mut out, mut at, mut comma)
+        json_write(v.r#aws_role_arn, "awsRoleArn", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelKafkaAuthIamAuthAuthType {
+    Iamauth,
+}
+
+pub fn ModelKafkaAuthIamAuthAuthType.wire(value: ModelKafkaAuthIamAuthAuthType) -> str {
+    match value {
+        .Iamauth => "iamAuth",
+    }
+}
+
+impl std.Json for ModelKafkaAuthIamAuthAuthType {
+    fn to_json(value: ModelKafkaAuthIamAuthAuthType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelKafkaAuthIamAuthAuthType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelKafkaAuthIamAuthAuthType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelKafkaAuthIamAuthAuthType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelKafkaAuthIamAuthAuthType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "iamAuth" => .Iamauth,
+            _ => fail std.json.Bad { at: start, expected: "ModelKafkaAuthIamAuthAuthType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelKafkaIngestSource {
+    pub r#sync_token: str,
+    pub r#kafka_ingest_source_id: str,
+    pub r#name: str,
+    pub r#description: Option<str> = .None,
+    pub r#kafka_brokers: Vec<str>,
+}
+
+impl std.Json for ModelKafkaIngestSource {
+    fn absent() -> ModelKafkaIngestSource fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelKafkaIngestSource", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelKafkaIngestSource fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelKafkaIngestSource fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelKafkaIngestSource {
+            r#sync_token: json_required<str>(bytes, offsets, depth, "syncToken", start)?,
+            r#kafka_ingest_source_id: json_required<str>(bytes, offsets, depth, "kafkaIngestSourceId", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#kafka_brokers: json_required<Vec<str>>(bytes, offsets, depth, "kafkaBrokers", start)?,
+        }
+    }
+    fn to_json(v: ModelKafkaIngestSource, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#sync_token, "syncToken", mut out, mut at, mut comma)
+        json_write(v.r#kafka_ingest_source_id, "kafkaIngestSourceId", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#kafka_brokers, "kafkaBrokers", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteKafkaIngestSourceResponse {
+}
+
+impl std.Json for ModelDeleteKafkaIngestSourceResponse {
+    fn absent() -> ModelDeleteKafkaIngestSourceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteKafkaIngestSourceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteKafkaIngestSourceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteKafkaIngestSourceResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteKafkaIngestSourceResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteKafkaIngestSourceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPaginatedKafkaIngestSource {
+    pub r#next_page_token: Option<str> = .None,
+    pub r#result: Option<Vec<ModelKafkaIngestSource>> = .None,
+}
+
+impl std.Json for ModelPaginatedKafkaIngestSource {
+    fn absent() -> ModelPaginatedKafkaIngestSource fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPaginatedKafkaIngestSource", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPaginatedKafkaIngestSource fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPaginatedKafkaIngestSource fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPaginatedKafkaIngestSource {
+            r#next_page_token: json_optional<str>(bytes, offsets, depth, "nextPageToken")?,
+            r#result: json_optional<Vec<ModelKafkaIngestSource>>(bytes, offsets, depth, "result")?,
+        }
+    }
+    fn to_json(v: ModelPaginatedKafkaIngestSource, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#next_page_token, "nextPageToken", mut out, mut at, mut comma)
+        json_write_some(v.r#result, "result", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelKafkaAuthPatch {
+    KafkaAuthPatchNoAuthPatch(ModelKafkaAuthPatchNoAuthPatch),
+    KafkaAuthPatchSaslPlainAuthPatch(ModelKafkaAuthPatchSaslPlainAuthPatch),
+    KafkaAuthPatchSaslScramAuthPatch(ModelKafkaAuthPatchSaslScramAuthPatch),
+    KafkaAuthPatchIamAuthPatch(ModelKafkaAuthPatchIamAuthPatch),
+}
+
+impl std.Json for ModelKafkaAuthPatch {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelKafkaAuthPatch", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .KafkaAuthPatchNoAuthPatch(v) => std.Json.to_json(v, mut out, mut at),
+            .KafkaAuthPatchSaslPlainAuthPatch(v) => std.Json.to_json(v, mut out, mut at),
+            .KafkaAuthPatchSaslScramAuthPatch(v) => std.Json.to_json(v, mut out, mut at),
+            .KafkaAuthPatchIamAuthPatch(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelKafkaAuthPatch>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let tag = c.field("authType")?.as_str()?
+            if tag == "noAuth" { return .KafkaAuthPatchNoAuthPatch(std.Json.from_json_at<ModelKafkaAuthPatchNoAuthPatch>(bytes, mut at, depth)?) }
+            if tag == "saslPlainAuth" { return .KafkaAuthPatchSaslPlainAuthPatch(std.Json.from_json_at<ModelKafkaAuthPatchSaslPlainAuthPatch>(bytes, mut at, depth)?) }
+            if tag == "saslScramAuth" { return .KafkaAuthPatchSaslScramAuthPatch(std.Json.from_json_at<ModelKafkaAuthPatchSaslScramAuthPatch>(bytes, mut at, depth)?) }
+            if tag == "iamAuth" { return .KafkaAuthPatchIamAuthPatch(std.Json.from_json_at<ModelKafkaAuthPatchIamAuthPatch>(bytes, mut at, depth)?) }
+        }
+        fail std.json.Bad { at, expected: "ModelKafkaAuthPatch", found: .Other }
+    }
+}
+
+pub struct ModelKafkaAuthPatchNoAuthPatch {
+    pub r#auth_type: ModelKafkaAuthPatchNoAuthPatchAuthType,
+}
+
+impl std.Json for ModelKafkaAuthPatchNoAuthPatch {
+    fn absent() -> ModelKafkaAuthPatchNoAuthPatch fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelKafkaAuthPatchNoAuthPatch", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelKafkaAuthPatchNoAuthPatch fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelKafkaAuthPatchNoAuthPatch fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelKafkaAuthPatchNoAuthPatch {
+            r#auth_type: json_required<ModelKafkaAuthPatchNoAuthPatchAuthType>(bytes, offsets, depth, "authType", start)?,
+        }
+    }
+    fn to_json(v: ModelKafkaAuthPatchNoAuthPatch, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#auth_type, "authType", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelKafkaAuthPatchNoAuthPatchAuthType {
+    Noauth,
+}
+
+pub fn ModelKafkaAuthPatchNoAuthPatchAuthType.wire(value: ModelKafkaAuthPatchNoAuthPatchAuthType) -> str {
+    match value {
+        .Noauth => "noAuth",
+    }
+}
+
+impl std.Json for ModelKafkaAuthPatchNoAuthPatchAuthType {
+    fn to_json(value: ModelKafkaAuthPatchNoAuthPatchAuthType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelKafkaAuthPatchNoAuthPatchAuthType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelKafkaAuthPatchNoAuthPatchAuthType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelKafkaAuthPatchNoAuthPatchAuthType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelKafkaAuthPatchNoAuthPatchAuthType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "noAuth" => .Noauth,
+            _ => fail std.json.Bad { at: start, expected: "ModelKafkaAuthPatchNoAuthPatchAuthType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelKafkaAuthPatchSaslPlainAuthPatch {
+    pub r#auth_type: ModelKafkaAuthPatchSaslPlainAuthPatchAuthType,
+    pub r#username: Option<str> = .None,
+    pub r#password: Option<str> = .None,
+}
+
+impl std.Json for ModelKafkaAuthPatchSaslPlainAuthPatch {
+    fn absent() -> ModelKafkaAuthPatchSaslPlainAuthPatch fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelKafkaAuthPatchSaslPlainAuthPatch", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelKafkaAuthPatchSaslPlainAuthPatch fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelKafkaAuthPatchSaslPlainAuthPatch fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelKafkaAuthPatchSaslPlainAuthPatch {
+            r#auth_type: json_required<ModelKafkaAuthPatchSaslPlainAuthPatchAuthType>(bytes, offsets, depth, "authType", start)?,
+            r#username: json_optional<str>(bytes, offsets, depth, "username")?,
+            r#password: json_optional<str>(bytes, offsets, depth, "password")?,
+        }
+    }
+    fn to_json(v: ModelKafkaAuthPatchSaslPlainAuthPatch, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#auth_type, "authType", mut out, mut at, mut comma)
+        json_write_some(v.r#username, "username", mut out, mut at, mut comma)
+        json_write_some(v.r#password, "password", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelKafkaAuthPatchSaslPlainAuthPatchAuthType {
+    Saslplainauth,
+}
+
+pub fn ModelKafkaAuthPatchSaslPlainAuthPatchAuthType.wire(value: ModelKafkaAuthPatchSaslPlainAuthPatchAuthType) -> str {
+    match value {
+        .Saslplainauth => "saslPlainAuth",
+    }
+}
+
+impl std.Json for ModelKafkaAuthPatchSaslPlainAuthPatchAuthType {
+    fn to_json(value: ModelKafkaAuthPatchSaslPlainAuthPatchAuthType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelKafkaAuthPatchSaslPlainAuthPatchAuthType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelKafkaAuthPatchSaslPlainAuthPatchAuthType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelKafkaAuthPatchSaslPlainAuthPatchAuthType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelKafkaAuthPatchSaslPlainAuthPatchAuthType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "saslPlainAuth" => .Saslplainauth,
+            _ => fail std.json.Bad { at: start, expected: "ModelKafkaAuthPatchSaslPlainAuthPatchAuthType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelKafkaAuthPatchSaslScramAuthPatch {
+    pub r#auth_type: ModelKafkaAuthPatchSaslScramAuthPatchAuthType,
+    pub r#username: Option<str> = .None,
+    pub r#password: Option<str> = .None,
+    pub r#scram_type: Option<ModelScramType> = .None,
+}
+
+impl std.Json for ModelKafkaAuthPatchSaslScramAuthPatch {
+    fn absent() -> ModelKafkaAuthPatchSaslScramAuthPatch fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelKafkaAuthPatchSaslScramAuthPatch", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelKafkaAuthPatchSaslScramAuthPatch fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelKafkaAuthPatchSaslScramAuthPatch fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelKafkaAuthPatchSaslScramAuthPatch {
+            r#auth_type: json_required<ModelKafkaAuthPatchSaslScramAuthPatchAuthType>(bytes, offsets, depth, "authType", start)?,
+            r#username: json_optional<str>(bytes, offsets, depth, "username")?,
+            r#password: json_optional<str>(bytes, offsets, depth, "password")?,
+            r#scram_type: json_optional<ModelScramType>(bytes, offsets, depth, "scramType")?,
+        }
+    }
+    fn to_json(v: ModelKafkaAuthPatchSaslScramAuthPatch, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#auth_type, "authType", mut out, mut at, mut comma)
+        json_write_some(v.r#username, "username", mut out, mut at, mut comma)
+        json_write_some(v.r#password, "password", mut out, mut at, mut comma)
+        json_write_some(v.r#scram_type, "scramType", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelKafkaAuthPatchSaslScramAuthPatchAuthType {
+    Saslscramauth,
+}
+
+pub fn ModelKafkaAuthPatchSaslScramAuthPatchAuthType.wire(value: ModelKafkaAuthPatchSaslScramAuthPatchAuthType) -> str {
+    match value {
+        .Saslscramauth => "saslScramAuth",
+    }
+}
+
+impl std.Json for ModelKafkaAuthPatchSaslScramAuthPatchAuthType {
+    fn to_json(value: ModelKafkaAuthPatchSaslScramAuthPatchAuthType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelKafkaAuthPatchSaslScramAuthPatchAuthType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelKafkaAuthPatchSaslScramAuthPatchAuthType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelKafkaAuthPatchSaslScramAuthPatchAuthType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelKafkaAuthPatchSaslScramAuthPatchAuthType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "saslScramAuth" => .Saslscramauth,
+            _ => fail std.json.Bad { at: start, expected: "ModelKafkaAuthPatchSaslScramAuthPatchAuthType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelKafkaAuthPatchIamAuthPatch {
+    pub r#auth_type: ModelKafkaAuthPatchIamAuthPatchAuthType,
+    pub r#aws_role_arn: Option<str> = .None,
+}
+
+impl std.Json for ModelKafkaAuthPatchIamAuthPatch {
+    fn absent() -> ModelKafkaAuthPatchIamAuthPatch fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelKafkaAuthPatchIamAuthPatch", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelKafkaAuthPatchIamAuthPatch fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelKafkaAuthPatchIamAuthPatch fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelKafkaAuthPatchIamAuthPatch {
+            r#auth_type: json_required<ModelKafkaAuthPatchIamAuthPatchAuthType>(bytes, offsets, depth, "authType", start)?,
+            r#aws_role_arn: json_optional<str>(bytes, offsets, depth, "awsRoleArn")?,
+        }
+    }
+    fn to_json(v: ModelKafkaAuthPatchIamAuthPatch, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#auth_type, "authType", mut out, mut at, mut comma)
+        json_write_some(v.r#aws_role_arn, "awsRoleArn", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelKafkaAuthPatchIamAuthPatchAuthType {
+    Iamauth,
+}
+
+pub fn ModelKafkaAuthPatchIamAuthPatchAuthType.wire(value: ModelKafkaAuthPatchIamAuthPatchAuthType) -> str {
+    match value {
+        .Iamauth => "iamAuth",
+    }
+}
+
+impl std.Json for ModelKafkaAuthPatchIamAuthPatchAuthType {
+    fn to_json(value: ModelKafkaAuthPatchIamAuthPatchAuthType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelKafkaAuthPatchIamAuthPatchAuthType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelKafkaAuthPatchIamAuthPatchAuthType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelKafkaAuthPatchIamAuthPatchAuthType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelKafkaAuthPatchIamAuthPatchAuthType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "iamAuth" => .Iamauth,
+            _ => fail std.json.Bad { at: start, expected: "ModelKafkaAuthPatchIamAuthPatchAuthType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelUpdateKafkaIngestSourceResponse {
+}
+
+impl std.Json for ModelUpdateKafkaIngestSourceResponse {
+    fn absent() -> ModelUpdateKafkaIngestSourceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateKafkaIngestSourceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateKafkaIngestSourceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateKafkaIngestSourceResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateKafkaIngestSourceResponse {
+        }
+    }
+    fn to_json(v: ModelUpdateKafkaIngestSourceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /public/api/v1/kafkaIngestSource
+pub struct CreateKafkaIngestSourceRequest {
+    pub r#name: str,
+    pub r#description: Option<str> = .None,
+    pub r#kafka_brokers: Vec<str>,
+    pub r#kafka_auth: ModelKafkaAuth,
+    pub r#cloud_region_id: Option<str> = .None,
+}
+
+pub fn prepare_create_kafka_ingest_source(input: CreateKafkaIngestSourceRequest) -> Request {
+    let path = "/public/api/v1/kafkaIngestSource"
+    let body = "{"
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    add_member(mut body, "kafkaBrokers", std.json.encode(input.r#kafka_brokers))
+    add_member(mut body, "kafkaAuth", std.json.encode(input.r#kafka_auth))
+    if input.r#cloud_region_id is .Some(v) { add_member(mut body, "cloudRegionId", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateKafkaIngestSourceError { BadRequest, Forbidden, NotFound, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy kafka_ingest_source.createKafkaIngestSource (POST /public/api/v1/kafkaIngestSource)
+pub fn r#create_kafka_ingest_source(client: Client, input: CreateKafkaIngestSourceRequest) -> ModelKafkaIngestSource
+    needs { Transport } fails { CreateKafkaIngestSourceError } {
+    let req = prepare_create_kafka_ingest_source(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelKafkaIngestSource>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /public/api/v1/kafkaIngestSource/{kafkaIngestSourceId}
+pub struct DeleteKafkaIngestSourceRequest {
+    pub r#kafka_ingest_source_id: str,
+}
+
+pub fn prepare_delete_kafka_ingest_source(input: DeleteKafkaIngestSourceRequest) -> Request fails { TransportError } {
+    let path = "/public/api/v1/kafkaIngestSource/{kafkaIngestSourceId}"
+    if input.r#kafka_ingest_source_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{kafkaIngestSourceId}", escape(input.r#kafka_ingest_source_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteKafkaIngestSourceError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy kafka_ingest_source.deleteKafkaIngestSource (DELETE /public/api/v1/kafkaIngestSource/{kafkaIngestSourceId})
+pub fn r#delete_kafka_ingest_source(client: Client, input: DeleteKafkaIngestSourceRequest) -> ModelDeleteKafkaIngestSourceResponse
+    needs { Transport } fails { DeleteKafkaIngestSourceError } {
+    let req = match (try prepare_delete_kafka_ingest_source(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteKafkaIngestSourceResponse>("{}")? } else { std.json.decode<ModelDeleteKafkaIngestSourceResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /public/api/v1/kafkaIngestSource/{kafkaIngestSourceId}
+pub struct GetKafkaIngestSourceRequest {
+    pub r#kafka_ingest_source_id: str,
+}
+
+pub fn prepare_get_kafka_ingest_source(input: GetKafkaIngestSourceRequest) -> Request fails { TransportError } {
+    let path = "/public/api/v1/kafkaIngestSource/{kafkaIngestSourceId}"
+    if input.r#kafka_ingest_source_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{kafkaIngestSourceId}", escape(input.r#kafka_ingest_source_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetKafkaIngestSourceError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy kafka_ingest_source.getKafkaIngestSource (GET /public/api/v1/kafkaIngestSource/{kafkaIngestSourceId})
+pub fn r#get_kafka_ingest_source(client: Client, input: GetKafkaIngestSourceRequest) -> ModelKafkaIngestSource
+    needs { Transport } fails { GetKafkaIngestSourceError } {
+    let req = match (try prepare_get_kafka_ingest_source(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelKafkaIngestSource>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /public/api/v1/kafkaIngestSource
+pub struct ListKafkaIngestSourcesRequest {
+    pub r#page_token: Option<str> = .None,
+    pub r#page_size: Option<i32> = .None,
+}
+
+pub fn prepare_list_kafka_ingest_sources(input: ListKafkaIngestSourcesRequest) -> Request {
+    let path = "/public/api/v1/kafkaIngestSource"
+    if input.r#page_token is .Some(v) { append_query_param(mut path, "pageToken", v) }
+    if input.r#page_size is .Some(v) { append_query_param(mut path, "pageSize", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListKafkaIngestSourcesError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy kafka_ingest_source.listKafkaIngestSources (GET /public/api/v1/kafkaIngestSource)
+pub fn r#list_kafka_ingest_sources(client: Client, input: ListKafkaIngestSourcesRequest) -> ModelPaginatedKafkaIngestSource
+    needs { Transport } fails { ListKafkaIngestSourcesError } {
+    let req = prepare_list_kafka_ingest_sources(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPaginatedKafkaIngestSource>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /public/api/v1/kafkaIngestSource/{kafkaIngestSourceId}
+pub struct UpdateKafkaIngestSourceRequest {
+    pub r#kafka_ingest_source_id: str,
+    pub r#name: Option<str> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#kafka_auth: Option<ModelKafkaAuthPatch> = .None,
+}
+
+pub fn prepare_update_kafka_ingest_source(input: UpdateKafkaIngestSourceRequest) -> Request fails { TransportError } {
+    let path = "/public/api/v1/kafkaIngestSource/{kafkaIngestSourceId}"
+    if input.r#kafka_ingest_source_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{kafkaIngestSourceId}", escape(input.r#kafka_ingest_source_id))
+    let body = "{"
+    if input.r#name is .Some(v) { add_member(mut body, "name", std.json.encode(v)) }
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    if input.r#kafka_auth is .Some(v) { add_member(mut body, "kafkaAuth", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateKafkaIngestSourceError { BadRequest, Forbidden, NotFound, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy kafka_ingest_source.updateKafkaIngestSource (PATCH /public/api/v1/kafkaIngestSource/{kafkaIngestSourceId})
+pub fn r#update_kafka_ingest_source(client: Client, input: UpdateKafkaIngestSourceRequest) -> ModelUpdateKafkaIngestSourceResponse
+    needs { Transport } fails { UpdateKafkaIngestSourceError } {
+    let req = match (try prepare_update_kafka_ingest_source(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelUpdateKafkaIngestSourceResponse>("{}")? } else { std.json.decode<ModelUpdateKafkaIngestSourceResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

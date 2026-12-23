@@ -1,0 +1,335 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace coinflow.utilities
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelBlockchain {
+    Solana,
+    Eth,
+    Polygon,
+    Base,
+    User,
+    Arbitrum,
+    Stellar,
+    Monad,
+    Tempo,
+    Unknown(str),
+}
+
+pub fn ModelBlockchain.wire(value: ModelBlockchain) -> str {
+    match value {
+        .Solana => "solana",
+        .Eth => "eth",
+        .Polygon => "polygon",
+        .Base => "base",
+        .User => "user",
+        .Arbitrum => "arbitrum",
+        .Stellar => "stellar",
+        .Monad => "monad",
+        .Tempo => "tempo",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelBlockchain {
+    fn to_json(value: ModelBlockchain, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBlockchain fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelBlockchain fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBlockchain", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBlockchain fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "solana" => .Solana,
+            "eth" => .Eth,
+            "polygon" => .Polygon,
+            "base" => .Base,
+            "user" => .User,
+            "arbitrum" => .Arbitrum,
+            "stellar" => .Stellar,
+            "monad" => .Monad,
+            "tempo" => .Tempo,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelUtilitiesGetContractAddressesResponse200 {
+    pub r#address: str,
+}
+
+impl std.Json for ModelUtilitiesGetContractAddressesResponse200 {
+    fn absent() -> ModelUtilitiesGetContractAddressesResponse200 fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUtilitiesGetContractAddressesResponse200", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUtilitiesGetContractAddressesResponse200 fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUtilitiesGetContractAddressesResponse200 fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUtilitiesGetContractAddressesResponse200 {
+            r#address: json_required<str>(bytes, offsets, depth, "address", start)?,
+        }
+    }
+    fn to_json(v: ModelUtilitiesGetContractAddressesResponse200, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#address, "address", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUtilitiesSendCoinflowTransactionResponse200 {
+    pub r#signature: str,
+}
+
+impl std.Json for ModelUtilitiesSendCoinflowTransactionResponse200 {
+    fn absent() -> ModelUtilitiesSendCoinflowTransactionResponse200 fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUtilitiesSendCoinflowTransactionResponse200", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUtilitiesSendCoinflowTransactionResponse200 fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUtilitiesSendCoinflowTransactionResponse200 fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUtilitiesSendCoinflowTransactionResponse200 {
+            r#signature: json_required<str>(bytes, offsets, depth, "signature", start)?,
+        }
+    }
+    fn to_json(v: ModelUtilitiesSendCoinflowTransactionResponse200, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#signature, "signature", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSendSolanaTransactionResponse {
+    pub r#signature: str,
+}
+
+impl std.Json for ModelSendSolanaTransactionResponse {
+    fn absent() -> ModelSendSolanaTransactionResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSendSolanaTransactionResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSendSolanaTransactionResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSendSolanaTransactionResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSendSolanaTransactionResponse {
+            r#signature: json_required<str>(bytes, offsets, depth, "signature", start)?,
+        }
+    }
+    fn to_json(v: ModelSendSolanaTransactionResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#signature, "signature", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// GET /utils/contract-address
+pub struct GetContractAddressesRequest {
+    pub r#blockchain: ModelBlockchain,
+}
+
+pub fn prepare_get_contract_addresses(input: GetContractAddressesRequest) -> Request {
+    let path = "/utils/contract-address"
+    append_query_param(mut path, "blockchain", ModelBlockchain.wire(input.r#blockchain))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetContractAddressesError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// coinflow utilities.getContractAddresses (GET /utils/contract-address)
+pub fn r#get_contract_addresses(client: Client, input: GetContractAddressesRequest) -> ModelUtilitiesGetContractAddressesResponse200
+    needs { Transport } fails { GetContractAddressesError } {
+    let req = prepare_get_contract_addresses(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelUtilitiesGetContractAddressesResponse200>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /utils/send-coinflow-tx
+pub struct SendCoinflowTransactionRequest {
+    pub r#confirm: Option<bool> = .None,
+    pub r#merchant_id: str,
+    pub r#signed_transaction: str,
+}
+
+pub fn prepare_send_coinflow_transaction(input: SendCoinflowTransactionRequest) -> Request {
+    let path = "/utils/send-coinflow-tx"
+    let body = "{"
+    if input.r#confirm is .Some(v) { add_member(mut body, "confirm", std.json.encode(v)) }
+    add_member(mut body, "merchantId", std.json.encode(input.r#merchant_id))
+    add_member(mut body, "signedTransaction", std.json.encode(input.r#signed_transaction))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum SendCoinflowTransactionError { PreconditionFailed, ExpectationFailed, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// coinflow utilities.sendCoinflowTransaction (POST /utils/send-coinflow-tx)
+pub fn r#send_coinflow_transaction(client: Client, input: SendCoinflowTransactionRequest) -> ModelUtilitiesSendCoinflowTransactionResponse200
+    needs { Transport } fails { SendCoinflowTransactionError } {
+    let req = prepare_send_coinflow_transaction(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 412 { fail .PreconditionFailed }
+            if res.status == 417 { fail .ExpectationFailed }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelUtilitiesSendCoinflowTransactionResponse200>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /utils/send-solana-tx
+pub struct SendSolanaTransactionRequest {
+    pub r#confirm: Option<bool> = .None,
+    pub r#transaction: str,
+}
+
+pub fn prepare_send_solana_transaction(input: SendSolanaTransactionRequest) -> Request {
+    let path = "/utils/send-solana-tx"
+    let body = "{"
+    if input.r#confirm is .Some(v) { add_member(mut body, "confirm", std.json.encode(v)) }
+    add_member(mut body, "transaction", std.json.encode(input.r#transaction))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum SendSolanaTransactionError { PreconditionFailed, ExpectationFailed, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// coinflow utilities.sendSolanaTransaction (POST /utils/send-solana-tx)
+pub fn r#send_solana_transaction(client: Client, input: SendSolanaTransactionRequest) -> ModelSendSolanaTransactionResponse
+    needs { Transport } fails { SendSolanaTransactionError } {
+    let req = prepare_send_solana_transaction(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 412 { fail .PreconditionFailed }
+            if res.status == 417 { fail .ExpectationFailed }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelSendSolanaTransactionResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

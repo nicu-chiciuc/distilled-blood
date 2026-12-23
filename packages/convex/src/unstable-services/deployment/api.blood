@@ -1,0 +1,300 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace convex.unstable.deployment
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetCurrentUsageResponse {
+    pub r#metrics: Map<str, ModelMetricUsageResponse>,
+    pub r#seed_status: ModelSeedStatusResponse,
+}
+
+impl std.Json for ModelGetCurrentUsageResponse {
+    fn absent() -> ModelGetCurrentUsageResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetCurrentUsageResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetCurrentUsageResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetCurrentUsageResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetCurrentUsageResponse {
+            r#metrics: json_required<Map<str, ModelMetricUsageResponse>>(bytes, offsets, depth, "metrics", start)?,
+            r#seed_status: json_required<ModelSeedStatusResponse>(bytes, offsets, depth, "seedStatus", start)?,
+        }
+    }
+    fn to_json(v: ModelGetCurrentUsageResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#metrics, "metrics", mut out, mut at, mut comma)
+        json_write(v.r#seed_status, "seedStatus", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMetricUsageResponse {
+    pub r#unit: ModelMetricUnit,
+    pub r#usage: ModelWindowUsageResponse,
+}
+
+impl std.Json for ModelMetricUsageResponse {
+    fn absent() -> ModelMetricUsageResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMetricUsageResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMetricUsageResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMetricUsageResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMetricUsageResponse {
+            r#unit: json_required<ModelMetricUnit>(bytes, offsets, depth, "unit", start)?,
+            r#usage: json_required<ModelWindowUsageResponse>(bytes, offsets, depth, "usage", start)?,
+        }
+    }
+    fn to_json(v: ModelMetricUsageResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#unit, "unit", mut out, mut at, mut comma)
+        json_write(v.r#usage, "usage", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelMetricUnit {
+    Calls,
+    Gb,
+    QueryGb,
+    GbHours,
+    Dollars,
+    Unknown(str),
+}
+
+pub fn ModelMetricUnit.wire(value: ModelMetricUnit) -> str {
+    match value {
+        .Calls => "calls",
+        .Gb => "GB",
+        .QueryGb => "Query-GB",
+        .GbHours => "GB-hours",
+        .Dollars => "dollars",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelMetricUnit {
+    fn to_json(value: ModelMetricUnit, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMetricUnit fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelMetricUnit fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMetricUnit", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMetricUnit fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "calls" => .Calls,
+            "GB" => .Gb,
+            "Query-GB" => .QueryGb,
+            "GB-hours" => .GbHours,
+            "dollars" => .Dollars,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelWindowUsageResponse {
+    pub r#current_day: f64,
+    pub r#current_month: f64,
+}
+
+impl std.Json for ModelWindowUsageResponse {
+    fn absent() -> ModelWindowUsageResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWindowUsageResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWindowUsageResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWindowUsageResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWindowUsageResponse {
+            r#current_day: json_required<f64>(bytes, offsets, depth, "current_day", start)?,
+            r#current_month: json_required<f64>(bytes, offsets, depth, "current_month", start)?,
+        }
+    }
+    fn to_json(v: ModelWindowUsageResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#current_day, "current_day", mut out, mut at, mut comma)
+        json_write(v.r#current_month, "current_month", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSeedStatusResponse {
+    Pending,
+    Partial,
+    Complete,
+    Failed,
+    Unknown(str),
+}
+
+pub fn ModelSeedStatusResponse.wire(value: ModelSeedStatusResponse) -> str {
+    match value {
+        .Pending => "pending",
+        .Partial => "partial",
+        .Complete => "complete",
+        .Failed => "failed",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSeedStatusResponse {
+    fn to_json(value: ModelSeedStatusResponse, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSeedStatusResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSeedStatusResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSeedStatusResponse", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSeedStatusResponse fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "pending" => .Pending,
+            "partial" => .Partial,
+            "complete" => .Complete,
+            "failed" => .Failed,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+/// GET /get_current_usage
+pub struct GetCurrentUsageRequest {
+}
+
+pub fn prepare_get_current_usage(input: GetCurrentUsageRequest) -> Request {
+    let path = "/get_current_usage"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetCurrentUsageError { MalformedAccessToken, BadDeployKey, OperationNotPermitted, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// convex deployment.getCurrentUsage (GET /get_current_usage)
+pub fn r#get_current_usage(client: Client, input: GetCurrentUsageRequest) -> ModelGetCurrentUsageResponse
+    needs { Transport } fails { GetCurrentUsageError } {
+    let req = prepare_get_current_usage(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if fault_matches(fault_text(details, ["/code"]), "MalformedAccessToken", false) { fail .MalformedAccessToken }
+            if fault_matches(fault_text(details, ["/code"]), "BadDeployKey", false) { fail .BadDeployKey }
+            if fault_matches(fault_text(details, ["/code"]), "OperationNotPermitted", false) { fail .OperationNotPermitted }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetCurrentUsageResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

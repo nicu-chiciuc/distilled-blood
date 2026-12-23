@@ -1,0 +1,738 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace stackit.registry
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCreateProxyRequest {
+    pub r#credentials: Option<ModelCredentials> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#registry_type: str,
+    pub r#url: str,
+}
+
+impl std.Json for ModelCreateProxyRequest {
+    fn absent() -> ModelCreateProxyRequest fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateProxyRequest", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateProxyRequest fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateProxyRequest fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateProxyRequest {
+            r#credentials: json_optional<ModelCredentials>(bytes, offsets, depth, "credentials")?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#registry_type: json_required<str>(bytes, offsets, depth, "registry_type", start)?,
+            r#url: json_required<str>(bytes, offsets, depth, "url", start)?,
+        }
+    }
+    fn to_json(v: ModelCreateProxyRequest, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#credentials, "credentials", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#registry_type, "registry_type", mut out, mut at, mut comma)
+        json_write(v.r#url, "url", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCredentials {
+    pub r#access_key: str,
+    pub r#access_secret: str,
+}
+
+impl std.Json for ModelCredentials {
+    fn absent() -> ModelCredentials fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCredentials", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCredentials fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCredentials fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCredentials {
+            r#access_key: json_required<str>(bytes, offsets, depth, "access_key", start)?,
+            r#access_secret: json_required<str>(bytes, offsets, depth, "access_secret", start)?,
+        }
+    }
+    fn to_json(v: ModelCredentials, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#access_key, "access_key", mut out, mut at, mut comma)
+        json_write(v.r#access_secret, "access_secret", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelArtifactory {
+    pub r#consumed_quota_bytes: i32,
+    pub r#create_time: str,
+    pub r#error_description: Option<str> = .None,
+    pub r#id: str,
+    pub r#name: str,
+    pub r#proxy: Option<ModelProxy> = .None,
+    pub r#state: ModelArtifactoryState,
+    pub r#url: str,
+}
+
+impl std.Json for ModelArtifactory {
+    fn absent() -> ModelArtifactory fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelArtifactory", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelArtifactory fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelArtifactory fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelArtifactory {
+            r#consumed_quota_bytes: json_required<i32>(bytes, offsets, depth, "consumed_quota_bytes", start)?,
+            r#create_time: json_required<str>(bytes, offsets, depth, "create_time", start)?,
+            r#error_description: json_optional<str>(bytes, offsets, depth, "error_description")?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#proxy: json_optional<ModelProxy>(bytes, offsets, depth, "proxy")?,
+            r#state: json_required<ModelArtifactoryState>(bytes, offsets, depth, "state", start)?,
+            r#url: json_required<str>(bytes, offsets, depth, "url", start)?,
+        }
+    }
+    fn to_json(v: ModelArtifactory, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#consumed_quota_bytes, "consumed_quota_bytes", mut out, mut at, mut comma)
+        json_write(v.r#create_time, "create_time", mut out, mut at, mut comma)
+        json_write_some(v.r#error_description, "error_description", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#proxy, "proxy", mut out, mut at, mut comma)
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        json_write(v.r#url, "url", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelProxy {
+    pub r#credentials: Option<ModelRedactedCredentials> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#registry_type: str,
+    pub r#url: str,
+}
+
+impl std.Json for ModelProxy {
+    fn absent() -> ModelProxy fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelProxy", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelProxy fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelProxy fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelProxy {
+            r#credentials: json_optional<ModelRedactedCredentials>(bytes, offsets, depth, "credentials")?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#registry_type: json_required<str>(bytes, offsets, depth, "registry_type", start)?,
+            r#url: json_required<str>(bytes, offsets, depth, "url", start)?,
+        }
+    }
+    fn to_json(v: ModelProxy, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#credentials, "credentials", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#registry_type, "registry_type", mut out, mut at, mut comma)
+        json_write(v.r#url, "url", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelRedactedCredentials {
+    pub r#access_key: str,
+}
+
+impl std.Json for ModelRedactedCredentials {
+    fn absent() -> ModelRedactedCredentials fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRedactedCredentials", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRedactedCredentials fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRedactedCredentials fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelRedactedCredentials {
+            r#access_key: json_required<str>(bytes, offsets, depth, "access_key", start)?,
+        }
+    }
+    fn to_json(v: ModelRedactedCredentials, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#access_key, "access_key", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelArtifactoryState {
+    Reconciling,
+    Active,
+    Deleted,
+    Error,
+    Unknown(str),
+}
+
+pub fn ModelArtifactoryState.wire(value: ModelArtifactoryState) -> str {
+    match value {
+        .Reconciling => "Reconciling",
+        .Active => "Active",
+        .Deleted => "Deleted",
+        .Error => "Error",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelArtifactoryState {
+    fn to_json(value: ModelArtifactoryState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelArtifactoryState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelArtifactoryState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelArtifactoryState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelArtifactoryState fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Reconciling" => .Reconciling,
+            "Active" => .Active,
+            "Deleted" => .Deleted,
+            "Error" => .Error,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelDeleteArtifactoryResponse {
+}
+
+impl std.Json for ModelDeleteArtifactoryResponse {
+    fn absent() -> ModelDeleteArtifactoryResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteArtifactoryResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteArtifactoryResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteArtifactoryResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteArtifactoryResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteArtifactoryResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelArtifactoryList {
+    pub r#artifactories: Vec<ModelArtifactory>,
+    pub r#next_page_token: Option<str> = .None,
+}
+
+impl std.Json for ModelArtifactoryList {
+    fn absent() -> ModelArtifactoryList fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelArtifactoryList", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelArtifactoryList fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelArtifactoryList fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelArtifactoryList {
+            r#artifactories: json_required<Vec<ModelArtifactory>>(bytes, offsets, depth, "artifactories", start)?,
+            r#next_page_token: json_optional<str>(bytes, offsets, depth, "next_page_token")?,
+        }
+    }
+    fn to_json(v: ModelArtifactoryList, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#artifactories, "artifactories", mut out, mut at, mut comma)
+        json_write_some(v.r#next_page_token, "next_page_token", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelReplicationAdapterList {
+    pub r#next_page_token: Option<str> = .None,
+    pub r#replication_adapters: Vec<ModelReplicationAdapter>,
+}
+
+impl std.Json for ModelReplicationAdapterList {
+    fn absent() -> ModelReplicationAdapterList fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelReplicationAdapterList", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelReplicationAdapterList fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelReplicationAdapterList fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelReplicationAdapterList {
+            r#next_page_token: json_optional<str>(bytes, offsets, depth, "next_page_token")?,
+            r#replication_adapters: json_required<Vec<ModelReplicationAdapter>>(bytes, offsets, depth, "replication_adapters", start)?,
+        }
+    }
+    fn to_json(v: ModelReplicationAdapterList, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#next_page_token, "next_page_token", mut out, mut at, mut comma)
+        json_write(v.r#replication_adapters, "replication_adapters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelReplicationAdapter {
+    pub r#credential_type: ModelReplicationAdapterCredentialType,
+    pub r#display_name: str,
+    pub r#registry_type: str,
+}
+
+impl std.Json for ModelReplicationAdapter {
+    fn absent() -> ModelReplicationAdapter fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelReplicationAdapter", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelReplicationAdapter fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelReplicationAdapter fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelReplicationAdapter {
+            r#credential_type: json_required<ModelReplicationAdapterCredentialType>(bytes, offsets, depth, "credential_type", start)?,
+            r#display_name: json_required<str>(bytes, offsets, depth, "display_name", start)?,
+            r#registry_type: json_required<str>(bytes, offsets, depth, "registry_type", start)?,
+        }
+    }
+    fn to_json(v: ModelReplicationAdapter, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#credential_type, "credential_type", mut out, mut at, mut comma)
+        json_write(v.r#display_name, "display_name", mut out, mut at, mut comma)
+        json_write(v.r#registry_type, "registry_type", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelReplicationAdapterCredentialType {
+    Basic,
+    Oauth,
+    Secret,
+    Unknown(str),
+}
+
+pub fn ModelReplicationAdapterCredentialType.wire(value: ModelReplicationAdapterCredentialType) -> str {
+    match value {
+        .Basic => "basic",
+        .Oauth => "oauth",
+        .Secret => "secret",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelReplicationAdapterCredentialType {
+    fn to_json(value: ModelReplicationAdapterCredentialType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelReplicationAdapterCredentialType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelReplicationAdapterCredentialType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelReplicationAdapterCredentialType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelReplicationAdapterCredentialType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "basic" => .Basic,
+            "oauth" => .Oauth,
+            "secret" => .Secret,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelUpdateProxyRequest {
+    pub r#credentials: Option<ModelCredentials> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#url: Option<str> = .None,
+}
+
+impl std.Json for ModelUpdateProxyRequest {
+    fn absent() -> ModelUpdateProxyRequest fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateProxyRequest", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateProxyRequest fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateProxyRequest fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateProxyRequest {
+            r#credentials: json_optional<ModelCredentials>(bytes, offsets, depth, "credentials")?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#url: json_optional<str>(bytes, offsets, depth, "url")?,
+        }
+    }
+    fn to_json(v: ModelUpdateProxyRequest, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#credentials, "credentials", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write_some(v.r#url, "url", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /v1/projects/{projectId}/regions/{regionId}/artifactories
+pub struct CreateArtifactoryRequest {
+    pub r#project_id: str,
+    pub r#region_id: str,
+    pub r#claim: Option<bool> = .None,
+    pub r#name: str,
+    pub r#proxy: Option<ModelCreateProxyRequest> = .None,
+}
+
+pub fn prepare_create_artifactory(input: CreateArtifactoryRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/regions/{regionId}/artifactories"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{regionId}", escape(input.r#region_id))
+    if input.r#claim is .Some(v) { append_query_param(mut path, "claim", std.json.encode(v)) }
+    let body = "{"
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    if input.r#proxy is .Some(v) { add_member(mut body, "proxy", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateArtifactoryError { BadRequest, Forbidden, NotFound, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit registry.createArtifactory (POST /v1/projects/{projectId}/regions/{regionId}/artifactories)
+pub fn r#create_artifactory(client: Client, input: CreateArtifactoryRequest) -> ModelArtifactory
+    needs { Transport } fails { CreateArtifactoryError } {
+    let req = match (try prepare_create_artifactory(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelArtifactory>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /v1/projects/{projectId}/regions/{regionId}/artifactories/{artifactoryId}
+pub struct DeleteArtifactoryRequest {
+    pub r#project_id: str,
+    pub r#region_id: str,
+    pub r#artifactory_id: str,
+}
+
+pub fn prepare_delete_artifactory(input: DeleteArtifactoryRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/regions/{regionId}/artifactories/{artifactoryId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{regionId}", escape(input.r#region_id))
+    if input.r#artifactory_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{artifactoryId}", escape(input.r#artifactory_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteArtifactoryError { BadRequest, Forbidden, NotFound, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit registry.deleteArtifactory (DELETE /v1/projects/{projectId}/regions/{regionId}/artifactories/{artifactoryId})
+pub fn r#delete_artifactory(client: Client, input: DeleteArtifactoryRequest) -> ModelDeleteArtifactoryResponse
+    needs { Transport } fails { DeleteArtifactoryError } {
+    let req = match (try prepare_delete_artifactory(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteArtifactoryResponse>("{}")? } else { std.json.decode<ModelDeleteArtifactoryResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/projects/{projectId}/regions/{regionId}/artifactories/{artifactoryId}
+pub struct GetArtifactoryRequest {
+    pub r#project_id: str,
+    pub r#region_id: str,
+    pub r#artifactory_id: str,
+}
+
+pub fn prepare_get_artifactory(input: GetArtifactoryRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/regions/{regionId}/artifactories/{artifactoryId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{regionId}", escape(input.r#region_id))
+    if input.r#artifactory_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{artifactoryId}", escape(input.r#artifactory_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetArtifactoryError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit registry.getArtifactory (GET /v1/projects/{projectId}/regions/{regionId}/artifactories/{artifactoryId})
+pub fn r#get_artifactory(client: Client, input: GetArtifactoryRequest) -> ModelArtifactory
+    needs { Transport } fails { GetArtifactoryError } {
+    let req = match (try prepare_get_artifactory(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelArtifactory>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/projects/{projectId}/regions/{regionId}/artifactories
+pub struct ListArtifactoriesRequest {
+    pub r#project_id: str,
+    pub r#region_id: str,
+    pub r#page_size: Option<i32> = .None,
+    pub r#next_page_token: Option<str> = .None,
+}
+
+pub fn prepare_list_artifactories(input: ListArtifactoriesRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/regions/{regionId}/artifactories"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{regionId}", escape(input.r#region_id))
+    if input.r#page_size is .Some(v) { append_query_param(mut path, "page_size", std.json.encode(v)) }
+    if input.r#next_page_token is .Some(v) { append_query_param(mut path, "next_page_token", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListArtifactoriesError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit registry.listArtifactories (GET /v1/projects/{projectId}/regions/{regionId}/artifactories)
+pub fn r#list_artifactories(client: Client, input: ListArtifactoriesRequest) -> ModelArtifactoryList
+    needs { Transport } fails { ListArtifactoriesError } {
+    let req = match (try prepare_list_artifactories(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelArtifactoryList>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/projects/{projectId}/regions/{regionId}/replication/adapters
+pub struct ListReplicationAdaptersRequest {
+    pub r#project_id: str,
+    pub r#region_id: str,
+}
+
+pub fn prepare_list_replication_adapters(input: ListReplicationAdaptersRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/regions/{regionId}/replication/adapters"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{regionId}", escape(input.r#region_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListReplicationAdaptersError { BadRequest, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit registry.listReplicationAdapters (GET /v1/projects/{projectId}/regions/{regionId}/replication/adapters)
+pub fn r#list_replication_adapters(client: Client, input: ListReplicationAdaptersRequest) -> ModelReplicationAdapterList
+    needs { Transport } fails { ListReplicationAdaptersError } {
+    let req = match (try prepare_list_replication_adapters(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelReplicationAdapterList>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /v1/projects/{projectId}/regions/{regionId}/artifactories/{artifactoryId}
+pub struct PatchArtifactoryRequest {
+    pub r#project_id: str,
+    pub r#region_id: str,
+    pub r#artifactory_id: str,
+    pub r#proxy: Option<ModelUpdateProxyRequest> = .None,
+}
+
+pub fn prepare_patch_artifactory(input: PatchArtifactoryRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/regions/{regionId}/artifactories/{artifactoryId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{regionId}", escape(input.r#region_id))
+    if input.r#artifactory_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{artifactoryId}", escape(input.r#artifactory_id))
+    let body = "{"
+    if input.r#proxy is .Some(v) { add_member(mut body, "proxy", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PatchArtifactoryError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit registry.patchArtifactory (PATCH /v1/projects/{projectId}/regions/{regionId}/artifactories/{artifactoryId})
+pub fn r#patch_artifactory(client: Client, input: PatchArtifactoryRequest) -> ModelArtifactory
+    needs { Transport } fails { PatchArtifactoryError } {
+    let req = match (try prepare_patch_artifactory(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelArtifactory>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

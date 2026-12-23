@@ -1,0 +1,711 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace dokploy.ai
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelAnalyzeAiLogsRequestContext {
+    Build,
+    Runtime,
+    Unknown(str),
+}
+
+pub fn ModelAnalyzeAiLogsRequestContext.wire(value: ModelAnalyzeAiLogsRequestContext) -> str {
+    match value {
+        .Build => "build",
+        .Runtime => "runtime",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelAnalyzeAiLogsRequestContext {
+    fn to_json(value: ModelAnalyzeAiLogsRequestContext, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAnalyzeAiLogsRequestContext fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelAnalyzeAiLogsRequestContext fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAnalyzeAiLogsRequestContext", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAnalyzeAiLogsRequestContext fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "build" => .Build,
+            "runtime" => .Runtime,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelDeployAiRequestDomainsItem {
+    pub r#host: str,
+    pub r#port: f64,
+    pub r#service_name: str,
+}
+
+impl std.Json for ModelDeployAiRequestDomainsItem {
+    fn absent() -> ModelDeployAiRequestDomainsItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeployAiRequestDomainsItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeployAiRequestDomainsItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeployAiRequestDomainsItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeployAiRequestDomainsItem {
+            r#host: json_required<str>(bytes, offsets, depth, "host", start)?,
+            r#port: json_required<f64>(bytes, offsets, depth, "port", start)?,
+            r#service_name: json_required<str>(bytes, offsets, depth, "serviceName", start)?,
+        }
+    }
+    fn to_json(v: ModelDeployAiRequestDomainsItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#host, "host", mut out, mut at, mut comma)
+        json_write(v.r#port, "port", mut out, mut at, mut comma)
+        json_write(v.r#service_name, "serviceName", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeployAiRequestConfigFilesItem {
+    pub r#file_path: str,
+    pub r#content: str,
+}
+
+impl std.Json for ModelDeployAiRequestConfigFilesItem {
+    fn absent() -> ModelDeployAiRequestConfigFilesItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeployAiRequestConfigFilesItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeployAiRequestConfigFilesItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeployAiRequestConfigFilesItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeployAiRequestConfigFilesItem {
+            r#file_path: json_required<str>(bytes, offsets, depth, "filePath", start)?,
+            r#content: json_required<str>(bytes, offsets, depth, "content", start)?,
+        }
+    }
+    fn to_json(v: ModelDeployAiRequestConfigFilesItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#file_path, "filePath", mut out, mut at, mut comma)
+        json_write(v.r#content, "content", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSaveAiCustomProvidersRequestProvidersItem {
+    pub r#name: str,
+    pub r#api_url: str,
+}
+
+impl std.Json for ModelSaveAiCustomProvidersRequestProvidersItem {
+    fn absent() -> ModelSaveAiCustomProvidersRequestProvidersItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSaveAiCustomProvidersRequestProvidersItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSaveAiCustomProvidersRequestProvidersItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSaveAiCustomProvidersRequestProvidersItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSaveAiCustomProvidersRequestProvidersItem {
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#api_url: json_required<str>(bytes, offsets, depth, "apiUrl", start)?,
+        }
+    }
+    fn to_json(v: ModelSaveAiCustomProvidersRequestProvidersItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#api_url, "apiUrl", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /ai.analyzeLogs
+pub struct AnalyzeAiLogsRequest {
+    pub r#ai_id: str,
+    pub r#logs: str,
+    pub r#context: ModelAnalyzeAiLogsRequestContext,
+}
+
+pub fn prepare_analyze_ai_logs(input: AnalyzeAiLogsRequest) -> Request {
+    let path = "/ai.analyzeLogs"
+    let body = "{"
+    add_member(mut body, "aiId", std.json.encode(input.r#ai_id))
+    add_member(mut body, "logs", std.json.encode(input.r#logs))
+    add_member(mut body, "context", std.json.encode(input.r#context))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum AnalyzeAiLogsError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy ai.analyzeAiLogs (POST /ai.analyzeLogs)
+pub fn r#analyze_ai_logs(client: Client, input: AnalyzeAiLogsRequest) -> std.json.Value
+    needs { Transport } fails { AnalyzeAiLogsError } {
+    let req = prepare_analyze_ai_logs(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /ai.create
+pub struct CreateAiRequest {
+    pub r#name: str,
+    pub r#api_url: str,
+    pub r#api_key: str,
+    pub r#model: str,
+    pub r#is_enabled: bool,
+}
+
+pub fn prepare_create_ai(input: CreateAiRequest) -> Request {
+    let path = "/ai.create"
+    let body = "{"
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    add_member(mut body, "apiUrl", std.json.encode(input.r#api_url))
+    add_member(mut body, "apiKey", std.json.encode(input.r#api_key))
+    add_member(mut body, "model", std.json.encode(input.r#model))
+    add_member(mut body, "isEnabled", std.json.encode(input.r#is_enabled))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateAiError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy ai.createAi (POST /ai.create)
+pub fn r#create_ai(client: Client, input: CreateAiRequest) -> std.json.Value
+    needs { Transport } fails { CreateAiError } {
+    let req = prepare_create_ai(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /ai.delete
+pub struct DeleteAiRequest {
+    pub r#ai_id: str,
+}
+
+pub fn prepare_delete_ai(input: DeleteAiRequest) -> Request {
+    let path = "/ai.delete"
+    let body = "{"
+    add_member(mut body, "aiId", std.json.encode(input.r#ai_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteAiError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy ai.deleteAi (POST /ai.delete)
+pub fn r#delete_ai(client: Client, input: DeleteAiRequest) -> std.json.Value
+    needs { Transport } fails { DeleteAiError } {
+    let req = prepare_delete_ai(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /ai.deploy
+pub struct DeployAiRequest {
+    pub r#environment_id: str,
+    pub r#id: str,
+    pub r#docker_compose: str,
+    pub r#env_variables: str,
+    pub r#server_id: Option<str> = .None,
+    pub r#name: str,
+    pub r#description: str,
+    pub r#domains: Option<Vec<ModelDeployAiRequestDomainsItem>> = .None,
+    pub r#config_files: Option<Vec<ModelDeployAiRequestConfigFilesItem>> = .None,
+}
+
+pub fn prepare_deploy_ai(input: DeployAiRequest) -> Request {
+    let path = "/ai.deploy"
+    let body = "{"
+    add_member(mut body, "environmentId", std.json.encode(input.r#environment_id))
+    add_member(mut body, "id", std.json.encode(input.r#id))
+    add_member(mut body, "dockerCompose", std.json.encode(input.r#docker_compose))
+    add_member(mut body, "envVariables", std.json.encode(input.r#env_variables))
+    if input.r#server_id is .Some(v) { add_member(mut body, "serverId", std.json.encode(v)) }
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    add_member(mut body, "description", std.json.encode(input.r#description))
+    if input.r#domains is .Some(v) { add_member(mut body, "domains", std.json.encode(v)) }
+    if input.r#config_files is .Some(v) { add_member(mut body, "configFiles", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeployAiError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy ai.deployAi (POST /ai.deploy)
+pub fn r#deploy_ai(client: Client, input: DeployAiRequest) -> std.json.Value
+    needs { Transport } fails { DeployAiError } {
+    let req = prepare_deploy_ai(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /ai.one
+pub struct GetAiRequest {
+    pub r#ai_id: str,
+}
+
+pub fn prepare_get_ai(input: GetAiRequest) -> Request {
+    let path = "/ai.one"
+    append_query_param(mut path, "aiId", input.r#ai_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetAiError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy ai.getAi (GET /ai.one)
+pub fn r#get_ai(client: Client, input: GetAiRequest) -> std.json.Value
+    needs { Transport } fails { GetAiError } {
+    let req = prepare_get_ai(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /ai.getCustomProviders
+pub struct GetAiCustomProvidersRequest {
+}
+
+pub fn prepare_get_ai_custom_providers(input: GetAiCustomProvidersRequest) -> Request {
+    let path = "/ai.getCustomProviders"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetAiCustomProvidersError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy ai.getAiCustomProviders (GET /ai.getCustomProviders)
+pub fn r#get_ai_custom_providers(client: Client, input: GetAiCustomProvidersRequest) -> std.json.Value
+    needs { Transport } fails { GetAiCustomProvidersError } {
+    let req = prepare_get_ai_custom_providers(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /ai.getEnabledProviders
+pub struct GetAiEnabledProvidersRequest {
+}
+
+pub fn prepare_get_ai_enabled_providers(input: GetAiEnabledProvidersRequest) -> Request {
+    let path = "/ai.getEnabledProviders"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetAiEnabledProvidersError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy ai.getAiEnabledProviders (GET /ai.getEnabledProviders)
+pub fn r#get_ai_enabled_providers(client: Client, input: GetAiEnabledProvidersRequest) -> std.json.Value
+    needs { Transport } fails { GetAiEnabledProvidersError } {
+    let req = prepare_get_ai_enabled_providers(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /ai.getModels
+pub struct GetAiModelsRequest {
+    pub r#api_url: str,
+    pub r#api_key: str,
+    pub r#ai_id: Option<str> = .None,
+}
+
+pub fn prepare_get_ai_models(input: GetAiModelsRequest) -> Request {
+    let path = "/ai.getModels"
+    append_query_param(mut path, "apiUrl", input.r#api_url)
+    append_query_param(mut path, "apiKey", input.r#api_key)
+    if input.r#ai_id is .Some(v) { append_query_param(mut path, "aiId", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetAiModelsError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy ai.getAiModels (GET /ai.getModels)
+pub fn r#get_ai_models(client: Client, input: GetAiModelsRequest) -> std.json.Value
+    needs { Transport } fails { GetAiModelsError } {
+    let req = prepare_get_ai_models(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /ai.getAll
+pub struct ListAisRequest {
+}
+
+pub fn prepare_list_ais(input: ListAisRequest) -> Request {
+    let path = "/ai.getAll"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListAisError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy ai.listAis (GET /ai.getAll)
+pub fn r#list_ais(client: Client, input: ListAisRequest) -> std.json.Value
+    needs { Transport } fails { ListAisError } {
+    let req = prepare_list_ais(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /ai.saveCustomProviders
+pub struct SaveAiCustomProvidersRequest {
+    pub r#providers: Vec<ModelSaveAiCustomProvidersRequestProvidersItem>,
+}
+
+pub fn prepare_save_ai_custom_providers(input: SaveAiCustomProvidersRequest) -> Request {
+    let path = "/ai.saveCustomProviders"
+    let body = "{"
+    add_member(mut body, "providers", std.json.encode(input.r#providers))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum SaveAiCustomProvidersError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy ai.saveAiCustomProviders (POST /ai.saveCustomProviders)
+pub fn r#save_ai_custom_providers(client: Client, input: SaveAiCustomProvidersRequest) -> std.json.Value
+    needs { Transport } fails { SaveAiCustomProvidersError } {
+    let req = prepare_save_ai_custom_providers(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /ai.suggest
+pub struct SuggestAiRequest {
+    pub r#ai_id: str,
+    pub r#input: str,
+    pub r#server_id: Option<str> = .None,
+}
+
+pub fn prepare_suggest_ai(input: SuggestAiRequest) -> Request {
+    let path = "/ai.suggest"
+    let body = "{"
+    add_member(mut body, "aiId", std.json.encode(input.r#ai_id))
+    add_member(mut body, "input", std.json.encode(input.r#input))
+    if input.r#server_id is .Some(v) { add_member(mut body, "serverId", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum SuggestAiError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy ai.suggestAi (POST /ai.suggest)
+pub fn r#suggest_ai(client: Client, input: SuggestAiRequest) -> std.json.Value
+    needs { Transport } fails { SuggestAiError } {
+    let req = prepare_suggest_ai(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /ai.testConnection
+pub struct TestAiConnectionRequest {
+    pub r#api_url: str,
+    pub r#api_key: str,
+    pub r#model: str,
+    pub r#ai_id: Option<str> = .None,
+}
+
+pub fn prepare_test_ai_connection(input: TestAiConnectionRequest) -> Request {
+    let path = "/ai.testConnection"
+    let body = "{"
+    add_member(mut body, "apiUrl", std.json.encode(input.r#api_url))
+    add_member(mut body, "apiKey", std.json.encode(input.r#api_key))
+    add_member(mut body, "model", std.json.encode(input.r#model))
+    if input.r#ai_id is .Some(v) { add_member(mut body, "aiId", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum TestAiConnectionError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy ai.testAiConnection (POST /ai.testConnection)
+pub fn r#test_ai_connection(client: Client, input: TestAiConnectionRequest) -> std.json.Value
+    needs { Transport } fails { TestAiConnectionError } {
+    let req = prepare_test_ai_connection(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /ai.update
+pub struct UpdateAiRequest {
+    pub r#ai_id: str,
+    pub r#name: Option<str> = .None,
+    pub r#api_url: Option<str> = .None,
+    pub r#api_key: Option<str> = .None,
+    pub r#model: Option<str> = .None,
+    pub r#is_enabled: Option<bool> = .None,
+    pub r#created_at: Option<str> = .None,
+}
+
+pub fn prepare_update_ai(input: UpdateAiRequest) -> Request {
+    let path = "/ai.update"
+    let body = "{"
+    add_member(mut body, "aiId", std.json.encode(input.r#ai_id))
+    if input.r#name is .Some(v) { add_member(mut body, "name", std.json.encode(v)) }
+    if input.r#api_url is .Some(v) { add_member(mut body, "apiUrl", std.json.encode(v)) }
+    if input.r#api_key is .Some(v) { add_member(mut body, "apiKey", std.json.encode(v)) }
+    if input.r#model is .Some(v) { add_member(mut body, "model", std.json.encode(v)) }
+    if input.r#is_enabled is .Some(v) { add_member(mut body, "isEnabled", std.json.encode(v)) }
+    if input.r#created_at is .Some(v) { add_member(mut body, "createdAt", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateAiError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy ai.updateAi (POST /ai.update)
+pub fn r#update_ai(client: Client, input: UpdateAiRequest) -> std.json.Value
+    needs { Transport } fails { UpdateAiError } {
+    let req = prepare_update_ai(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

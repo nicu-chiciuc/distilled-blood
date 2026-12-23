@@ -1,0 +1,458 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace starburst_galaxy.column_mask
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelColumnMaskType {
+    Any,
+    Integer,
+    Boolean,
+    Date,
+    Decimal,
+    Real,
+    Double,
+    Timestamp,
+    Timestampwithtimezone,
+    Time,
+    Timewithtimezone,
+    Varbinary,
+    Varchar,
+    Unknown(str),
+}
+
+pub fn ModelColumnMaskType.wire(value: ModelColumnMaskType) -> str {
+    match value {
+        .Any => "Any",
+        .Integer => "Integer",
+        .Boolean => "Boolean",
+        .Date => "Date",
+        .Decimal => "Decimal",
+        .Real => "Real",
+        .Double => "Double",
+        .Timestamp => "Timestamp",
+        .Timestampwithtimezone => "TimestampWithTimeZone",
+        .Time => "Time",
+        .Timewithtimezone => "TimeWithTimeZone",
+        .Varbinary => "Varbinary",
+        .Varchar => "Varchar",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelColumnMaskType {
+    fn to_json(value: ModelColumnMaskType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelColumnMaskType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelColumnMaskType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelColumnMaskType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelColumnMaskType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Any" => .Any,
+            "Integer" => .Integer,
+            "Boolean" => .Boolean,
+            "Date" => .Date,
+            "Decimal" => .Decimal,
+            "Real" => .Real,
+            "Double" => .Double,
+            "Timestamp" => .Timestamp,
+            "TimestampWithTimeZone" => .Timestampwithtimezone,
+            "Time" => .Time,
+            "TimeWithTimeZone" => .Timewithtimezone,
+            "Varbinary" => .Varbinary,
+            "Varchar" => .Varchar,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelColumnMask {
+    pub r#sync_token: str,
+    pub r#column_mask_id: str,
+    pub r#name: str,
+    pub r#expression: str,
+    pub r#column_mask_type: ModelColumnMaskType,
+    pub r#description: str,
+    pub r#created: str,
+    pub r#modified: str,
+}
+
+impl std.Json for ModelColumnMask {
+    fn absent() -> ModelColumnMask fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelColumnMask", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelColumnMask fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelColumnMask fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelColumnMask {
+            r#sync_token: json_required<str>(bytes, offsets, depth, "syncToken", start)?,
+            r#column_mask_id: json_required<str>(bytes, offsets, depth, "columnMaskId", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#expression: json_required<str>(bytes, offsets, depth, "expression", start)?,
+            r#column_mask_type: json_required<ModelColumnMaskType>(bytes, offsets, depth, "columnMaskType", start)?,
+            r#description: json_required<str>(bytes, offsets, depth, "description", start)?,
+            r#created: json_required<str>(bytes, offsets, depth, "created", start)?,
+            r#modified: json_required<str>(bytes, offsets, depth, "modified", start)?,
+        }
+    }
+    fn to_json(v: ModelColumnMask, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#sync_token, "syncToken", mut out, mut at, mut comma)
+        json_write(v.r#column_mask_id, "columnMaskId", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#expression, "expression", mut out, mut at, mut comma)
+        json_write(v.r#column_mask_type, "columnMaskType", mut out, mut at, mut comma)
+        json_write(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#created, "created", mut out, mut at, mut comma)
+        json_write(v.r#modified, "modified", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteColumnMaskResponse {
+}
+
+impl std.Json for ModelDeleteColumnMaskResponse {
+    fn absent() -> ModelDeleteColumnMaskResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteColumnMaskResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteColumnMaskResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteColumnMaskResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteColumnMaskResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteColumnMaskResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPaginatedColumnMask {
+    pub r#next_page_token: Option<str> = .None,
+    pub r#result: Option<Vec<ModelColumnMask>> = .None,
+}
+
+impl std.Json for ModelPaginatedColumnMask {
+    fn absent() -> ModelPaginatedColumnMask fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPaginatedColumnMask", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPaginatedColumnMask fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPaginatedColumnMask fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPaginatedColumnMask {
+            r#next_page_token: json_optional<str>(bytes, offsets, depth, "nextPageToken")?,
+            r#result: json_optional<Vec<ModelColumnMask>>(bytes, offsets, depth, "result")?,
+        }
+    }
+    fn to_json(v: ModelPaginatedColumnMask, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#next_page_token, "nextPageToken", mut out, mut at, mut comma)
+        json_write_some(v.r#result, "result", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /public/api/v1/columnMask
+pub struct CreateColumnMaskRequest {
+    pub r#validate_only: Option<bool> = .None,
+    pub r#name: str,
+    pub r#expression: str,
+    pub r#column_mask_type: ModelColumnMaskType,
+    pub r#description: str,
+}
+
+pub fn prepare_create_column_mask(input: CreateColumnMaskRequest) -> Request {
+    let path = "/public/api/v1/columnMask"
+    if input.r#validate_only is .Some(v) { append_query_param(mut path, "validateOnly", std.json.encode(v)) }
+    let body = "{"
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    add_member(mut body, "expression", std.json.encode(input.r#expression))
+    add_member(mut body, "columnMaskType", std.json.encode(input.r#column_mask_type))
+    add_member(mut body, "description", std.json.encode(input.r#description))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateColumnMaskError { BadRequest, Forbidden, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy column_mask.createColumnMask (POST /public/api/v1/columnMask)
+pub fn r#create_column_mask(client: Client, input: CreateColumnMaskRequest) -> ModelColumnMask
+    needs { Transport } fails { CreateColumnMaskError } {
+    let req = prepare_create_column_mask(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelColumnMask>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /public/api/v1/columnMask/{columnMaskId}
+pub struct DeleteColumnMaskRequest {
+    pub r#column_mask_id: str,
+    pub r#validate_only: Option<bool> = .None,
+}
+
+pub fn prepare_delete_column_mask(input: DeleteColumnMaskRequest) -> Request fails { TransportError } {
+    let path = "/public/api/v1/columnMask/{columnMaskId}"
+    if input.r#column_mask_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{columnMaskId}", escape(input.r#column_mask_id))
+    if input.r#validate_only is .Some(v) { append_query_param(mut path, "validateOnly", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteColumnMaskError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy column_mask.deleteColumnMask (DELETE /public/api/v1/columnMask/{columnMaskId})
+pub fn r#delete_column_mask(client: Client, input: DeleteColumnMaskRequest) -> ModelDeleteColumnMaskResponse
+    needs { Transport } fails { DeleteColumnMaskError } {
+    let req = match (try prepare_delete_column_mask(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteColumnMaskResponse>("{}")? } else { std.json.decode<ModelDeleteColumnMaskResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /public/api/v1/columnMask/{columnMaskId}
+pub struct GetColumnMaskRequest {
+    pub r#column_mask_id: str,
+}
+
+pub fn prepare_get_column_mask(input: GetColumnMaskRequest) -> Request fails { TransportError } {
+    let path = "/public/api/v1/columnMask/{columnMaskId}"
+    if input.r#column_mask_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{columnMaskId}", escape(input.r#column_mask_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetColumnMaskError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy column_mask.getColumnMask (GET /public/api/v1/columnMask/{columnMaskId})
+pub fn r#get_column_mask(client: Client, input: GetColumnMaskRequest) -> ModelColumnMask
+    needs { Transport } fails { GetColumnMaskError } {
+    let req = match (try prepare_get_column_mask(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelColumnMask>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /public/api/v1/columnMask
+pub struct ListColumnMasksRequest {
+    pub r#page_token: Option<str> = .None,
+    pub r#page_size: Option<i32> = .None,
+}
+
+pub fn prepare_list_column_masks(input: ListColumnMasksRequest) -> Request {
+    let path = "/public/api/v1/columnMask"
+    if input.r#page_token is .Some(v) { append_query_param(mut path, "pageToken", v) }
+    if input.r#page_size is .Some(v) { append_query_param(mut path, "pageSize", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListColumnMasksError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy column_mask.listColumnMasks (GET /public/api/v1/columnMask)
+pub fn r#list_column_masks(client: Client, input: ListColumnMasksRequest) -> ModelPaginatedColumnMask
+    needs { Transport } fails { ListColumnMasksError } {
+    let req = prepare_list_column_masks(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPaginatedColumnMask>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /public/api/v1/columnMask/{columnMaskId}
+pub struct UpdateColumnMaskRequest {
+    pub r#column_mask_id: str,
+    pub r#validate_only: Option<bool> = .None,
+    pub r#name: Option<str> = .None,
+    pub r#expression: Option<str> = .None,
+    pub r#column_mask_type: Option<ModelColumnMaskType> = .None,
+    pub r#description: Option<str> = .None,
+}
+
+pub fn prepare_update_column_mask(input: UpdateColumnMaskRequest) -> Request fails { TransportError } {
+    let path = "/public/api/v1/columnMask/{columnMaskId}"
+    if input.r#column_mask_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{columnMaskId}", escape(input.r#column_mask_id))
+    if input.r#validate_only is .Some(v) { append_query_param(mut path, "validateOnly", std.json.encode(v)) }
+    let body = "{"
+    if input.r#name is .Some(v) { add_member(mut body, "name", std.json.encode(v)) }
+    if input.r#expression is .Some(v) { add_member(mut body, "expression", std.json.encode(v)) }
+    if input.r#column_mask_type is .Some(v) { add_member(mut body, "columnMaskType", std.json.encode(v)) }
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateColumnMaskError { BadRequest, Forbidden, NotFound, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy column_mask.updateColumnMask (PATCH /public/api/v1/columnMask/{columnMaskId})
+pub fn r#update_column_mask(client: Client, input: UpdateColumnMaskRequest) -> ModelColumnMask
+    needs { Transport } fails { UpdateColumnMaskError } {
+    let req = match (try prepare_update_column_mask(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelColumnMask>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

@@ -1,0 +1,821 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace e2b.webhooks
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelWebhookCreation {
+    pub r#id: str,
+    pub r#name: str,
+    pub r#created_at: str,
+    pub r#team_id: str,
+    pub r#url: str,
+    pub r#enabled: bool,
+    pub r#events: Vec<str>,
+}
+
+impl std.Json for ModelWebhookCreation {
+    fn absent() -> ModelWebhookCreation fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWebhookCreation", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWebhookCreation fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWebhookCreation fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWebhookCreation {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "createdAt", start)?,
+            r#team_id: json_required<str>(bytes, offsets, depth, "teamId", start)?,
+            r#url: json_required<str>(bytes, offsets, depth, "url", start)?,
+            r#enabled: json_required<bool>(bytes, offsets, depth, "enabled", start)?,
+            r#events: json_required<Vec<str>>(bytes, offsets, depth, "events", start)?,
+        }
+    }
+    fn to_json(v: ModelWebhookCreation, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write(v.r#team_id, "teamId", mut out, mut at, mut comma)
+        json_write(v.r#url, "url", mut out, mut at, mut comma)
+        json_write(v.r#enabled, "enabled", mut out, mut at, mut comma)
+        json_write(v.r#events, "events", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteWebhookResponse {
+}
+
+impl std.Json for ModelDeleteWebhookResponse {
+    fn absent() -> ModelDeleteWebhookResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteWebhookResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteWebhookResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteWebhookResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteWebhookResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteWebhookResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelWebhookDetail {
+    pub r#id: str,
+    pub r#team_id: str,
+    pub r#name: str,
+    pub r#created_at: str,
+    pub r#url: str,
+    pub r#enabled: bool,
+    pub r#events: Vec<str>,
+}
+
+impl std.Json for ModelWebhookDetail {
+    fn absent() -> ModelWebhookDetail fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWebhookDetail", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWebhookDetail fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWebhookDetail fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWebhookDetail {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#team_id: json_required<str>(bytes, offsets, depth, "teamId", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "createdAt", start)?,
+            r#url: json_required<str>(bytes, offsets, depth, "url", start)?,
+            r#enabled: json_required<bool>(bytes, offsets, depth, "enabled", start)?,
+            r#events: json_required<Vec<str>>(bytes, offsets, depth, "events", start)?,
+        }
+    }
+    fn to_json(v: ModelWebhookDetail, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#team_id, "teamId", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write(v.r#url, "url", mut out, mut at, mut comma)
+        json_write(v.r#enabled, "enabled", mut out, mut at, mut comma)
+        json_write(v.r#events, "events", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelWebhookDeliveryStats {
+    pub r#buckets: Vec<ModelWebhookDeliveryStatsBucket>,
+    pub r#total: i32,
+    pub r#failed: i32,
+    pub r#duration_ms: ModelWebhookDeliveryDurationStats,
+}
+
+impl std.Json for ModelWebhookDeliveryStats {
+    fn absent() -> ModelWebhookDeliveryStats fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWebhookDeliveryStats", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWebhookDeliveryStats fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWebhookDeliveryStats fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWebhookDeliveryStats {
+            r#buckets: json_required<Vec<ModelWebhookDeliveryStatsBucket>>(bytes, offsets, depth, "buckets", start)?,
+            r#total: json_required<i32>(bytes, offsets, depth, "total", start)?,
+            r#failed: json_required<i32>(bytes, offsets, depth, "failed", start)?,
+            r#duration_ms: json_required<ModelWebhookDeliveryDurationStats>(bytes, offsets, depth, "durationMs", start)?,
+        }
+    }
+    fn to_json(v: ModelWebhookDeliveryStats, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#buckets, "buckets", mut out, mut at, mut comma)
+        json_write(v.r#total, "total", mut out, mut at, mut comma)
+        json_write(v.r#failed, "failed", mut out, mut at, mut comma)
+        json_write(v.r#duration_ms, "durationMs", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelWebhookDeliveryStatsBucket {
+    pub r#timestamp: str,
+    pub r#total: i32,
+    pub r#failed: i32,
+    pub r#duration_ms: ModelWebhookDeliveryDurationStats,
+}
+
+impl std.Json for ModelWebhookDeliveryStatsBucket {
+    fn absent() -> ModelWebhookDeliveryStatsBucket fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWebhookDeliveryStatsBucket", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWebhookDeliveryStatsBucket fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWebhookDeliveryStatsBucket fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWebhookDeliveryStatsBucket {
+            r#timestamp: json_required<str>(bytes, offsets, depth, "timestamp", start)?,
+            r#total: json_required<i32>(bytes, offsets, depth, "total", start)?,
+            r#failed: json_required<i32>(bytes, offsets, depth, "failed", start)?,
+            r#duration_ms: json_required<ModelWebhookDeliveryDurationStats>(bytes, offsets, depth, "durationMs", start)?,
+        }
+    }
+    fn to_json(v: ModelWebhookDeliveryStatsBucket, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#timestamp, "timestamp", mut out, mut at, mut comma)
+        json_write(v.r#total, "total", mut out, mut at, mut comma)
+        json_write(v.r#failed, "failed", mut out, mut at, mut comma)
+        json_write(v.r#duration_ms, "durationMs", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelWebhookDeliveryDurationStats {
+    pub r#minimum: f64,
+    pub r#average: f64,
+    pub r#maximum: f64,
+}
+
+impl std.Json for ModelWebhookDeliveryDurationStats {
+    fn absent() -> ModelWebhookDeliveryDurationStats fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWebhookDeliveryDurationStats", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWebhookDeliveryDurationStats fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWebhookDeliveryDurationStats fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWebhookDeliveryDurationStats {
+            r#minimum: json_required<f64>(bytes, offsets, depth, "minimum", start)?,
+            r#average: json_required<f64>(bytes, offsets, depth, "average", start)?,
+            r#maximum: json_required<f64>(bytes, offsets, depth, "maximum", start)?,
+        }
+    }
+    fn to_json(v: ModelWebhookDeliveryDurationStats, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#minimum, "minimum", mut out, mut at, mut comma)
+        json_write(v.r#average, "average", mut out, mut at, mut comma)
+        json_write(v.r#maximum, "maximum", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelListWebhookDeliveriesRequestDeliveryStatusItem {
+    Success,
+    Failed,
+    Unknown(str),
+}
+
+pub fn ModelListWebhookDeliveriesRequestDeliveryStatusItem.wire(value: ModelListWebhookDeliveriesRequestDeliveryStatusItem) -> str {
+    match value {
+        .Success => "success",
+        .Failed => "failed",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelListWebhookDeliveriesRequestDeliveryStatusItem {
+    fn to_json(value: ModelListWebhookDeliveriesRequestDeliveryStatusItem, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListWebhookDeliveriesRequestDeliveryStatusItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelListWebhookDeliveriesRequestDeliveryStatusItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListWebhookDeliveriesRequestDeliveryStatusItem", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListWebhookDeliveriesRequestDeliveryStatusItem fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "success" => .Success,
+            "failed" => .Failed,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelWebhookDeliveriesListPayload {
+    pub r#data: Vec<ModelWebhookDeliveryGroup>,
+    pub r#next_cursor: Option<str>,
+}
+
+impl std.Json for ModelWebhookDeliveriesListPayload {
+    fn absent() -> ModelWebhookDeliveriesListPayload fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWebhookDeliveriesListPayload", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWebhookDeliveriesListPayload fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWebhookDeliveriesListPayload fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWebhookDeliveriesListPayload {
+            r#data: json_required<Vec<ModelWebhookDeliveryGroup>>(bytes, offsets, depth, "data", start)?,
+            r#next_cursor: json_required<Option<str>>(bytes, offsets, depth, "nextCursor", start)?,
+        }
+    }
+    fn to_json(v: ModelWebhookDeliveriesListPayload, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#data, "data", mut out, mut at, mut comma)
+        json_write(v.r#next_cursor, "nextCursor", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelWebhookDeliveryGroup {
+    pub r#event_id: str,
+    pub r#event_type: str,
+    pub r#sandbox_id: str,
+    pub r#attempts: Vec<ModelWebhookDelivery>,
+}
+
+impl std.Json for ModelWebhookDeliveryGroup {
+    fn absent() -> ModelWebhookDeliveryGroup fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWebhookDeliveryGroup", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWebhookDeliveryGroup fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWebhookDeliveryGroup fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWebhookDeliveryGroup {
+            r#event_id: json_required<str>(bytes, offsets, depth, "eventId", start)?,
+            r#event_type: json_required<str>(bytes, offsets, depth, "eventType", start)?,
+            r#sandbox_id: json_required<str>(bytes, offsets, depth, "sandboxId", start)?,
+            r#attempts: json_required<Vec<ModelWebhookDelivery>>(bytes, offsets, depth, "attempts", start)?,
+        }
+    }
+    fn to_json(v: ModelWebhookDeliveryGroup, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#event_id, "eventId", mut out, mut at, mut comma)
+        json_write(v.r#event_type, "eventType", mut out, mut at, mut comma)
+        json_write(v.r#sandbox_id, "sandboxId", mut out, mut at, mut comma)
+        json_write(v.r#attempts, "attempts", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelWebhookDelivery {
+    pub r#id: str,
+    pub r#team_id: str,
+    pub r#webhook_id: str,
+    pub r#event_id: str,
+    pub r#sandbox_id: str,
+    pub r#event_type: str,
+    pub r#status: ModelWebhookDeliveryStatus,
+    pub r#duration_ms: i32,
+    pub r#request_body: str,
+    pub r#request_headers: str,
+    pub r#request_url: str,
+    pub r#response_body: Option<Option<str>> = .None,
+    pub r#response_headers: Option<Option<str>> = .None,
+    pub r#response_http_status_code: Option<Option<i32>> = .None,
+    pub r#error_class: Option<ModelWebhookDeliveryErrorClass>,
+    pub r#error_message: Option<Option<str>> = .None,
+    pub r#timestamp: str,
+}
+
+impl std.Json for ModelWebhookDelivery {
+    fn absent() -> ModelWebhookDelivery fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWebhookDelivery", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWebhookDelivery fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWebhookDelivery fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWebhookDelivery {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#team_id: json_required<str>(bytes, offsets, depth, "teamId", start)?,
+            r#webhook_id: json_required<str>(bytes, offsets, depth, "webhookId", start)?,
+            r#event_id: json_required<str>(bytes, offsets, depth, "eventId", start)?,
+            r#sandbox_id: json_required<str>(bytes, offsets, depth, "sandboxId", start)?,
+            r#event_type: json_required<str>(bytes, offsets, depth, "eventType", start)?,
+            r#status: json_required<ModelWebhookDeliveryStatus>(bytes, offsets, depth, "status", start)?,
+            r#duration_ms: json_required<i32>(bytes, offsets, depth, "durationMs", start)?,
+            r#request_body: json_required<str>(bytes, offsets, depth, "requestBody", start)?,
+            r#request_headers: json_required<str>(bytes, offsets, depth, "requestHeaders", start)?,
+            r#request_url: json_required<str>(bytes, offsets, depth, "requestUrl", start)?,
+            r#response_body: json_present<Option<str>>(bytes, offsets, depth, "responseBody")?,
+            r#response_headers: json_present<Option<str>>(bytes, offsets, depth, "responseHeaders")?,
+            r#response_http_status_code: json_present<Option<i32>>(bytes, offsets, depth, "responseHttpStatusCode")?,
+            r#error_class: json_required<Option<ModelWebhookDeliveryErrorClass>>(bytes, offsets, depth, "errorClass", start)?,
+            r#error_message: json_present<Option<str>>(bytes, offsets, depth, "errorMessage")?,
+            r#timestamp: json_required<str>(bytes, offsets, depth, "timestamp", start)?,
+        }
+    }
+    fn to_json(v: ModelWebhookDelivery, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#team_id, "teamId", mut out, mut at, mut comma)
+        json_write(v.r#webhook_id, "webhookId", mut out, mut at, mut comma)
+        json_write(v.r#event_id, "eventId", mut out, mut at, mut comma)
+        json_write(v.r#sandbox_id, "sandboxId", mut out, mut at, mut comma)
+        json_write(v.r#event_type, "eventType", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#duration_ms, "durationMs", mut out, mut at, mut comma)
+        json_write(v.r#request_body, "requestBody", mut out, mut at, mut comma)
+        json_write(v.r#request_headers, "requestHeaders", mut out, mut at, mut comma)
+        json_write(v.r#request_url, "requestUrl", mut out, mut at, mut comma)
+        json_write_some(v.r#response_body, "responseBody", mut out, mut at, mut comma)
+        json_write_some(v.r#response_headers, "responseHeaders", mut out, mut at, mut comma)
+        json_write_some(v.r#response_http_status_code, "responseHttpStatusCode", mut out, mut at, mut comma)
+        json_write(v.r#error_class, "errorClass", mut out, mut at, mut comma)
+        json_write_some(v.r#error_message, "errorMessage", mut out, mut at, mut comma)
+        json_write(v.r#timestamp, "timestamp", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelWebhookDeliveryStatus {
+    Success,
+    Failed,
+    Unknown(str),
+}
+
+pub fn ModelWebhookDeliveryStatus.wire(value: ModelWebhookDeliveryStatus) -> str {
+    match value {
+        .Success => "success",
+        .Failed => "failed",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelWebhookDeliveryStatus {
+    fn to_json(value: ModelWebhookDeliveryStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWebhookDeliveryStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelWebhookDeliveryStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWebhookDeliveryStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWebhookDeliveryStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "success" => .Success,
+            "failed" => .Failed,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelWebhookDeliveryErrorClass {
+    HttpError,
+    DnsError,
+    Timeout,
+    TransportError,
+    RequestError,
+    SignatureError,
+    Canceled,
+    Unknown(str),
+}
+
+pub fn ModelWebhookDeliveryErrorClass.wire(value: ModelWebhookDeliveryErrorClass) -> str {
+    match value {
+        .HttpError => "http_error",
+        .DnsError => "dns_error",
+        .Timeout => "timeout",
+        .TransportError => "transport_error",
+        .RequestError => "request_error",
+        .SignatureError => "signature_error",
+        .Canceled => "canceled",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelWebhookDeliveryErrorClass {
+    fn to_json(value: ModelWebhookDeliveryErrorClass, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWebhookDeliveryErrorClass fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelWebhookDeliveryErrorClass fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWebhookDeliveryErrorClass", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWebhookDeliveryErrorClass fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "http_error" => .HttpError,
+            "dns_error" => .DnsError,
+            "timeout" => .Timeout,
+            "transport_error" => .TransportError,
+            "request_error" => .RequestError,
+            "signature_error" => .SignatureError,
+            "canceled" => .Canceled,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+/// POST /events/webhooks
+pub struct CreateWebhookRequest {
+    pub r#name: str,
+    pub r#url: str,
+    pub r#events: Vec<str>,
+    pub r#enabled: Option<bool> = .None,
+    pub r#signature_secret: str,
+}
+
+pub fn prepare_create_webhook(input: CreateWebhookRequest) -> Request {
+    let path = "/events/webhooks"
+    let body = "{"
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    add_member(mut body, "url", std.json.encode(input.r#url))
+    add_member(mut body, "events", std.json.encode(input.r#events))
+    if input.r#enabled is .Some(v) { add_member(mut body, "enabled", std.json.encode(v)) }
+    add_member(mut body, "signatureSecret", std.json.encode(input.r#signature_secret))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateWebhookError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// e2b webhooks.createWebhook (POST /events/webhooks)
+pub fn r#create_webhook(client: Client, input: CreateWebhookRequest) -> ModelWebhookCreation
+    needs { Transport } fails { CreateWebhookError } {
+    let req = prepare_create_webhook(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelWebhookCreation>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /events/webhooks/{webhookID}
+pub struct DeleteWebhookRequest {
+    pub r#webhook_id: str,
+}
+
+pub fn prepare_delete_webhook(input: DeleteWebhookRequest) -> Request fails { TransportError } {
+    let path = "/events/webhooks/{webhookID}"
+    if input.r#webhook_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{webhookID}", escape(input.r#webhook_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteWebhookError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// e2b webhooks.deleteWebhook (DELETE /events/webhooks/{webhookID})
+pub fn r#delete_webhook(client: Client, input: DeleteWebhookRequest) -> ModelDeleteWebhookResponse
+    needs { Transport } fails { DeleteWebhookError } {
+    let req = match (try prepare_delete_webhook(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteWebhookResponse>("{}")? } else { std.json.decode<ModelDeleteWebhookResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /events/webhooks/{webhookID}
+pub struct GetWebhookRequest {
+    pub r#webhook_id: str,
+}
+
+pub fn prepare_get_webhook(input: GetWebhookRequest) -> Request fails { TransportError } {
+    let path = "/events/webhooks/{webhookID}"
+    if input.r#webhook_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{webhookID}", escape(input.r#webhook_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetWebhookError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// e2b webhooks.getWebhook (GET /events/webhooks/{webhookID})
+pub fn r#get_webhook(client: Client, input: GetWebhookRequest) -> ModelWebhookDetail
+    needs { Transport } fails { GetWebhookError } {
+    let req = match (try prepare_get_webhook(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelWebhookDetail>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /events/webhooks/{webhookID}/stats
+pub struct GetWebhookStatsRequest {
+    pub r#webhook_id: str,
+    pub r#start: Option<str> = .None,
+    pub r#end: Option<str> = .None,
+}
+
+pub fn prepare_get_webhook_stats(input: GetWebhookStatsRequest) -> Request fails { TransportError } {
+    let path = "/events/webhooks/{webhookID}/stats"
+    if input.r#webhook_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{webhookID}", escape(input.r#webhook_id))
+    if input.r#start is .Some(v) { append_query_param(mut path, "start", v) }
+    if input.r#end is .Some(v) { append_query_param(mut path, "end", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetWebhookStatsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// e2b webhooks.getWebhookStats (GET /events/webhooks/{webhookID}/stats)
+pub fn r#get_webhook_stats(client: Client, input: GetWebhookStatsRequest) -> ModelWebhookDeliveryStats
+    needs { Transport } fails { GetWebhookStatsError } {
+    let req = match (try prepare_get_webhook_stats(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelWebhookDeliveryStats>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /events/webhooks/{webhookID}/deliveries
+pub struct ListWebhookDeliveriesRequest {
+    pub r#webhook_id: str,
+    pub r#cursor: Option<str> = .None,
+    pub r#limit: Option<i32> = .None,
+    pub r#order_asc: Option<bool> = .None,
+    pub r#start: Option<str> = .None,
+    pub r#end: Option<str> = .None,
+    pub r#delivery_status: Option<Vec<ModelListWebhookDeliveriesRequestDeliveryStatusItem>> = .None,
+    pub r#event_type: Option<Vec<str>> = .None,
+}
+
+pub fn prepare_list_webhook_deliveries(input: ListWebhookDeliveriesRequest) -> Request fails { TransportError } {
+    let path = "/events/webhooks/{webhookID}/deliveries"
+    if input.r#webhook_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{webhookID}", escape(input.r#webhook_id))
+    if input.r#cursor is .Some(v) { append_query_param(mut path, "cursor", v) }
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    if input.r#order_asc is .Some(v) { append_query_param(mut path, "orderAsc", std.json.encode(v)) }
+    if input.r#start is .Some(v) { append_query_param(mut path, "start", v) }
+    if input.r#end is .Some(v) { append_query_param(mut path, "end", v) }
+    if input.r#delivery_status is .Some(v) { let values: Vec<str> = []; for item in v { values.push(ModelListWebhookDeliveriesRequestDeliveryStatusItem.wire(item).clone()) }; append_query_param(mut path, "deliveryStatus", std.text.join(values, ",")) }
+    if input.r#event_type is .Some(v) { let values: Vec<str> = []; for item in v { values.push(item.clone()) }; append_query_param(mut path, "eventType", std.text.join(values, ",")) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListWebhookDeliveriesError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// e2b webhooks.listWebhookDeliveries (GET /events/webhooks/{webhookID}/deliveries)
+pub fn r#list_webhook_deliveries(client: Client, input: ListWebhookDeliveriesRequest) -> ModelWebhookDeliveriesListPayload
+    needs { Transport } fails { ListWebhookDeliveriesError } {
+    let req = match (try prepare_list_webhook_deliveries(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelWebhookDeliveriesListPayload>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /events/webhooks
+pub struct ListWebhooksRequest {
+}
+
+pub fn prepare_list_webhooks(input: ListWebhooksRequest) -> Request {
+    let path = "/events/webhooks"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListWebhooksError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// e2b webhooks.listWebhooks (GET /events/webhooks)
+pub fn r#list_webhooks(client: Client, input: ListWebhooksRequest) -> Vec<ModelWebhookDetail>
+    needs { Transport } fails { ListWebhooksError } {
+    let req = prepare_list_webhooks(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<Vec<ModelWebhookDetail>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /events/webhooks/{webhookID}
+pub struct UpdateWebhookRequest {
+    pub r#webhook_id: str,
+    pub r#enabled: Option<bool> = .None,
+    pub r#name: Option<str> = .None,
+    pub r#url: Option<str> = .None,
+    pub r#events: Option<Vec<str>> = .None,
+    pub r#signature_secret: Option<str> = .None,
+}
+
+pub fn prepare_update_webhook(input: UpdateWebhookRequest) -> Request fails { TransportError } {
+    let path = "/events/webhooks/{webhookID}"
+    if input.r#webhook_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{webhookID}", escape(input.r#webhook_id))
+    let body = "{"
+    if input.r#enabled is .Some(v) { add_member(mut body, "enabled", std.json.encode(v)) }
+    if input.r#name is .Some(v) { add_member(mut body, "name", std.json.encode(v)) }
+    if input.r#url is .Some(v) { add_member(mut body, "url", std.json.encode(v)) }
+    if input.r#events is .Some(v) { add_member(mut body, "events", std.json.encode(v)) }
+    if input.r#signature_secret is .Some(v) { add_member(mut body, "signatureSecret", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateWebhookError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// e2b webhooks.updateWebhook (PATCH /events/webhooks/{webhookID})
+pub fn r#update_webhook(client: Client, input: UpdateWebhookRequest) -> ModelWebhookDetail
+    needs { Transport } fails { UpdateWebhookError } {
+    let req = match (try prepare_update_webhook(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelWebhookDetail>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

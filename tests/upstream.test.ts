@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { checkOperations } from "../src/upstream-worker";
+import { checkOperations } from "../generator/upstream-worker";
 
 const list = "r2.stable#listBuckets:PaginatedOperationMethod";
 const get = "r2.stable#getBucket:OperationMethod";

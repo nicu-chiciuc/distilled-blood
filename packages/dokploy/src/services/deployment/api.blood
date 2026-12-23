@@ -1,0 +1,452 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace dokploy.deployment
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelListDeploymentsByTypeRequestType {
+    Application,
+    Compose,
+    Server,
+    Schedule,
+    Previewdeployment,
+    Backup,
+    Volumebackup,
+    Unknown(str),
+}
+
+pub fn ModelListDeploymentsByTypeRequestType.wire(value: ModelListDeploymentsByTypeRequestType) -> str {
+    match value {
+        .Application => "application",
+        .Compose => "compose",
+        .Server => "server",
+        .Schedule => "schedule",
+        .Previewdeployment => "previewDeployment",
+        .Backup => "backup",
+        .Volumebackup => "volumeBackup",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelListDeploymentsByTypeRequestType {
+    fn to_json(value: ModelListDeploymentsByTypeRequestType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListDeploymentsByTypeRequestType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelListDeploymentsByTypeRequestType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListDeploymentsByTypeRequestType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListDeploymentsByTypeRequestType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "application" => .Application,
+            "compose" => .Compose,
+            "server" => .Server,
+            "schedule" => .Schedule,
+            "previewDeployment" => .Previewdeployment,
+            "backup" => .Backup,
+            "volumeBackup" => .Volumebackup,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+/// GET /deployment.queueList
+pub struct GetDeploymentQueueListRequest {
+}
+
+pub fn prepare_get_deployment_queue_list(input: GetDeploymentQueueListRequest) -> Request {
+    let path = "/deployment.queueList"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetDeploymentQueueListError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy deployment.getDeploymentQueueList (GET /deployment.queueList)
+pub fn r#get_deployment_queue_list(client: Client, input: GetDeploymentQueueListRequest) -> std.json.Value
+    needs { Transport } fails { GetDeploymentQueueListError } {
+    let req = prepare_get_deployment_queue_list(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /deployment.killProcess
+pub struct KillDeploymentProcessRequest {
+    pub r#deployment_id: str,
+}
+
+pub fn prepare_kill_deployment_process(input: KillDeploymentProcessRequest) -> Request {
+    let path = "/deployment.killProcess"
+    let body = "{"
+    add_member(mut body, "deploymentId", std.json.encode(input.r#deployment_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum KillDeploymentProcessError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy deployment.killDeploymentProcess (POST /deployment.killProcess)
+pub fn r#kill_deployment_process(client: Client, input: KillDeploymentProcessRequest) -> std.json.Value
+    needs { Transport } fails { KillDeploymentProcessError } {
+    let req = prepare_kill_deployment_process(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /deployment.all
+pub struct ListDeploymentsRequest {
+    pub r#application_id: str,
+}
+
+pub fn prepare_list_deployments(input: ListDeploymentsRequest) -> Request {
+    let path = "/deployment.all"
+    append_query_param(mut path, "applicationId", input.r#application_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListDeploymentsError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy deployment.listDeployments (GET /deployment.all)
+pub fn r#list_deployments(client: Client, input: ListDeploymentsRequest) -> std.json.Value
+    needs { Transport } fails { ListDeploymentsError } {
+    let req = prepare_list_deployments(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /deployment.allByCompose
+pub struct ListDeploymentsByComposeRequest {
+    pub r#compose_id: str,
+}
+
+pub fn prepare_list_deployments_by_compose(input: ListDeploymentsByComposeRequest) -> Request {
+    let path = "/deployment.allByCompose"
+    append_query_param(mut path, "composeId", input.r#compose_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListDeploymentsByComposeError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy deployment.listDeploymentsByCompose (GET /deployment.allByCompose)
+pub fn r#list_deployments_by_compose(client: Client, input: ListDeploymentsByComposeRequest) -> std.json.Value
+    needs { Transport } fails { ListDeploymentsByComposeError } {
+    let req = prepare_list_deployments_by_compose(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /deployment.allByServer
+pub struct ListDeploymentsByServerRequest {
+    pub r#server_id: str,
+}
+
+pub fn prepare_list_deployments_by_server(input: ListDeploymentsByServerRequest) -> Request {
+    let path = "/deployment.allByServer"
+    append_query_param(mut path, "serverId", input.r#server_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListDeploymentsByServerError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy deployment.listDeploymentsByServer (GET /deployment.allByServer)
+pub fn r#list_deployments_by_server(client: Client, input: ListDeploymentsByServerRequest) -> std.json.Value
+    needs { Transport } fails { ListDeploymentsByServerError } {
+    let req = prepare_list_deployments_by_server(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /deployment.allByType
+pub struct ListDeploymentsByTypeRequest {
+    pub r#id: str,
+    pub r#type: ModelListDeploymentsByTypeRequestType,
+}
+
+pub fn prepare_list_deployments_by_type(input: ListDeploymentsByTypeRequest) -> Request {
+    let path = "/deployment.allByType"
+    append_query_param(mut path, "id", input.r#id)
+    append_query_param(mut path, "type", ModelListDeploymentsByTypeRequestType.wire(input.r#type))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListDeploymentsByTypeError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy deployment.listDeploymentsByType (GET /deployment.allByType)
+pub fn r#list_deployments_by_type(client: Client, input: ListDeploymentsByTypeRequest) -> std.json.Value
+    needs { Transport } fails { ListDeploymentsByTypeError } {
+    let req = prepare_list_deployments_by_type(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /deployment.allCentralized
+pub struct ListDeploymentsCentralizedRequest {
+}
+
+pub fn prepare_list_deployments_centralized(input: ListDeploymentsCentralizedRequest) -> Request {
+    let path = "/deployment.allCentralized"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListDeploymentsCentralizedError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy deployment.listDeploymentsCentralized (GET /deployment.allCentralized)
+pub fn r#list_deployments_centralized(client: Client, input: ListDeploymentsCentralizedRequest) -> std.json.Value
+    needs { Transport } fails { ListDeploymentsCentralizedError } {
+    let req = prepare_list_deployments_centralized(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /deployment.readLogs
+pub struct ReadDeploymentLogsRequest {
+    pub r#deployment_id: str,
+    pub r#tail: Option<i32> = .None,
+}
+
+pub fn prepare_read_deployment_logs(input: ReadDeploymentLogsRequest) -> Request {
+    let path = "/deployment.readLogs"
+    append_query_param(mut path, "deploymentId", input.r#deployment_id)
+    if input.r#tail is .Some(v) { append_query_param(mut path, "tail", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ReadDeploymentLogsError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy deployment.readDeploymentLogs (GET /deployment.readLogs)
+pub fn r#read_deployment_logs(client: Client, input: ReadDeploymentLogsRequest) -> std.json.Value
+    needs { Transport } fails { ReadDeploymentLogsError } {
+    let req = prepare_read_deployment_logs(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /deployment.removeDeployment
+pub struct RemoveDeploymentRequest {
+    pub r#deployment_id: str,
+}
+
+pub fn prepare_remove_deployment(input: RemoveDeploymentRequest) -> Request {
+    let path = "/deployment.removeDeployment"
+    let body = "{"
+    add_member(mut body, "deploymentId", std.json.encode(input.r#deployment_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum RemoveDeploymentError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy deployment.removeDeployment (POST /deployment.removeDeployment)
+pub fn r#remove_deployment(client: Client, input: RemoveDeploymentRequest) -> std.json.Value
+    needs { Transport } fails { RemoveDeploymentError } {
+    let req = prepare_remove_deployment(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

@@ -1,0 +1,401 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace slack.openid
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelConnectTokenRequestGrantType {
+    AuthorizationCode,
+    RefreshToken,
+    Unknown(str),
+}
+
+pub fn ModelConnectTokenRequestGrantType.wire(value: ModelConnectTokenRequestGrantType) -> str {
+    match value {
+        .AuthorizationCode => "authorization_code",
+        .RefreshToken => "refresh_token",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelConnectTokenRequestGrantType {
+    fn to_json(value: ModelConnectTokenRequestGrantType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelConnectTokenRequestGrantType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelConnectTokenRequestGrantType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelConnectTokenRequestGrantType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelConnectTokenRequestGrantType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "authorization_code" => .AuthorizationCode,
+            "refresh_token" => .RefreshToken,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelConnectTokenResponse {
+    pub r#ok: bool,
+    pub r#access_token: str,
+    pub r#token_type: ModelConnectTokenResponseTokenType,
+    pub r#id_token: Option<str> = .None,
+    pub r#state: Option<str> = .None,
+    pub r#expires_in: Option<i32> = .None,
+    pub r#refresh_token: Option<str> = .None,
+}
+
+impl std.Json for ModelConnectTokenResponse {
+    fn absent() -> ModelConnectTokenResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelConnectTokenResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelConnectTokenResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelConnectTokenResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelConnectTokenResponse {
+            r#ok: json_required<bool>(bytes, offsets, depth, "ok", start)?,
+            r#access_token: json_required<str>(bytes, offsets, depth, "access_token", start)?,
+            r#token_type: json_required<ModelConnectTokenResponseTokenType>(bytes, offsets, depth, "token_type", start)?,
+            r#id_token: json_optional<str>(bytes, offsets, depth, "id_token")?,
+            r#state: json_optional<str>(bytes, offsets, depth, "state")?,
+            r#expires_in: json_optional<i32>(bytes, offsets, depth, "expires_in")?,
+            r#refresh_token: json_optional<str>(bytes, offsets, depth, "refresh_token")?,
+        }
+    }
+    fn to_json(v: ModelConnectTokenResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#ok, "ok", mut out, mut at, mut comma)
+        json_write(v.r#access_token, "access_token", mut out, mut at, mut comma)
+        json_write(v.r#token_type, "token_type", mut out, mut at, mut comma)
+        json_write_some(v.r#id_token, "id_token", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "state", mut out, mut at, mut comma)
+        json_write_some(v.r#expires_in, "expires_in", mut out, mut at, mut comma)
+        json_write_some(v.r#refresh_token, "refresh_token", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelConnectTokenResponseTokenType {
+    Bearer,
+    Unknown(str),
+}
+
+pub fn ModelConnectTokenResponseTokenType.wire(value: ModelConnectTokenResponseTokenType) -> str {
+    match value {
+        .Bearer => "Bearer",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelConnectTokenResponseTokenType {
+    fn to_json(value: ModelConnectTokenResponseTokenType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelConnectTokenResponseTokenType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelConnectTokenResponseTokenType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelConnectTokenResponseTokenType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelConnectTokenResponseTokenType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Bearer" => .Bearer,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelUserInfoResponse {
+    pub r#ok: bool,
+    pub r#sub: str,
+    pub r#https_slack_com_user_id: str,
+    pub r#https_slack_com_team_id: Option<str> = .None,
+    pub r#https_slack_com_enterprise_id: Option<str> = .None,
+    pub r#email: Option<str> = .None,
+    pub r#email_verified: Option<bool> = .None,
+    pub r#date_email_verified: Option<i32> = .None,
+    pub r#locale: Option<str> = .None,
+    pub r#name: Option<str> = .None,
+    pub r#given_name: Option<str> = .None,
+    pub r#family_name: Option<str> = .None,
+    pub r#picture: Option<str> = .None,
+    pub r#https_slack_com_user_image_24: Option<str> = .None,
+    pub r#https_slack_com_user_image_32: Option<str> = .None,
+    pub r#https_slack_com_user_image_48: Option<str> = .None,
+    pub r#https_slack_com_user_image_72: Option<str> = .None,
+    pub r#https_slack_com_user_image_192: Option<str> = .None,
+    pub r#https_slack_com_user_image_512: Option<str> = .None,
+    pub r#https_slack_com_user_image_1024: Option<str> = .None,
+    pub r#https_slack_com_team_name: Option<str> = .None,
+    pub r#https_slack_com_team_domain: Option<str> = .None,
+    pub r#https_slack_com_enterprise_name: Option<str> = .None,
+    pub r#https_slack_com_enterprise_domain: Option<str> = .None,
+    pub r#https_slack_com_team_image_34: Option<str> = .None,
+    pub r#https_slack_com_team_image_44: Option<str> = .None,
+    pub r#https_slack_com_team_image_68: Option<str> = .None,
+    pub r#https_slack_com_team_image_88: Option<str> = .None,
+    pub r#https_slack_com_team_image_102: Option<str> = .None,
+    pub r#https_slack_com_team_image_132: Option<str> = .None,
+    pub r#https_slack_com_team_image_230: Option<str> = .None,
+    pub r#https_slack_com_team_image_default: Option<bool> = .None,
+}
+
+impl std.Json for ModelUserInfoResponse {
+    fn absent() -> ModelUserInfoResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUserInfoResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUserInfoResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUserInfoResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUserInfoResponse {
+            r#ok: json_required<bool>(bytes, offsets, depth, "ok", start)?,
+            r#sub: json_required<str>(bytes, offsets, depth, "sub", start)?,
+            r#https_slack_com_user_id: json_required<str>(bytes, offsets, depth, "https://slack.com/user_id", start)?,
+            r#https_slack_com_team_id: json_optional<str>(bytes, offsets, depth, "https://slack.com/team_id")?,
+            r#https_slack_com_enterprise_id: json_optional<str>(bytes, offsets, depth, "https://slack.com/enterprise_id")?,
+            r#email: json_optional<str>(bytes, offsets, depth, "email")?,
+            r#email_verified: json_optional<bool>(bytes, offsets, depth, "email_verified")?,
+            r#date_email_verified: json_optional<i32>(bytes, offsets, depth, "date_email_verified")?,
+            r#locale: json_optional<str>(bytes, offsets, depth, "locale")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#given_name: json_optional<str>(bytes, offsets, depth, "given_name")?,
+            r#family_name: json_optional<str>(bytes, offsets, depth, "family_name")?,
+            r#picture: json_optional<str>(bytes, offsets, depth, "picture")?,
+            r#https_slack_com_user_image_24: json_optional<str>(bytes, offsets, depth, "https://slack.com/user_image_24")?,
+            r#https_slack_com_user_image_32: json_optional<str>(bytes, offsets, depth, "https://slack.com/user_image_32")?,
+            r#https_slack_com_user_image_48: json_optional<str>(bytes, offsets, depth, "https://slack.com/user_image_48")?,
+            r#https_slack_com_user_image_72: json_optional<str>(bytes, offsets, depth, "https://slack.com/user_image_72")?,
+            r#https_slack_com_user_image_192: json_optional<str>(bytes, offsets, depth, "https://slack.com/user_image_192")?,
+            r#https_slack_com_user_image_512: json_optional<str>(bytes, offsets, depth, "https://slack.com/user_image_512")?,
+            r#https_slack_com_user_image_1024: json_optional<str>(bytes, offsets, depth, "https://slack.com/user_image_1024")?,
+            r#https_slack_com_team_name: json_optional<str>(bytes, offsets, depth, "https://slack.com/team_name")?,
+            r#https_slack_com_team_domain: json_optional<str>(bytes, offsets, depth, "https://slack.com/team_domain")?,
+            r#https_slack_com_enterprise_name: json_optional<str>(bytes, offsets, depth, "https://slack.com/enterprise_name")?,
+            r#https_slack_com_enterprise_domain: json_optional<str>(bytes, offsets, depth, "https://slack.com/enterprise_domain")?,
+            r#https_slack_com_team_image_34: json_optional<str>(bytes, offsets, depth, "https://slack.com/team_image_34")?,
+            r#https_slack_com_team_image_44: json_optional<str>(bytes, offsets, depth, "https://slack.com/team_image_44")?,
+            r#https_slack_com_team_image_68: json_optional<str>(bytes, offsets, depth, "https://slack.com/team_image_68")?,
+            r#https_slack_com_team_image_88: json_optional<str>(bytes, offsets, depth, "https://slack.com/team_image_88")?,
+            r#https_slack_com_team_image_102: json_optional<str>(bytes, offsets, depth, "https://slack.com/team_image_102")?,
+            r#https_slack_com_team_image_132: json_optional<str>(bytes, offsets, depth, "https://slack.com/team_image_132")?,
+            r#https_slack_com_team_image_230: json_optional<str>(bytes, offsets, depth, "https://slack.com/team_image_230")?,
+            r#https_slack_com_team_image_default: json_optional<bool>(bytes, offsets, depth, "https://slack.com/team_image_default")?,
+        }
+    }
+    fn to_json(v: ModelUserInfoResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#ok, "ok", mut out, mut at, mut comma)
+        json_write(v.r#sub, "sub", mut out, mut at, mut comma)
+        json_write(v.r#https_slack_com_user_id, "https://slack.com/user_id", mut out, mut at, mut comma)
+        json_write_some(v.r#https_slack_com_team_id, "https://slack.com/team_id", mut out, mut at, mut comma)
+        json_write_some(v.r#https_slack_com_enterprise_id, "https://slack.com/enterprise_id", mut out, mut at, mut comma)
+        json_write_some(v.r#email, "email", mut out, mut at, mut comma)
+        json_write_some(v.r#email_verified, "email_verified", mut out, mut at, mut comma)
+        json_write_some(v.r#date_email_verified, "date_email_verified", mut out, mut at, mut comma)
+        json_write_some(v.r#locale, "locale", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#given_name, "given_name", mut out, mut at, mut comma)
+        json_write_some(v.r#family_name, "family_name", mut out, mut at, mut comma)
+        json_write_some(v.r#picture, "picture", mut out, mut at, mut comma)
+        json_write_some(v.r#https_slack_com_user_image_24, "https://slack.com/user_image_24", mut out, mut at, mut comma)
+        json_write_some(v.r#https_slack_com_user_image_32, "https://slack.com/user_image_32", mut out, mut at, mut comma)
+        json_write_some(v.r#https_slack_com_user_image_48, "https://slack.com/user_image_48", mut out, mut at, mut comma)
+        json_write_some(v.r#https_slack_com_user_image_72, "https://slack.com/user_image_72", mut out, mut at, mut comma)
+        json_write_some(v.r#https_slack_com_user_image_192, "https://slack.com/user_image_192", mut out, mut at, mut comma)
+        json_write_some(v.r#https_slack_com_user_image_512, "https://slack.com/user_image_512", mut out, mut at, mut comma)
+        json_write_some(v.r#https_slack_com_user_image_1024, "https://slack.com/user_image_1024", mut out, mut at, mut comma)
+        json_write_some(v.r#https_slack_com_team_name, "https://slack.com/team_name", mut out, mut at, mut comma)
+        json_write_some(v.r#https_slack_com_team_domain, "https://slack.com/team_domain", mut out, mut at, mut comma)
+        json_write_some(v.r#https_slack_com_enterprise_name, "https://slack.com/enterprise_name", mut out, mut at, mut comma)
+        json_write_some(v.r#https_slack_com_enterprise_domain, "https://slack.com/enterprise_domain", mut out, mut at, mut comma)
+        json_write_some(v.r#https_slack_com_team_image_34, "https://slack.com/team_image_34", mut out, mut at, mut comma)
+        json_write_some(v.r#https_slack_com_team_image_44, "https://slack.com/team_image_44", mut out, mut at, mut comma)
+        json_write_some(v.r#https_slack_com_team_image_68, "https://slack.com/team_image_68", mut out, mut at, mut comma)
+        json_write_some(v.r#https_slack_com_team_image_88, "https://slack.com/team_image_88", mut out, mut at, mut comma)
+        json_write_some(v.r#https_slack_com_team_image_102, "https://slack.com/team_image_102", mut out, mut at, mut comma)
+        json_write_some(v.r#https_slack_com_team_image_132, "https://slack.com/team_image_132", mut out, mut at, mut comma)
+        json_write_some(v.r#https_slack_com_team_image_230, "https://slack.com/team_image_230", mut out, mut at, mut comma)
+        json_write_some(v.r#https_slack_com_team_image_default, "https://slack.com/team_image_default", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /openid.connect.token
+pub struct ConnectTokenRequest {
+    pub r#client_id: Option<str> = .None,
+    pub r#client_secret: Option<str> = .None,
+    pub r#code: Option<str> = .None,
+    pub r#redirect_uri: Option<str> = .None,
+    pub r#grant_type: Option<ModelConnectTokenRequestGrantType> = .None,
+    pub r#refresh_token: Option<str> = .None,
+    pub r#code_verifier: Option<str> = .None,
+}
+
+pub fn prepare_connect_token(input: ConnectTokenRequest) -> Request fails { TransportError } {
+    let path = "/openid.connect.token"
+    let headers: Vec<Header> = []
+    headers.push(Header { name: "Content-Type", value: "application/x-www-form-urlencoded" })
+    let body = "{"
+    if input.r#client_id is .Some(v) { add_member(mut body, "client_id", std.json.encode(v)) }
+    if input.r#client_secret is .Some(v) { add_member(mut body, "client_secret", std.json.encode(v)) }
+    if input.r#code is .Some(v) { add_member(mut body, "code", std.json.encode(v)) }
+    if input.r#redirect_uri is .Some(v) { add_member(mut body, "redirect_uri", std.json.encode(v)) }
+    if input.r#grant_type is .Some(v) { add_member(mut body, "grant_type", std.json.encode(v)) }
+    if input.r#refresh_token is .Some(v) { add_member(mut body, "refresh_token", std.json.encode(v)) }
+    if input.r#code_verifier is .Some(v) { add_member(mut body, "code_verifier", std.json.encode(v)) }
+    body.push("}")
+    body = form_body(if body.is_empty() { "{}" } else { body.clone() })?
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum ConnectTokenError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// slack openid.connectToken (POST /openid.connect.token)
+pub fn r#connect_token(client: Client, input: ConnectTokenRequest) -> ModelConnectTokenResponse
+    needs { Transport } fails { ConnectTokenError } {
+    let req = match (try prepare_connect_token(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelConnectTokenResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /openid.connect.userInfo
+pub struct UserInfoRequest {
+}
+
+pub fn prepare_user_info(input: UserInfoRequest) -> Request {
+    let path = "/openid.connect.userInfo"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UserInfoError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// slack openid.userInfo (POST /openid.connect.userInfo)
+pub fn r#user_info(client: Client, input: UserInfoRequest) -> ModelUserInfoResponse
+    needs { Transport } fails { UserInfoError } {
+    let req = prepare_user_info(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelUserInfoResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

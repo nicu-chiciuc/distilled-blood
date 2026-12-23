@@ -1,0 +1,2415 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace aws.rum
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelMetricDestination {
+    CloudWatch,
+    Evidently,
+    Unknown(str),
+}
+
+pub fn ModelMetricDestination.wire(value: ModelMetricDestination) -> str {
+    match value {
+        .CloudWatch => "CloudWatch",
+        .Evidently => "Evidently",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelMetricDestination {
+    fn to_json(value: ModelMetricDestination, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMetricDestination fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelMetricDestination fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMetricDestination", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMetricDestination fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "CloudWatch" => .CloudWatch,
+            "Evidently" => .Evidently,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelMetricDefinitionRequest {
+    pub r#name: str,
+    pub r#value_key: Option<str> = .None,
+    pub r#unit_label: Option<str> = .None,
+    pub r#dimension_keys: Option<Map<str, str>> = .None,
+    pub r#event_pattern: Option<str> = .None,
+    pub r#namespace: Option<str> = .None,
+}
+
+impl std.Json for ModelMetricDefinitionRequest {
+    fn absent() -> ModelMetricDefinitionRequest fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMetricDefinitionRequest", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMetricDefinitionRequest fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMetricDefinitionRequest fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMetricDefinitionRequest {
+            r#name: json_required<str>(bytes, offsets, depth, "Name", start)?,
+            r#value_key: json_optional<str>(bytes, offsets, depth, "ValueKey")?,
+            r#unit_label: json_optional<str>(bytes, offsets, depth, "UnitLabel")?,
+            r#dimension_keys: json_optional<Map<str, str>>(bytes, offsets, depth, "DimensionKeys")?,
+            r#event_pattern: json_optional<str>(bytes, offsets, depth, "EventPattern")?,
+            r#namespace: json_optional<str>(bytes, offsets, depth, "Namespace")?,
+        }
+    }
+    fn to_json(v: ModelMetricDefinitionRequest, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#name, "Name", mut out, mut at, mut comma)
+        json_write_some(v.r#value_key, "ValueKey", mut out, mut at, mut comma)
+        json_write_some(v.r#unit_label, "UnitLabel", mut out, mut at, mut comma)
+        json_write_some(v.r#dimension_keys, "DimensionKeys", mut out, mut at, mut comma)
+        json_write_some(v.r#event_pattern, "EventPattern", mut out, mut at, mut comma)
+        json_write_some(v.r#namespace, "Namespace", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBatchCreateRumMetricDefinitionsResponse {
+    pub r#errors: Vec<ModelBatchCreateRumMetricDefinitionsError>,
+    pub r#metric_definitions: Option<Vec<ModelMetricDefinition>> = .None,
+}
+
+impl std.Json for ModelBatchCreateRumMetricDefinitionsResponse {
+    fn absent() -> ModelBatchCreateRumMetricDefinitionsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBatchCreateRumMetricDefinitionsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBatchCreateRumMetricDefinitionsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBatchCreateRumMetricDefinitionsResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBatchCreateRumMetricDefinitionsResponse {
+            r#errors: json_required<Vec<ModelBatchCreateRumMetricDefinitionsError>>(bytes, offsets, depth, "Errors", start)?,
+            r#metric_definitions: json_optional<Vec<ModelMetricDefinition>>(bytes, offsets, depth, "MetricDefinitions")?,
+        }
+    }
+    fn to_json(v: ModelBatchCreateRumMetricDefinitionsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#errors, "Errors", mut out, mut at, mut comma)
+        json_write_some(v.r#metric_definitions, "MetricDefinitions", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBatchCreateRumMetricDefinitionsError {
+    pub r#metric_definition: ModelMetricDefinitionRequest,
+    pub r#error_code: str,
+    pub r#error_message: str,
+}
+
+impl std.Json for ModelBatchCreateRumMetricDefinitionsError {
+    fn absent() -> ModelBatchCreateRumMetricDefinitionsError fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBatchCreateRumMetricDefinitionsError", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBatchCreateRumMetricDefinitionsError fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBatchCreateRumMetricDefinitionsError fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBatchCreateRumMetricDefinitionsError {
+            r#metric_definition: json_required<ModelMetricDefinitionRequest>(bytes, offsets, depth, "MetricDefinition", start)?,
+            r#error_code: json_required<str>(bytes, offsets, depth, "ErrorCode", start)?,
+            r#error_message: json_required<str>(bytes, offsets, depth, "ErrorMessage", start)?,
+        }
+    }
+    fn to_json(v: ModelBatchCreateRumMetricDefinitionsError, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#metric_definition, "MetricDefinition", mut out, mut at, mut comma)
+        json_write(v.r#error_code, "ErrorCode", mut out, mut at, mut comma)
+        json_write(v.r#error_message, "ErrorMessage", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMetricDefinition {
+    pub r#metric_definition_id: str,
+    pub r#name: str,
+    pub r#value_key: Option<str> = .None,
+    pub r#unit_label: Option<str> = .None,
+    pub r#dimension_keys: Option<Map<str, str>> = .None,
+    pub r#event_pattern: Option<str> = .None,
+    pub r#namespace: Option<str> = .None,
+}
+
+impl std.Json for ModelMetricDefinition {
+    fn absent() -> ModelMetricDefinition fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMetricDefinition", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMetricDefinition fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMetricDefinition fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMetricDefinition {
+            r#metric_definition_id: json_required<str>(bytes, offsets, depth, "MetricDefinitionId", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "Name", start)?,
+            r#value_key: json_optional<str>(bytes, offsets, depth, "ValueKey")?,
+            r#unit_label: json_optional<str>(bytes, offsets, depth, "UnitLabel")?,
+            r#dimension_keys: json_optional<Map<str, str>>(bytes, offsets, depth, "DimensionKeys")?,
+            r#event_pattern: json_optional<str>(bytes, offsets, depth, "EventPattern")?,
+            r#namespace: json_optional<str>(bytes, offsets, depth, "Namespace")?,
+        }
+    }
+    fn to_json(v: ModelMetricDefinition, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#metric_definition_id, "MetricDefinitionId", mut out, mut at, mut comma)
+        json_write(v.r#name, "Name", mut out, mut at, mut comma)
+        json_write_some(v.r#value_key, "ValueKey", mut out, mut at, mut comma)
+        json_write_some(v.r#unit_label, "UnitLabel", mut out, mut at, mut comma)
+        json_write_some(v.r#dimension_keys, "DimensionKeys", mut out, mut at, mut comma)
+        json_write_some(v.r#event_pattern, "EventPattern", mut out, mut at, mut comma)
+        json_write_some(v.r#namespace, "Namespace", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBatchDeleteRumMetricDefinitionsResponse {
+    pub r#errors: Vec<ModelBatchDeleteRumMetricDefinitionsError>,
+    pub r#metric_definition_ids: Option<Vec<str>> = .None,
+}
+
+impl std.Json for ModelBatchDeleteRumMetricDefinitionsResponse {
+    fn absent() -> ModelBatchDeleteRumMetricDefinitionsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBatchDeleteRumMetricDefinitionsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBatchDeleteRumMetricDefinitionsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBatchDeleteRumMetricDefinitionsResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBatchDeleteRumMetricDefinitionsResponse {
+            r#errors: json_required<Vec<ModelBatchDeleteRumMetricDefinitionsError>>(bytes, offsets, depth, "Errors", start)?,
+            r#metric_definition_ids: json_optional<Vec<str>>(bytes, offsets, depth, "MetricDefinitionIds")?,
+        }
+    }
+    fn to_json(v: ModelBatchDeleteRumMetricDefinitionsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#errors, "Errors", mut out, mut at, mut comma)
+        json_write_some(v.r#metric_definition_ids, "MetricDefinitionIds", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBatchDeleteRumMetricDefinitionsError {
+    pub r#metric_definition_id: str,
+    pub r#error_code: str,
+    pub r#error_message: str,
+}
+
+impl std.Json for ModelBatchDeleteRumMetricDefinitionsError {
+    fn absent() -> ModelBatchDeleteRumMetricDefinitionsError fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBatchDeleteRumMetricDefinitionsError", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBatchDeleteRumMetricDefinitionsError fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBatchDeleteRumMetricDefinitionsError fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBatchDeleteRumMetricDefinitionsError {
+            r#metric_definition_id: json_required<str>(bytes, offsets, depth, "MetricDefinitionId", start)?,
+            r#error_code: json_required<str>(bytes, offsets, depth, "ErrorCode", start)?,
+            r#error_message: json_required<str>(bytes, offsets, depth, "ErrorMessage", start)?,
+        }
+    }
+    fn to_json(v: ModelBatchDeleteRumMetricDefinitionsError, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#metric_definition_id, "MetricDefinitionId", mut out, mut at, mut comma)
+        json_write(v.r#error_code, "ErrorCode", mut out, mut at, mut comma)
+        json_write(v.r#error_message, "ErrorMessage", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBatchGetRumMetricDefinitionsResponse {
+    pub r#metric_definitions: Option<Vec<ModelMetricDefinition>> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+impl std.Json for ModelBatchGetRumMetricDefinitionsResponse {
+    fn absent() -> ModelBatchGetRumMetricDefinitionsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBatchGetRumMetricDefinitionsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBatchGetRumMetricDefinitionsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBatchGetRumMetricDefinitionsResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBatchGetRumMetricDefinitionsResponse {
+            r#metric_definitions: json_optional<Vec<ModelMetricDefinition>>(bytes, offsets, depth, "MetricDefinitions")?,
+            r#next_token: json_optional<str>(bytes, offsets, depth, "NextToken")?,
+        }
+    }
+    fn to_json(v: ModelBatchGetRumMetricDefinitionsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#metric_definitions, "MetricDefinitions", mut out, mut at, mut comma)
+        json_write_some(v.r#next_token, "NextToken", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAppMonitorConfiguration {
+    pub r#identity_pool_id: Option<str> = .None,
+    pub r#excluded_pages: Option<Vec<str>> = .None,
+    pub r#included_pages: Option<Vec<str>> = .None,
+    pub r#favorite_pages: Option<Vec<str>> = .None,
+    pub r#session_sample_rate: Option<f64> = .None,
+    pub r#guest_role_arn: Option<str> = .None,
+    pub r#allow_cookies: Option<bool> = .None,
+    pub r#telemetries: Option<Vec<ModelTelemetry>> = .None,
+    pub r#enable_x_ray: Option<bool> = .None,
+}
+
+impl std.Json for ModelAppMonitorConfiguration {
+    fn absent() -> ModelAppMonitorConfiguration fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAppMonitorConfiguration", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAppMonitorConfiguration fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAppMonitorConfiguration fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAppMonitorConfiguration {
+            r#identity_pool_id: json_optional<str>(bytes, offsets, depth, "IdentityPoolId")?,
+            r#excluded_pages: json_optional<Vec<str>>(bytes, offsets, depth, "ExcludedPages")?,
+            r#included_pages: json_optional<Vec<str>>(bytes, offsets, depth, "IncludedPages")?,
+            r#favorite_pages: json_optional<Vec<str>>(bytes, offsets, depth, "FavoritePages")?,
+            r#session_sample_rate: json_optional<f64>(bytes, offsets, depth, "SessionSampleRate")?,
+            r#guest_role_arn: json_optional<str>(bytes, offsets, depth, "GuestRoleArn")?,
+            r#allow_cookies: json_optional<bool>(bytes, offsets, depth, "AllowCookies")?,
+            r#telemetries: json_optional<Vec<ModelTelemetry>>(bytes, offsets, depth, "Telemetries")?,
+            r#enable_x_ray: json_optional<bool>(bytes, offsets, depth, "EnableXRay")?,
+        }
+    }
+    fn to_json(v: ModelAppMonitorConfiguration, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#identity_pool_id, "IdentityPoolId", mut out, mut at, mut comma)
+        json_write_some(v.r#excluded_pages, "ExcludedPages", mut out, mut at, mut comma)
+        json_write_some(v.r#included_pages, "IncludedPages", mut out, mut at, mut comma)
+        json_write_some(v.r#favorite_pages, "FavoritePages", mut out, mut at, mut comma)
+        json_write_some(v.r#session_sample_rate, "SessionSampleRate", mut out, mut at, mut comma)
+        json_write_some(v.r#guest_role_arn, "GuestRoleArn", mut out, mut at, mut comma)
+        json_write_some(v.r#allow_cookies, "AllowCookies", mut out, mut at, mut comma)
+        json_write_some(v.r#telemetries, "Telemetries", mut out, mut at, mut comma)
+        json_write_some(v.r#enable_x_ray, "EnableXRay", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelTelemetry {
+    Errors,
+    Performance,
+    Http,
+    Unknown(str),
+}
+
+pub fn ModelTelemetry.wire(value: ModelTelemetry) -> str {
+    match value {
+        .Errors => "errors",
+        .Performance => "performance",
+        .Http => "http",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelTelemetry {
+    fn to_json(value: ModelTelemetry, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTelemetry fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelTelemetry fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTelemetry", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTelemetry fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "errors" => .Errors,
+            "performance" => .Performance,
+            "http" => .Http,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCustomEvents {
+    pub r#status: Option<ModelCustomEventsStatus> = .None,
+}
+
+impl std.Json for ModelCustomEvents {
+    fn absent() -> ModelCustomEvents fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCustomEvents", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCustomEvents fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCustomEvents fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCustomEvents {
+            r#status: json_optional<ModelCustomEventsStatus>(bytes, offsets, depth, "Status")?,
+        }
+    }
+    fn to_json(v: ModelCustomEvents, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#status, "Status", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCustomEventsStatus {
+    Enabled,
+    Disabled,
+    Unknown(str),
+}
+
+pub fn ModelCustomEventsStatus.wire(value: ModelCustomEventsStatus) -> str {
+    match value {
+        .Enabled => "ENABLED",
+        .Disabled => "DISABLED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCustomEventsStatus {
+    fn to_json(value: ModelCustomEventsStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCustomEventsStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCustomEventsStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCustomEventsStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCustomEventsStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "ENABLED" => .Enabled,
+            "DISABLED" => .Disabled,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelDeobfuscationConfiguration {
+    pub r#java_script_source_maps: Option<ModelJavaScriptSourceMaps> = .None,
+}
+
+impl std.Json for ModelDeobfuscationConfiguration {
+    fn absent() -> ModelDeobfuscationConfiguration fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeobfuscationConfiguration", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeobfuscationConfiguration fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeobfuscationConfiguration fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeobfuscationConfiguration {
+            r#java_script_source_maps: json_optional<ModelJavaScriptSourceMaps>(bytes, offsets, depth, "JavaScriptSourceMaps")?,
+        }
+    }
+    fn to_json(v: ModelDeobfuscationConfiguration, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#java_script_source_maps, "JavaScriptSourceMaps", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelJavaScriptSourceMaps {
+    pub r#status: ModelDeobfuscationStatus,
+    pub r#s3_uri: Option<str> = .None,
+}
+
+impl std.Json for ModelJavaScriptSourceMaps {
+    fn absent() -> ModelJavaScriptSourceMaps fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelJavaScriptSourceMaps", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelJavaScriptSourceMaps fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelJavaScriptSourceMaps fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelJavaScriptSourceMaps {
+            r#status: json_required<ModelDeobfuscationStatus>(bytes, offsets, depth, "Status", start)?,
+            r#s3_uri: json_optional<str>(bytes, offsets, depth, "S3Uri")?,
+        }
+    }
+    fn to_json(v: ModelJavaScriptSourceMaps, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#status, "Status", mut out, mut at, mut comma)
+        json_write_some(v.r#s3_uri, "S3Uri", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelDeobfuscationStatus {
+    Enabled,
+    Disabled,
+    Unknown(str),
+}
+
+pub fn ModelDeobfuscationStatus.wire(value: ModelDeobfuscationStatus) -> str {
+    match value {
+        .Enabled => "ENABLED",
+        .Disabled => "DISABLED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelDeobfuscationStatus {
+    fn to_json(value: ModelDeobfuscationStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeobfuscationStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelDeobfuscationStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeobfuscationStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeobfuscationStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "ENABLED" => .Enabled,
+            "DISABLED" => .Disabled,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelAppMonitorPlatform {
+    Web,
+    Android,
+    Ios,
+    Unknown(str),
+}
+
+pub fn ModelAppMonitorPlatform.wire(value: ModelAppMonitorPlatform) -> str {
+    match value {
+        .Web => "Web",
+        .Android => "Android",
+        .Ios => "iOS",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelAppMonitorPlatform {
+    fn to_json(value: ModelAppMonitorPlatform, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAppMonitorPlatform fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelAppMonitorPlatform fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAppMonitorPlatform", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAppMonitorPlatform fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Web" => .Web,
+            "Android" => .Android,
+            "iOS" => .Ios,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCreateAppMonitorResponse {
+    pub r#id: Option<str> = .None,
+}
+
+impl std.Json for ModelCreateAppMonitorResponse {
+    fn absent() -> ModelCreateAppMonitorResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateAppMonitorResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateAppMonitorResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateAppMonitorResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateAppMonitorResponse {
+            r#id: json_optional<str>(bytes, offsets, depth, "Id")?,
+        }
+    }
+    fn to_json(v: ModelCreateAppMonitorResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#id, "Id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteAppMonitorResponse {
+}
+
+impl std.Json for ModelDeleteAppMonitorResponse {
+    fn absent() -> ModelDeleteAppMonitorResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteAppMonitorResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteAppMonitorResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteAppMonitorResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteAppMonitorResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteAppMonitorResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteResourcePolicyResponse {
+    pub r#policy_revision_id: Option<str> = .None,
+}
+
+impl std.Json for ModelDeleteResourcePolicyResponse {
+    fn absent() -> ModelDeleteResourcePolicyResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteResourcePolicyResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteResourcePolicyResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteResourcePolicyResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteResourcePolicyResponse {
+            r#policy_revision_id: json_optional<str>(bytes, offsets, depth, "PolicyRevisionId")?,
+        }
+    }
+    fn to_json(v: ModelDeleteResourcePolicyResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#policy_revision_id, "PolicyRevisionId", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteRumMetricsDestinationResponse {
+}
+
+impl std.Json for ModelDeleteRumMetricsDestinationResponse {
+    fn absent() -> ModelDeleteRumMetricsDestinationResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteRumMetricsDestinationResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteRumMetricsDestinationResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteRumMetricsDestinationResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteRumMetricsDestinationResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteRumMetricsDestinationResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetAppMonitorResponse {
+    pub r#app_monitor: Option<ModelAppMonitor> = .None,
+}
+
+impl std.Json for ModelGetAppMonitorResponse {
+    fn absent() -> ModelGetAppMonitorResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetAppMonitorResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetAppMonitorResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetAppMonitorResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetAppMonitorResponse {
+            r#app_monitor: json_optional<ModelAppMonitor>(bytes, offsets, depth, "AppMonitor")?,
+        }
+    }
+    fn to_json(v: ModelGetAppMonitorResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#app_monitor, "AppMonitor", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAppMonitor {
+    pub r#name: Option<str> = .None,
+    pub r#domain: Option<str> = .None,
+    pub r#domain_list: Option<Vec<str>> = .None,
+    pub r#id: Option<str> = .None,
+    pub r#created: Option<str> = .None,
+    pub r#last_modified: Option<str> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+    pub r#state: Option<ModelStateEnum> = .None,
+    pub r#app_monitor_configuration: Option<ModelAppMonitorConfiguration> = .None,
+    pub r#data_storage: Option<ModelDataStorage> = .None,
+    pub r#custom_events: Option<ModelCustomEvents> = .None,
+    pub r#deobfuscation_configuration: Option<ModelDeobfuscationConfiguration> = .None,
+    pub r#platform: Option<ModelAppMonitorPlatform> = .None,
+}
+
+impl std.Json for ModelAppMonitor {
+    fn absent() -> ModelAppMonitor fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAppMonitor", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAppMonitor fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAppMonitor fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAppMonitor {
+            r#name: json_optional<str>(bytes, offsets, depth, "Name")?,
+            r#domain: json_optional<str>(bytes, offsets, depth, "Domain")?,
+            r#domain_list: json_optional<Vec<str>>(bytes, offsets, depth, "DomainList")?,
+            r#id: json_optional<str>(bytes, offsets, depth, "Id")?,
+            r#created: json_optional<str>(bytes, offsets, depth, "Created")?,
+            r#last_modified: json_optional<str>(bytes, offsets, depth, "LastModified")?,
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "Tags")?,
+            r#state: json_optional<ModelStateEnum>(bytes, offsets, depth, "State")?,
+            r#app_monitor_configuration: json_optional<ModelAppMonitorConfiguration>(bytes, offsets, depth, "AppMonitorConfiguration")?,
+            r#data_storage: json_optional<ModelDataStorage>(bytes, offsets, depth, "DataStorage")?,
+            r#custom_events: json_optional<ModelCustomEvents>(bytes, offsets, depth, "CustomEvents")?,
+            r#deobfuscation_configuration: json_optional<ModelDeobfuscationConfiguration>(bytes, offsets, depth, "DeobfuscationConfiguration")?,
+            r#platform: json_optional<ModelAppMonitorPlatform>(bytes, offsets, depth, "Platform")?,
+        }
+    }
+    fn to_json(v: ModelAppMonitor, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#name, "Name", mut out, mut at, mut comma)
+        json_write_some(v.r#domain, "Domain", mut out, mut at, mut comma)
+        json_write_some(v.r#domain_list, "DomainList", mut out, mut at, mut comma)
+        json_write_some(v.r#id, "Id", mut out, mut at, mut comma)
+        json_write_some(v.r#created, "Created", mut out, mut at, mut comma)
+        json_write_some(v.r#last_modified, "LastModified", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "Tags", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "State", mut out, mut at, mut comma)
+        json_write_some(v.r#app_monitor_configuration, "AppMonitorConfiguration", mut out, mut at, mut comma)
+        json_write_some(v.r#data_storage, "DataStorage", mut out, mut at, mut comma)
+        json_write_some(v.r#custom_events, "CustomEvents", mut out, mut at, mut comma)
+        json_write_some(v.r#deobfuscation_configuration, "DeobfuscationConfiguration", mut out, mut at, mut comma)
+        json_write_some(v.r#platform, "Platform", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelStateEnum {
+    Created,
+    Deleting,
+    Active,
+    Unknown(str),
+}
+
+pub fn ModelStateEnum.wire(value: ModelStateEnum) -> str {
+    match value {
+        .Created => "CREATED",
+        .Deleting => "DELETING",
+        .Active => "ACTIVE",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelStateEnum {
+    fn to_json(value: ModelStateEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelStateEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelStateEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelStateEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelStateEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "CREATED" => .Created,
+            "DELETING" => .Deleting,
+            "ACTIVE" => .Active,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelDataStorage {
+    pub r#cw_log: Option<ModelCwLog> = .None,
+}
+
+impl std.Json for ModelDataStorage {
+    fn absent() -> ModelDataStorage fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDataStorage", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDataStorage fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDataStorage fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDataStorage {
+            r#cw_log: json_optional<ModelCwLog>(bytes, offsets, depth, "CwLog")?,
+        }
+    }
+    fn to_json(v: ModelDataStorage, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#cw_log, "CwLog", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCwLog {
+    pub r#cw_log_enabled: Option<bool> = .None,
+    pub r#cw_log_group: Option<str> = .None,
+}
+
+impl std.Json for ModelCwLog {
+    fn absent() -> ModelCwLog fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCwLog", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCwLog fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCwLog fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCwLog {
+            r#cw_log_enabled: json_optional<bool>(bytes, offsets, depth, "CwLogEnabled")?,
+            r#cw_log_group: json_optional<str>(bytes, offsets, depth, "CwLogGroup")?,
+        }
+    }
+    fn to_json(v: ModelCwLog, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#cw_log_enabled, "CwLogEnabled", mut out, mut at, mut comma)
+        json_write_some(v.r#cw_log_group, "CwLogGroup", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTimeRange {
+    pub r#after: i64,
+    pub r#before: Option<i64> = .None,
+}
+
+impl std.Json for ModelTimeRange {
+    fn absent() -> ModelTimeRange fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTimeRange", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTimeRange fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTimeRange fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTimeRange {
+            r#after: json_required<i64>(bytes, offsets, depth, "After", start)?,
+            r#before: json_optional<i64>(bytes, offsets, depth, "Before")?,
+        }
+    }
+    fn to_json(v: ModelTimeRange, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#after, "After", mut out, mut at, mut comma)
+        json_write_some(v.r#before, "Before", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelQueryFilter {
+    pub r#name: Option<str> = .None,
+    pub r#values: Option<Vec<str>> = .None,
+}
+
+impl std.Json for ModelQueryFilter {
+    fn absent() -> ModelQueryFilter fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelQueryFilter", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelQueryFilter fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelQueryFilter fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelQueryFilter {
+            r#name: json_optional<str>(bytes, offsets, depth, "Name")?,
+            r#values: json_optional<Vec<str>>(bytes, offsets, depth, "Values")?,
+        }
+    }
+    fn to_json(v: ModelQueryFilter, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#name, "Name", mut out, mut at, mut comma)
+        json_write_some(v.r#values, "Values", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetAppMonitorDataResponse {
+    pub r#events: Option<Vec<str>> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+impl std.Json for ModelGetAppMonitorDataResponse {
+    fn absent() -> ModelGetAppMonitorDataResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetAppMonitorDataResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetAppMonitorDataResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetAppMonitorDataResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetAppMonitorDataResponse {
+            r#events: json_optional<Vec<str>>(bytes, offsets, depth, "Events")?,
+            r#next_token: json_optional<str>(bytes, offsets, depth, "NextToken")?,
+        }
+    }
+    fn to_json(v: ModelGetAppMonitorDataResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#events, "Events", mut out, mut at, mut comma)
+        json_write_some(v.r#next_token, "NextToken", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetResourcePolicyResponse {
+    pub r#policy_document: Option<str> = .None,
+    pub r#policy_revision_id: Option<str> = .None,
+}
+
+impl std.Json for ModelGetResourcePolicyResponse {
+    fn absent() -> ModelGetResourcePolicyResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetResourcePolicyResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetResourcePolicyResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetResourcePolicyResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetResourcePolicyResponse {
+            r#policy_document: json_optional<str>(bytes, offsets, depth, "PolicyDocument")?,
+            r#policy_revision_id: json_optional<str>(bytes, offsets, depth, "PolicyRevisionId")?,
+        }
+    }
+    fn to_json(v: ModelGetResourcePolicyResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#policy_document, "PolicyDocument", mut out, mut at, mut comma)
+        json_write_some(v.r#policy_revision_id, "PolicyRevisionId", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListAppMonitorsResponse {
+    pub r#next_token: Option<str> = .None,
+    pub r#app_monitor_summaries: Option<Vec<ModelAppMonitorSummary>> = .None,
+}
+
+impl std.Json for ModelListAppMonitorsResponse {
+    fn absent() -> ModelListAppMonitorsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListAppMonitorsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListAppMonitorsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListAppMonitorsResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListAppMonitorsResponse {
+            r#next_token: json_optional<str>(bytes, offsets, depth, "NextToken")?,
+            r#app_monitor_summaries: json_optional<Vec<ModelAppMonitorSummary>>(bytes, offsets, depth, "AppMonitorSummaries")?,
+        }
+    }
+    fn to_json(v: ModelListAppMonitorsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#next_token, "NextToken", mut out, mut at, mut comma)
+        json_write_some(v.r#app_monitor_summaries, "AppMonitorSummaries", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAppMonitorSummary {
+    pub r#name: Option<str> = .None,
+    pub r#id: Option<str> = .None,
+    pub r#created: Option<str> = .None,
+    pub r#last_modified: Option<str> = .None,
+    pub r#state: Option<ModelStateEnum> = .None,
+    pub r#platform: Option<ModelAppMonitorPlatform> = .None,
+}
+
+impl std.Json for ModelAppMonitorSummary {
+    fn absent() -> ModelAppMonitorSummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAppMonitorSummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAppMonitorSummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAppMonitorSummary fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAppMonitorSummary {
+            r#name: json_optional<str>(bytes, offsets, depth, "Name")?,
+            r#id: json_optional<str>(bytes, offsets, depth, "Id")?,
+            r#created: json_optional<str>(bytes, offsets, depth, "Created")?,
+            r#last_modified: json_optional<str>(bytes, offsets, depth, "LastModified")?,
+            r#state: json_optional<ModelStateEnum>(bytes, offsets, depth, "State")?,
+            r#platform: json_optional<ModelAppMonitorPlatform>(bytes, offsets, depth, "Platform")?,
+        }
+    }
+    fn to_json(v: ModelAppMonitorSummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#name, "Name", mut out, mut at, mut comma)
+        json_write_some(v.r#id, "Id", mut out, mut at, mut comma)
+        json_write_some(v.r#created, "Created", mut out, mut at, mut comma)
+        json_write_some(v.r#last_modified, "LastModified", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "State", mut out, mut at, mut comma)
+        json_write_some(v.r#platform, "Platform", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListRumMetricsDestinationsResponse {
+    pub r#destinations: Option<Vec<ModelMetricDestinationSummary>> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+impl std.Json for ModelListRumMetricsDestinationsResponse {
+    fn absent() -> ModelListRumMetricsDestinationsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListRumMetricsDestinationsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListRumMetricsDestinationsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListRumMetricsDestinationsResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListRumMetricsDestinationsResponse {
+            r#destinations: json_optional<Vec<ModelMetricDestinationSummary>>(bytes, offsets, depth, "Destinations")?,
+            r#next_token: json_optional<str>(bytes, offsets, depth, "NextToken")?,
+        }
+    }
+    fn to_json(v: ModelListRumMetricsDestinationsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#destinations, "Destinations", mut out, mut at, mut comma)
+        json_write_some(v.r#next_token, "NextToken", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMetricDestinationSummary {
+    pub r#destination: Option<ModelMetricDestination> = .None,
+    pub r#destination_arn: Option<str> = .None,
+    pub r#iam_role_arn: Option<str> = .None,
+}
+
+impl std.Json for ModelMetricDestinationSummary {
+    fn absent() -> ModelMetricDestinationSummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMetricDestinationSummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMetricDestinationSummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMetricDestinationSummary fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMetricDestinationSummary {
+            r#destination: json_optional<ModelMetricDestination>(bytes, offsets, depth, "Destination")?,
+            r#destination_arn: json_optional<str>(bytes, offsets, depth, "DestinationArn")?,
+            r#iam_role_arn: json_optional<str>(bytes, offsets, depth, "IamRoleArn")?,
+        }
+    }
+    fn to_json(v: ModelMetricDestinationSummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#destination, "Destination", mut out, mut at, mut comma)
+        json_write_some(v.r#destination_arn, "DestinationArn", mut out, mut at, mut comma)
+        json_write_some(v.r#iam_role_arn, "IamRoleArn", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListTagsForResourceResponse {
+    pub r#resource_arn: str,
+    pub r#tags: Map<str, str>,
+}
+
+impl std.Json for ModelListTagsForResourceResponse {
+    fn absent() -> ModelListTagsForResourceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListTagsForResourceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListTagsForResourceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListTagsForResourceResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListTagsForResourceResponse {
+            r#resource_arn: json_required<str>(bytes, offsets, depth, "ResourceArn", start)?,
+            r#tags: json_required<Map<str, str>>(bytes, offsets, depth, "Tags", start)?,
+        }
+    }
+    fn to_json(v: ModelListTagsForResourceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#resource_arn, "ResourceArn", mut out, mut at, mut comma)
+        json_write(v.r#tags, "Tags", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPutResourcePolicyResponse {
+    pub r#policy_document: Option<str> = .None,
+    pub r#policy_revision_id: Option<str> = .None,
+}
+
+impl std.Json for ModelPutResourcePolicyResponse {
+    fn absent() -> ModelPutResourcePolicyResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPutResourcePolicyResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPutResourcePolicyResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPutResourcePolicyResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPutResourcePolicyResponse {
+            r#policy_document: json_optional<str>(bytes, offsets, depth, "PolicyDocument")?,
+            r#policy_revision_id: json_optional<str>(bytes, offsets, depth, "PolicyRevisionId")?,
+        }
+    }
+    fn to_json(v: ModelPutResourcePolicyResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#policy_document, "PolicyDocument", mut out, mut at, mut comma)
+        json_write_some(v.r#policy_revision_id, "PolicyRevisionId", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAppMonitorDetails {
+    pub r#name: Option<str> = .None,
+    pub r#id: Option<str> = .None,
+    pub r#version: Option<str> = .None,
+}
+
+impl std.Json for ModelAppMonitorDetails {
+    fn absent() -> ModelAppMonitorDetails fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAppMonitorDetails", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAppMonitorDetails fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAppMonitorDetails fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAppMonitorDetails {
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#id: json_optional<str>(bytes, offsets, depth, "id")?,
+            r#version: json_optional<str>(bytes, offsets, depth, "version")?,
+        }
+    }
+    fn to_json(v: ModelAppMonitorDetails, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#version, "version", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUserDetails {
+    pub r#user_id: Option<str> = .None,
+    pub r#session_id: Option<str> = .None,
+}
+
+impl std.Json for ModelUserDetails {
+    fn absent() -> ModelUserDetails fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUserDetails", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUserDetails fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUserDetails fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUserDetails {
+            r#user_id: json_optional<str>(bytes, offsets, depth, "userId")?,
+            r#session_id: json_optional<str>(bytes, offsets, depth, "sessionId")?,
+        }
+    }
+    fn to_json(v: ModelUserDetails, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#user_id, "userId", mut out, mut at, mut comma)
+        json_write_some(v.r#session_id, "sessionId", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelRumEvent {
+    pub r#id: str,
+    pub r#timestamp: AwsTimestamp,
+    pub r#type: str,
+    pub r#metadata: Option<str> = .None,
+    pub r#details: str,
+}
+
+impl std.Json for ModelRumEvent {
+    fn absent() -> ModelRumEvent fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRumEvent", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRumEvent fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRumEvent fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelRumEvent {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#timestamp: json_required<AwsTimestamp>(bytes, offsets, depth, "timestamp", start)?,
+            r#type: json_required<str>(bytes, offsets, depth, "type", start)?,
+            r#metadata: json_optional<str>(bytes, offsets, depth, "metadata")?,
+            r#details: json_required<str>(bytes, offsets, depth, "details", start)?,
+        }
+    }
+    fn to_json(v: ModelRumEvent, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#timestamp, "timestamp", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write_some(v.r#metadata, "metadata", mut out, mut at, mut comma)
+        json_write(v.r#details, "details", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPutRumEventsResponse {
+}
+
+impl std.Json for ModelPutRumEventsResponse {
+    fn absent() -> ModelPutRumEventsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPutRumEventsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPutRumEventsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPutRumEventsResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelPutRumEventsResponse {
+        }
+    }
+    fn to_json(v: ModelPutRumEventsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPutRumMetricsDestinationResponse {
+}
+
+impl std.Json for ModelPutRumMetricsDestinationResponse {
+    fn absent() -> ModelPutRumMetricsDestinationResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPutRumMetricsDestinationResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPutRumMetricsDestinationResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPutRumMetricsDestinationResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelPutRumMetricsDestinationResponse {
+        }
+    }
+    fn to_json(v: ModelPutRumMetricsDestinationResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTagResourceResponse {
+}
+
+impl std.Json for ModelTagResourceResponse {
+    fn absent() -> ModelTagResourceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTagResourceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTagResourceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTagResourceResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelTagResourceResponse {
+        }
+    }
+    fn to_json(v: ModelTagResourceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUntagResourceResponse {
+}
+
+impl std.Json for ModelUntagResourceResponse {
+    fn absent() -> ModelUntagResourceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUntagResourceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUntagResourceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUntagResourceResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelUntagResourceResponse {
+        }
+    }
+    fn to_json(v: ModelUntagResourceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateAppMonitorResponse {
+}
+
+impl std.Json for ModelUpdateAppMonitorResponse {
+    fn absent() -> ModelUpdateAppMonitorResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateAppMonitorResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateAppMonitorResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateAppMonitorResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateAppMonitorResponse {
+        }
+    }
+    fn to_json(v: ModelUpdateAppMonitorResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateRumMetricDefinitionResponse {
+}
+
+impl std.Json for ModelUpdateRumMetricDefinitionResponse {
+    fn absent() -> ModelUpdateRumMetricDefinitionResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateRumMetricDefinitionResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateRumMetricDefinitionResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateRumMetricDefinitionResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateRumMetricDefinitionResponse {
+        }
+    }
+    fn to_json(v: ModelUpdateRumMetricDefinitionResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /rummetrics/{AppMonitorName}/metrics
+pub struct BatchCreateRumMetricDefinitionsRequest {
+    pub r#app_monitor_name: str,
+    pub r#destination: ModelMetricDestination,
+    pub r#destination_arn: Option<str> = .None,
+    pub r#metric_definitions: Vec<ModelMetricDefinitionRequest>,
+}
+
+pub fn prepare_batch_create_rum_metric_definitions(input: BatchCreateRumMetricDefinitionsRequest) -> Request fails { TransportError } {
+    let path = "/rummetrics/{AppMonitorName}/metrics"
+    if input.r#app_monitor_name.is_empty() { fail .InvalidRequest }
+    path = path.replace("{AppMonitorName}", escape(input.r#app_monitor_name))
+    let body = "{"
+    add_member(mut body, "Destination", std.json.encode(input.r#destination))
+    if input.r#destination_arn is .Some(v) { add_member(mut body, "DestinationArn", std.json.encode(v)) }
+    add_member(mut body, "MetricDefinitions", std.json.encode(input.r#metric_definitions))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum BatchCreateRumMetricDefinitionsError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ServiceQuotaExceededException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws rum.batchCreateRumMetricDefinitions (POST /rummetrics/{AppMonitorName}/metrics)
+pub fn r#batch_create_rum_metric_definitions(client: AwsClient, input: BatchCreateRumMetricDefinitionsRequest) -> ModelBatchCreateRumMetricDefinitionsResponse
+    needs { Transport, std.sys.Clock } fails { BatchCreateRumMetricDefinitionsError } {
+    let req = match (try prepare_batch_create_rum_metric_definitions(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "rum", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBatchCreateRumMetricDefinitionsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /rummetrics/{AppMonitorName}/metrics
+pub struct BatchDeleteRumMetricDefinitionsRequest {
+    pub r#app_monitor_name: str,
+    pub r#destination: ModelMetricDestination,
+    pub r#destination_arn: Option<str> = .None,
+    pub r#metric_definition_ids: Vec<str>,
+}
+
+pub fn prepare_batch_delete_rum_metric_definitions(input: BatchDeleteRumMetricDefinitionsRequest) -> Request fails { TransportError } {
+    let path = "/rummetrics/{AppMonitorName}/metrics"
+    if input.r#app_monitor_name.is_empty() { fail .InvalidRequest }
+    path = path.replace("{AppMonitorName}", escape(input.r#app_monitor_name))
+    append_query_param(mut path, "destination", ModelMetricDestination.wire(input.r#destination))
+    if input.r#destination_arn is .Some(v) { append_query_param(mut path, "destinationArn", v) }
+    for item in input.r#metric_definition_ids { append_query_param(mut path, "metricDefinitionIds", item) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum BatchDeleteRumMetricDefinitionsError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws rum.batchDeleteRumMetricDefinitions (DELETE /rummetrics/{AppMonitorName}/metrics)
+pub fn r#batch_delete_rum_metric_definitions(client: AwsClient, input: BatchDeleteRumMetricDefinitionsRequest) -> ModelBatchDeleteRumMetricDefinitionsResponse
+    needs { Transport, std.sys.Clock } fails { BatchDeleteRumMetricDefinitionsError } {
+    let req = match (try prepare_batch_delete_rum_metric_definitions(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "rum", "DELETE", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBatchDeleteRumMetricDefinitionsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /rummetrics/{AppMonitorName}/metrics
+pub struct BatchGetRumMetricDefinitionsRequest {
+    pub r#app_monitor_name: str,
+    pub r#destination: ModelMetricDestination,
+    pub r#destination_arn: Option<str> = .None,
+    pub r#max_results: Option<i32> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+pub fn prepare_batch_get_rum_metric_definitions(input: BatchGetRumMetricDefinitionsRequest) -> Request fails { TransportError } {
+    let path = "/rummetrics/{AppMonitorName}/metrics"
+    if input.r#app_monitor_name.is_empty() { fail .InvalidRequest }
+    path = path.replace("{AppMonitorName}", escape(input.r#app_monitor_name))
+    append_query_param(mut path, "destination", ModelMetricDestination.wire(input.r#destination))
+    if input.r#destination_arn is .Some(v) { append_query_param(mut path, "destinationArn", v) }
+    if input.r#max_results is .Some(v) { append_query_param(mut path, "maxResults", std.json.encode(v)) }
+    if input.r#next_token is .Some(v) { append_query_param(mut path, "nextToken", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum BatchGetRumMetricDefinitionsError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws rum.batchGetRumMetricDefinitions (GET /rummetrics/{AppMonitorName}/metrics)
+pub fn r#batch_get_rum_metric_definitions(client: AwsClient, input: BatchGetRumMetricDefinitionsRequest) -> ModelBatchGetRumMetricDefinitionsResponse
+    needs { Transport, std.sys.Clock } fails { BatchGetRumMetricDefinitionsError } {
+    let req = match (try prepare_batch_get_rum_metric_definitions(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "rum", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBatchGetRumMetricDefinitionsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /appmonitor
+pub struct CreateAppMonitorRequest {
+    pub r#name: str,
+    pub r#domain: Option<str> = .None,
+    pub r#domain_list: Option<Vec<str>> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+    pub r#app_monitor_configuration: Option<ModelAppMonitorConfiguration> = .None,
+    pub r#cw_log_enabled: Option<bool> = .None,
+    pub r#custom_events: Option<ModelCustomEvents> = .None,
+    pub r#deobfuscation_configuration: Option<ModelDeobfuscationConfiguration> = .None,
+    pub r#platform: Option<ModelAppMonitorPlatform> = .None,
+}
+
+pub fn prepare_create_app_monitor(input: CreateAppMonitorRequest) -> Request {
+    let path = "/appmonitor"
+    let body = "{"
+    add_member(mut body, "Name", std.json.encode(input.r#name))
+    if input.r#domain is .Some(v) { add_member(mut body, "Domain", std.json.encode(v)) }
+    if input.r#domain_list is .Some(v) { add_member(mut body, "DomainList", std.json.encode(v)) }
+    if input.r#tags is .Some(v) { add_member(mut body, "Tags", std.json.encode(v)) }
+    if input.r#app_monitor_configuration is .Some(v) { add_member(mut body, "AppMonitorConfiguration", std.json.encode(v)) }
+    if input.r#cw_log_enabled is .Some(v) { add_member(mut body, "CwLogEnabled", std.json.encode(v)) }
+    if input.r#custom_events is .Some(v) { add_member(mut body, "CustomEvents", std.json.encode(v)) }
+    if input.r#deobfuscation_configuration is .Some(v) { add_member(mut body, "DeobfuscationConfiguration", std.json.encode(v)) }
+    if input.r#platform is .Some(v) { add_member(mut body, "Platform", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateAppMonitorError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ServiceQuotaExceededException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws rum.createAppMonitor (POST /appmonitor)
+pub fn r#create_app_monitor(client: AwsClient, input: CreateAppMonitorRequest) -> ModelCreateAppMonitorResponse
+    needs { Transport, std.sys.Clock } fails { CreateAppMonitorError } {
+    let req = prepare_create_app_monitor(input)
+    let res = match (try aws_rest_send(client, "rum", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCreateAppMonitorResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /appmonitor/{Name}
+pub struct DeleteAppMonitorRequest {
+    pub r#name: str,
+}
+
+pub fn prepare_delete_app_monitor(input: DeleteAppMonitorRequest) -> Request fails { TransportError } {
+    let path = "/appmonitor/{Name}"
+    if input.r#name.is_empty() { fail .InvalidRequest }
+    path = path.replace("{Name}", escape(input.r#name))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteAppMonitorError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws rum.deleteAppMonitor (DELETE /appmonitor/{Name})
+pub fn r#delete_app_monitor(client: AwsClient, input: DeleteAppMonitorRequest) -> ModelDeleteAppMonitorResponse
+    needs { Transport, std.sys.Clock } fails { DeleteAppMonitorError } {
+    let req = match (try prepare_delete_app_monitor(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "rum", "DELETE", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteAppMonitorResponse>("{}")? } else { std.json.decode<ModelDeleteAppMonitorResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /appmonitor/{Name}/policy
+pub struct DeleteResourcePolicyRequest {
+    pub r#name: str,
+    pub r#policy_revision_id: Option<str> = .None,
+}
+
+pub fn prepare_delete_resource_policy(input: DeleteResourcePolicyRequest) -> Request fails { TransportError } {
+    let path = "/appmonitor/{Name}/policy"
+    if input.r#name.is_empty() { fail .InvalidRequest }
+    path = path.replace("{Name}", escape(input.r#name))
+    if input.r#policy_revision_id is .Some(v) { append_query_param(mut path, "policyRevisionId", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteResourcePolicyError { AccessDeniedException, ConflictException, InternalServerException, InvalidPolicyRevisionIdException, PolicyNotFoundException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws rum.deleteResourcePolicy (DELETE /appmonitor/{Name}/policy)
+pub fn r#delete_resource_policy(client: AwsClient, input: DeleteResourcePolicyRequest) -> ModelDeleteResourcePolicyResponse
+    needs { Transport, std.sys.Clock } fails { DeleteResourcePolicyError } {
+    let req = match (try prepare_delete_resource_policy(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "rum", "DELETE", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "InvalidPolicyRevisionIdException" { fail .InvalidPolicyRevisionIdException }
+            if tag == "InvalidPolicyRevisionId" { fail .InvalidPolicyRevisionIdException }
+            if tag == "PolicyNotFoundException" { fail .PolicyNotFoundException }
+            if tag == "PolicyNotFound" { fail .PolicyNotFoundException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelDeleteResourcePolicyResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /rummetrics/{AppMonitorName}/metricsdestination
+pub struct DeleteRumMetricsDestinationRequest {
+    pub r#app_monitor_name: str,
+    pub r#destination: ModelMetricDestination,
+    pub r#destination_arn: Option<str> = .None,
+}
+
+pub fn prepare_delete_rum_metrics_destination(input: DeleteRumMetricsDestinationRequest) -> Request fails { TransportError } {
+    let path = "/rummetrics/{AppMonitorName}/metricsdestination"
+    if input.r#app_monitor_name.is_empty() { fail .InvalidRequest }
+    path = path.replace("{AppMonitorName}", escape(input.r#app_monitor_name))
+    append_query_param(mut path, "destination", ModelMetricDestination.wire(input.r#destination))
+    if input.r#destination_arn is .Some(v) { append_query_param(mut path, "destinationArn", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteRumMetricsDestinationError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws rum.deleteRumMetricsDestination (DELETE /rummetrics/{AppMonitorName}/metricsdestination)
+pub fn r#delete_rum_metrics_destination(client: AwsClient, input: DeleteRumMetricsDestinationRequest) -> ModelDeleteRumMetricsDestinationResponse
+    needs { Transport, std.sys.Clock } fails { DeleteRumMetricsDestinationError } {
+    let req = match (try prepare_delete_rum_metrics_destination(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "rum", "DELETE", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteRumMetricsDestinationResponse>("{}")? } else { std.json.decode<ModelDeleteRumMetricsDestinationResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /appmonitor/{Name}
+pub struct GetAppMonitorRequest {
+    pub r#name: str,
+}
+
+pub fn prepare_get_app_monitor(input: GetAppMonitorRequest) -> Request fails { TransportError } {
+    let path = "/appmonitor/{Name}"
+    if input.r#name.is_empty() { fail .InvalidRequest }
+    path = path.replace("{Name}", escape(input.r#name))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetAppMonitorError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws rum.getAppMonitor (GET /appmonitor/{Name})
+pub fn r#get_app_monitor(client: AwsClient, input: GetAppMonitorRequest) -> ModelGetAppMonitorResponse
+    needs { Transport, std.sys.Clock } fails { GetAppMonitorError } {
+    let req = match (try prepare_get_app_monitor(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "rum", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetAppMonitorResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /appmonitor/{Name}/data
+pub struct GetAppMonitorDataRequest {
+    pub r#name: str,
+    pub r#time_range: ModelTimeRange,
+    pub r#filters: Option<Vec<ModelQueryFilter>> = .None,
+    pub r#max_results: Option<i32> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+pub fn prepare_get_app_monitor_data(input: GetAppMonitorDataRequest) -> Request fails { TransportError } {
+    let path = "/appmonitor/{Name}/data"
+    if input.r#name.is_empty() { fail .InvalidRequest }
+    path = path.replace("{Name}", escape(input.r#name))
+    let body = "{"
+    add_member(mut body, "TimeRange", std.json.encode(input.r#time_range))
+    if input.r#filters is .Some(v) { add_member(mut body, "Filters", std.json.encode(v)) }
+    if input.r#max_results is .Some(v) { add_member(mut body, "MaxResults", std.json.encode(v)) }
+    if input.r#next_token is .Some(v) { add_member(mut body, "NextToken", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetAppMonitorDataError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws rum.getAppMonitorData (POST /appmonitor/{Name}/data)
+pub fn r#get_app_monitor_data(client: AwsClient, input: GetAppMonitorDataRequest) -> ModelGetAppMonitorDataResponse
+    needs { Transport, std.sys.Clock } fails { GetAppMonitorDataError } {
+    let req = match (try prepare_get_app_monitor_data(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "rum", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetAppMonitorDataResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /appmonitor/{Name}/policy
+pub struct GetResourcePolicyRequest {
+    pub r#name: str,
+}
+
+pub fn prepare_get_resource_policy(input: GetResourcePolicyRequest) -> Request fails { TransportError } {
+    let path = "/appmonitor/{Name}/policy"
+    if input.r#name.is_empty() { fail .InvalidRequest }
+    path = path.replace("{Name}", escape(input.r#name))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetResourcePolicyError { AccessDeniedException, ConflictException, InternalServerException, PolicyNotFoundException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws rum.getResourcePolicy (GET /appmonitor/{Name}/policy)
+pub fn r#get_resource_policy(client: AwsClient, input: GetResourcePolicyRequest) -> ModelGetResourcePolicyResponse
+    needs { Transport, std.sys.Clock } fails { GetResourcePolicyError } {
+    let req = match (try prepare_get_resource_policy(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "rum", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "PolicyNotFoundException" { fail .PolicyNotFoundException }
+            if tag == "PolicyNotFound" { fail .PolicyNotFoundException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetResourcePolicyResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /appmonitors
+pub struct ListAppMonitorsRequest {
+    pub r#max_results: Option<i32> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+pub fn prepare_list_app_monitors(input: ListAppMonitorsRequest) -> Request {
+    let path = "/appmonitors"
+    if input.r#max_results is .Some(v) { append_query_param(mut path, "maxResults", std.json.encode(v)) }
+    if input.r#next_token is .Some(v) { append_query_param(mut path, "nextToken", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListAppMonitorsError { AccessDeniedException, InternalServerException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws rum.listAppMonitors (POST /appmonitors)
+pub fn r#list_app_monitors(client: AwsClient, input: ListAppMonitorsRequest) -> ModelListAppMonitorsResponse
+    needs { Transport, std.sys.Clock } fails { ListAppMonitorsError } {
+    let req = prepare_list_app_monitors(input)
+    let res = match (try aws_rest_send(client, "rum", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListAppMonitorsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /rummetrics/{AppMonitorName}/metricsdestination
+pub struct ListRumMetricsDestinationsRequest {
+    pub r#app_monitor_name: str,
+    pub r#max_results: Option<i32> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+pub fn prepare_list_rum_metrics_destinations(input: ListRumMetricsDestinationsRequest) -> Request fails { TransportError } {
+    let path = "/rummetrics/{AppMonitorName}/metricsdestination"
+    if input.r#app_monitor_name.is_empty() { fail .InvalidRequest }
+    path = path.replace("{AppMonitorName}", escape(input.r#app_monitor_name))
+    if input.r#max_results is .Some(v) { append_query_param(mut path, "maxResults", std.json.encode(v)) }
+    if input.r#next_token is .Some(v) { append_query_param(mut path, "nextToken", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListRumMetricsDestinationsError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws rum.listRumMetricsDestinations (GET /rummetrics/{AppMonitorName}/metricsdestination)
+pub fn r#list_rum_metrics_destinations(client: AwsClient, input: ListRumMetricsDestinationsRequest) -> ModelListRumMetricsDestinationsResponse
+    needs { Transport, std.sys.Clock } fails { ListRumMetricsDestinationsError } {
+    let req = match (try prepare_list_rum_metrics_destinations(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "rum", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListRumMetricsDestinationsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /tags/{ResourceArn}
+pub struct ListTagsForResourceRequest {
+    pub r#resource_arn: str,
+}
+
+pub fn prepare_list_tags_for_resource(input: ListTagsForResourceRequest) -> Request fails { TransportError } {
+    let path = "/tags/{ResourceArn}"
+    if input.r#resource_arn.is_empty() { fail .InvalidRequest }
+    path = path.replace("{ResourceArn}", escape(input.r#resource_arn))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListTagsForResourceError { InternalServerException, ResourceNotFoundException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws rum.listTagsForResource (GET /tags/{ResourceArn})
+pub fn r#list_tags_for_resource(client: AwsClient, input: ListTagsForResourceRequest) -> ModelListTagsForResourceResponse
+    needs { Transport, std.sys.Clock } fails { ListTagsForResourceError } {
+    let req = match (try prepare_list_tags_for_resource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "rum", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListTagsForResourceResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /appmonitor/{Name}/policy
+pub struct PutResourcePolicyRequest {
+    pub r#name: str,
+    pub r#policy_document: str,
+    pub r#policy_revision_id: Option<str> = .None,
+}
+
+pub fn prepare_put_resource_policy(input: PutResourcePolicyRequest) -> Request fails { TransportError } {
+    let path = "/appmonitor/{Name}/policy"
+    if input.r#name.is_empty() { fail .InvalidRequest }
+    path = path.replace("{Name}", escape(input.r#name))
+    let body = "{"
+    add_member(mut body, "PolicyDocument", std.json.encode(input.r#policy_document))
+    if input.r#policy_revision_id is .Some(v) { add_member(mut body, "PolicyRevisionId", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PutResourcePolicyError { AccessDeniedException, ConflictException, InternalServerException, InvalidPolicyRevisionIdException, MalformedPolicyDocumentException, PolicySizeLimitExceededException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws rum.putResourcePolicy (PUT /appmonitor/{Name}/policy)
+pub fn r#put_resource_policy(client: AwsClient, input: PutResourcePolicyRequest) -> ModelPutResourcePolicyResponse
+    needs { Transport, std.sys.Clock } fails { PutResourcePolicyError } {
+    let req = match (try prepare_put_resource_policy(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "rum", "PUT", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "InvalidPolicyRevisionIdException" { fail .InvalidPolicyRevisionIdException }
+            if tag == "InvalidPolicyRevisionId" { fail .InvalidPolicyRevisionIdException }
+            if tag == "MalformedPolicyDocumentException" { fail .MalformedPolicyDocumentException }
+            if tag == "MalformedPolicyDocument" { fail .MalformedPolicyDocumentException }
+            if tag == "PolicySizeLimitExceededException" { fail .PolicySizeLimitExceededException }
+            if tag == "PolicySizeLimitExceeded" { fail .PolicySizeLimitExceededException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPutResourcePolicyResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /appmonitors/{Id}/
+pub struct PutRumEventsRequest {
+    pub r#id: str,
+    pub r#batch_id: str,
+    pub r#app_monitor_details: ModelAppMonitorDetails,
+    pub r#user_details: ModelUserDetails,
+    pub r#rum_events: Vec<ModelRumEvent>,
+    pub r#alias: Option<str> = .None,
+    pub r#session_metadata: Option<str> = .None,
+}
+
+pub fn prepare_put_rum_events(input: PutRumEventsRequest) -> Request fails { TransportError } {
+    let path = "/appmonitors/{Id}/"
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{Id}", escape(input.r#id))
+    let body = "{"
+    add_member(mut body, "BatchId", std.json.encode(input.r#batch_id))
+    add_member(mut body, "AppMonitorDetails", std.json.encode(input.r#app_monitor_details))
+    add_member(mut body, "UserDetails", std.json.encode(input.r#user_details))
+    add_member(mut body, "RumEvents", std.json.encode(input.r#rum_events))
+    if input.r#alias is .Some(v) { add_member(mut body, "Alias", std.json.encode(v)) }
+    if input.r#session_metadata is .Some(v) { add_member(mut body, "SessionMetadata", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PutRumEventsError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws rum.putRumEvents (POST /appmonitors/{Id}/)
+pub fn r#put_rum_events(client: AwsClient, input: PutRumEventsRequest) -> ModelPutRumEventsResponse
+    needs { Transport, std.sys.Clock } fails { PutRumEventsError } {
+    let req = match (try prepare_put_rum_events(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(aws_prefixed(client, "dataplane."), "rum", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelPutRumEventsResponse>("{}")? } else { std.json.decode<ModelPutRumEventsResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /rummetrics/{AppMonitorName}/metricsdestination
+pub struct PutRumMetricsDestinationRequest {
+    pub r#app_monitor_name: str,
+    pub r#destination: ModelMetricDestination,
+    pub r#destination_arn: Option<str> = .None,
+    pub r#iam_role_arn: Option<str> = .None,
+}
+
+pub fn prepare_put_rum_metrics_destination(input: PutRumMetricsDestinationRequest) -> Request fails { TransportError } {
+    let path = "/rummetrics/{AppMonitorName}/metricsdestination"
+    if input.r#app_monitor_name.is_empty() { fail .InvalidRequest }
+    path = path.replace("{AppMonitorName}", escape(input.r#app_monitor_name))
+    let body = "{"
+    add_member(mut body, "Destination", std.json.encode(input.r#destination))
+    if input.r#destination_arn is .Some(v) { add_member(mut body, "DestinationArn", std.json.encode(v)) }
+    if input.r#iam_role_arn is .Some(v) { add_member(mut body, "IamRoleArn", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PutRumMetricsDestinationError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws rum.putRumMetricsDestination (POST /rummetrics/{AppMonitorName}/metricsdestination)
+pub fn r#put_rum_metrics_destination(client: AwsClient, input: PutRumMetricsDestinationRequest) -> ModelPutRumMetricsDestinationResponse
+    needs { Transport, std.sys.Clock } fails { PutRumMetricsDestinationError } {
+    let req = match (try prepare_put_rum_metrics_destination(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "rum", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelPutRumMetricsDestinationResponse>("{}")? } else { std.json.decode<ModelPutRumMetricsDestinationResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /tags/{ResourceArn}
+pub struct TagResourceRequest {
+    pub r#resource_arn: str,
+    pub r#tags: Map<str, str>,
+}
+
+pub fn prepare_tag_resource(input: TagResourceRequest) -> Request fails { TransportError } {
+    let path = "/tags/{ResourceArn}"
+    if input.r#resource_arn.is_empty() { fail .InvalidRequest }
+    path = path.replace("{ResourceArn}", escape(input.r#resource_arn))
+    let body = "{"
+    add_member(mut body, "Tags", std.json.encode(input.r#tags))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum TagResourceError { InternalServerException, ResourceNotFoundException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws rum.tagResource (POST /tags/{ResourceArn})
+pub fn r#tag_resource(client: AwsClient, input: TagResourceRequest) -> ModelTagResourceResponse
+    needs { Transport, std.sys.Clock } fails { TagResourceError } {
+    let req = match (try prepare_tag_resource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "rum", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelTagResourceResponse>("{}")? } else { std.json.decode<ModelTagResourceResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /tags/{ResourceArn}
+pub struct UntagResourceRequest {
+    pub r#resource_arn: str,
+    pub r#tag_keys: Vec<str>,
+}
+
+pub fn prepare_untag_resource(input: UntagResourceRequest) -> Request fails { TransportError } {
+    let path = "/tags/{ResourceArn}"
+    if input.r#resource_arn.is_empty() { fail .InvalidRequest }
+    path = path.replace("{ResourceArn}", escape(input.r#resource_arn))
+    for item in input.r#tag_keys { append_query_param(mut path, "tagKeys", item) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UntagResourceError { InternalServerException, ResourceNotFoundException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws rum.untagResource (DELETE /tags/{ResourceArn})
+pub fn r#untag_resource(client: AwsClient, input: UntagResourceRequest) -> ModelUntagResourceResponse
+    needs { Transport, std.sys.Clock } fails { UntagResourceError } {
+    let req = match (try prepare_untag_resource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "rum", "DELETE", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelUntagResourceResponse>("{}")? } else { std.json.decode<ModelUntagResourceResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /appmonitor/{Name}
+pub struct UpdateAppMonitorRequest {
+    pub r#name: str,
+    pub r#domain: Option<str> = .None,
+    pub r#domain_list: Option<Vec<str>> = .None,
+    pub r#app_monitor_configuration: Option<ModelAppMonitorConfiguration> = .None,
+    pub r#cw_log_enabled: Option<bool> = .None,
+    pub r#custom_events: Option<ModelCustomEvents> = .None,
+    pub r#deobfuscation_configuration: Option<ModelDeobfuscationConfiguration> = .None,
+}
+
+pub fn prepare_update_app_monitor(input: UpdateAppMonitorRequest) -> Request fails { TransportError } {
+    let path = "/appmonitor/{Name}"
+    if input.r#name.is_empty() { fail .InvalidRequest }
+    path = path.replace("{Name}", escape(input.r#name))
+    let body = "{"
+    if input.r#domain is .Some(v) { add_member(mut body, "Domain", std.json.encode(v)) }
+    if input.r#domain_list is .Some(v) { add_member(mut body, "DomainList", std.json.encode(v)) }
+    if input.r#app_monitor_configuration is .Some(v) { add_member(mut body, "AppMonitorConfiguration", std.json.encode(v)) }
+    if input.r#cw_log_enabled is .Some(v) { add_member(mut body, "CwLogEnabled", std.json.encode(v)) }
+    if input.r#custom_events is .Some(v) { add_member(mut body, "CustomEvents", std.json.encode(v)) }
+    if input.r#deobfuscation_configuration is .Some(v) { add_member(mut body, "DeobfuscationConfiguration", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateAppMonitorError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws rum.updateAppMonitor (PATCH /appmonitor/{Name})
+pub fn r#update_app_monitor(client: AwsClient, input: UpdateAppMonitorRequest) -> ModelUpdateAppMonitorResponse
+    needs { Transport, std.sys.Clock } fails { UpdateAppMonitorError } {
+    let req = match (try prepare_update_app_monitor(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "rum", "PATCH", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelUpdateAppMonitorResponse>("{}")? } else { std.json.decode<ModelUpdateAppMonitorResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /rummetrics/{AppMonitorName}/metrics
+pub struct UpdateRumMetricDefinitionRequest {
+    pub r#app_monitor_name: str,
+    pub r#destination: ModelMetricDestination,
+    pub r#destination_arn: Option<str> = .None,
+    pub r#metric_definition: ModelMetricDefinitionRequest,
+    pub r#metric_definition_id: str,
+}
+
+pub fn prepare_update_rum_metric_definition(input: UpdateRumMetricDefinitionRequest) -> Request fails { TransportError } {
+    let path = "/rummetrics/{AppMonitorName}/metrics"
+    if input.r#app_monitor_name.is_empty() { fail .InvalidRequest }
+    path = path.replace("{AppMonitorName}", escape(input.r#app_monitor_name))
+    let body = "{"
+    add_member(mut body, "Destination", std.json.encode(input.r#destination))
+    if input.r#destination_arn is .Some(v) { add_member(mut body, "DestinationArn", std.json.encode(v)) }
+    add_member(mut body, "MetricDefinition", std.json.encode(input.r#metric_definition))
+    add_member(mut body, "MetricDefinitionId", std.json.encode(input.r#metric_definition_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateRumMetricDefinitionError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ServiceQuotaExceededException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws rum.updateRumMetricDefinition (PATCH /rummetrics/{AppMonitorName}/metrics)
+pub fn r#update_rum_metric_definition(client: AwsClient, input: UpdateRumMetricDefinitionRequest) -> ModelUpdateRumMetricDefinitionResponse
+    needs { Transport, std.sys.Clock } fails { UpdateRumMetricDefinitionError } {
+    let req = match (try prepare_update_rum_metric_definition(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "rum", "PATCH", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelUpdateRumMetricDefinitionResponse>("{}")? } else { std.json.decode<ModelUpdateRumMetricDefinitionResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

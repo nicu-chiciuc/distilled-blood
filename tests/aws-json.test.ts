@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { awsProtocol } from "../src/aws.ts";
-import { type Model, type Operation, Unsupported } from "../src/model.ts";
-import { load, render, writePackage } from "../src/generate.ts";
-import { cache, revision } from "../src/upstream.ts";
+import { awsProtocol } from "../generator/aws.ts";
+import { type Model, type Operation, Unsupported } from "../generator/model.ts";
+import { load, render, writePackage } from "../generator/generate.ts";
+import { cache, revision } from "../generator/upstream.ts";
 import { fixtures } from "./blood.ts";
 
 const list: Operation = {

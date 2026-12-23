@@ -1,0 +1,491 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace dokploy.mounts
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCreateMountRequestType {
+    Bind,
+    Volume,
+    File,
+    Unknown(str),
+}
+
+pub fn ModelCreateMountRequestType.wire(value: ModelCreateMountRequestType) -> str {
+    match value {
+        .Bind => "bind",
+        .Volume => "volume",
+        .File => "file",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCreateMountRequestType {
+    fn to_json(value: ModelCreateMountRequestType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateMountRequestType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCreateMountRequestType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateMountRequestType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateMountRequestType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "bind" => .Bind,
+            "volume" => .Volume,
+            "file" => .File,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelCreateMountRequestServiceType {
+    Application,
+    Postgres,
+    Mysql,
+    Mariadb,
+    Mongo,
+    Redis,
+    Compose,
+    Libsql,
+    Unknown(str),
+}
+
+pub fn ModelCreateMountRequestServiceType.wire(value: ModelCreateMountRequestServiceType) -> str {
+    match value {
+        .Application => "application",
+        .Postgres => "postgres",
+        .Mysql => "mysql",
+        .Mariadb => "mariadb",
+        .Mongo => "mongo",
+        .Redis => "redis",
+        .Compose => "compose",
+        .Libsql => "libsql",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCreateMountRequestServiceType {
+    fn to_json(value: ModelCreateMountRequestServiceType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateMountRequestServiceType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCreateMountRequestServiceType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateMountRequestServiceType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateMountRequestServiceType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "application" => .Application,
+            "postgres" => .Postgres,
+            "mysql" => .Mysql,
+            "mariadb" => .Mariadb,
+            "mongo" => .Mongo,
+            "redis" => .Redis,
+            "compose" => .Compose,
+            "libsql" => .Libsql,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelUpdateMountRequestType {
+    Bind,
+    Volume,
+    File,
+    Unknown(str),
+}
+
+pub fn ModelUpdateMountRequestType.wire(value: ModelUpdateMountRequestType) -> str {
+    match value {
+        .Bind => "bind",
+        .Volume => "volume",
+        .File => "file",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelUpdateMountRequestType {
+    fn to_json(value: ModelUpdateMountRequestType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateMountRequestType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelUpdateMountRequestType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateMountRequestType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateMountRequestType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "bind" => .Bind,
+            "volume" => .Volume,
+            "file" => .File,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+/// POST /mounts.create
+pub struct CreateMountRequest {
+    pub r#type: ModelCreateMountRequestType,
+    pub r#host_path: Option<Option<str>> = .None,
+    pub r#volume_name: Option<Option<str>> = .None,
+    pub r#content: Option<Option<str>> = .None,
+    pub r#mount_path: str,
+    pub r#file_path: Option<Option<str>> = .None,
+    pub r#service_type: Option<ModelCreateMountRequestServiceType> = .None,
+    pub r#service_id: str,
+}
+
+pub fn prepare_create_mount(input: CreateMountRequest) -> Request {
+    let path = "/mounts.create"
+    let body = "{"
+    add_member(mut body, "type", std.json.encode(input.r#type))
+    if input.r#host_path is .Some(v) { add_member(mut body, "hostPath", std.json.encode(v)) }
+    if input.r#volume_name is .Some(v) { add_member(mut body, "volumeName", std.json.encode(v)) }
+    if input.r#content is .Some(v) { add_member(mut body, "content", std.json.encode(v)) }
+    add_member(mut body, "mountPath", std.json.encode(input.r#mount_path))
+    if input.r#file_path is .Some(v) { add_member(mut body, "filePath", std.json.encode(v)) }
+    if input.r#service_type is .Some(v) { add_member(mut body, "serviceType", std.json.encode(v)) }
+    add_member(mut body, "serviceId", std.json.encode(input.r#service_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateMountError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy mounts.createMount (POST /mounts.create)
+pub fn r#create_mount(client: Client, input: CreateMountRequest) -> std.json.Value
+    needs { Transport } fails { CreateMountError } {
+    let req = prepare_create_mount(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /mounts.remove
+pub struct DeleteMountRequest {
+    pub r#mount_id: str,
+}
+
+pub fn prepare_delete_mount(input: DeleteMountRequest) -> Request {
+    let path = "/mounts.remove"
+    let body = "{"
+    add_member(mut body, "mountId", std.json.encode(input.r#mount_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteMountError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy mounts.deleteMount (POST /mounts.remove)
+pub fn r#delete_mount(client: Client, input: DeleteMountRequest) -> std.json.Value
+    needs { Transport } fails { DeleteMountError } {
+    let req = prepare_delete_mount(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /mounts.one
+pub struct GetMountRequest {
+    pub r#mount_id: str,
+}
+
+pub fn prepare_get_mount(input: GetMountRequest) -> Request {
+    let path = "/mounts.one"
+    append_query_param(mut path, "mountId", input.r#mount_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetMountError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy mounts.getMount (GET /mounts.one)
+pub fn r#get_mount(client: Client, input: GetMountRequest) -> std.json.Value
+    needs { Transport } fails { GetMountError } {
+    let req = prepare_get_mount(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /mounts.listByServiceId
+pub struct ListMountsByServiceIdRequest {
+    pub r#service_type: str,
+    pub r#service_id: str,
+}
+
+pub fn prepare_list_mounts_by_service_id(input: ListMountsByServiceIdRequest) -> Request {
+    let path = "/mounts.listByServiceId"
+    append_query_param(mut path, "serviceType", input.r#service_type)
+    append_query_param(mut path, "serviceId", input.r#service_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListMountsByServiceIdError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy mounts.listMountsByServiceId (GET /mounts.listByServiceId)
+pub fn r#list_mounts_by_service_id(client: Client, input: ListMountsByServiceIdRequest) -> std.json.Value
+    needs { Transport } fails { ListMountsByServiceIdError } {
+    let req = prepare_list_mounts_by_service_id(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /mounts.allNamedByApplicationId
+pub struct ListMountsNamedByApplicationIdRequest {
+    pub r#application_id: str,
+}
+
+pub fn prepare_list_mounts_named_by_application_id(input: ListMountsNamedByApplicationIdRequest) -> Request {
+    let path = "/mounts.allNamedByApplicationId"
+    append_query_param(mut path, "applicationId", input.r#application_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListMountsNamedByApplicationIdError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy mounts.listMountsNamedByApplicationId (GET /mounts.allNamedByApplicationId)
+pub fn r#list_mounts_named_by_application_id(client: Client, input: ListMountsNamedByApplicationIdRequest) -> std.json.Value
+    needs { Transport } fails { ListMountsNamedByApplicationIdError } {
+    let req = prepare_list_mounts_named_by_application_id(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /mounts.readFileContent
+pub struct ReadMountFileContentRequest {
+    pub r#mount_id: str,
+}
+
+pub fn prepare_read_mount_file_content(input: ReadMountFileContentRequest) -> Request {
+    let path = "/mounts.readFileContent"
+    append_query_param(mut path, "mountId", input.r#mount_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ReadMountFileContentError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy mounts.readMountFileContent (GET /mounts.readFileContent)
+pub fn r#read_mount_file_content(client: Client, input: ReadMountFileContentRequest) -> std.json.Value
+    needs { Transport } fails { ReadMountFileContentError } {
+    let req = prepare_read_mount_file_content(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /mounts.update
+pub struct UpdateMountRequest {
+    pub r#type: Option<ModelUpdateMountRequestType> = .None,
+    pub r#host_path: Option<Option<str>> = .None,
+    pub r#volume_name: Option<Option<str>> = .None,
+    pub r#content: Option<Option<str>> = .None,
+    pub r#mount_path: Option<str> = .None,
+    pub r#file_path: Option<Option<str>> = .None,
+    pub r#mount_id: str,
+    pub r#expected_content: Option<Option<str>> = .None,
+}
+
+pub fn prepare_update_mount(input: UpdateMountRequest) -> Request {
+    let path = "/mounts.update"
+    let body = "{"
+    if input.r#type is .Some(v) { add_member(mut body, "type", std.json.encode(v)) }
+    if input.r#host_path is .Some(v) { add_member(mut body, "hostPath", std.json.encode(v)) }
+    if input.r#volume_name is .Some(v) { add_member(mut body, "volumeName", std.json.encode(v)) }
+    if input.r#content is .Some(v) { add_member(mut body, "content", std.json.encode(v)) }
+    if input.r#mount_path is .Some(v) { add_member(mut body, "mountPath", std.json.encode(v)) }
+    if input.r#file_path is .Some(v) { add_member(mut body, "filePath", std.json.encode(v)) }
+    add_member(mut body, "mountId", std.json.encode(input.r#mount_id))
+    if input.r#expected_content is .Some(v) { add_member(mut body, "expectedContent", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateMountError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy mounts.updateMount (POST /mounts.update)
+pub fn r#update_mount(client: Client, input: UpdateMountRequest) -> std.json.Value
+    needs { Transport } fails { UpdateMountError } {
+    let req = prepare_update_mount(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

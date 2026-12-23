@@ -1,0 +1,1610 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace cloudflare.rules
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelListsKind {
+    Ip,
+    Redirect,
+    Hostname,
+    Asn,
+    Unknown(str),
+}
+
+pub fn ModelListsKind.wire(value: ModelListsKind) -> str {
+    match value {
+        .Ip => "ip",
+        .Redirect => "redirect",
+        .Hostname => "hostname",
+        .Asn => "asn",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelListsKind {
+    fn to_json(value: ModelListsKind, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListsKind fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelListsKind fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListsKind", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListsKind fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "ip" => .Ip,
+            "redirect" => .Redirect,
+            "hostname" => .Hostname,
+            "asn" => .Asn,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCreateListResponse {
+    pub r#created_on: str,
+    pub r#description: Option<str> = .None,
+    pub r#id: str,
+    pub r#kind: ModelListsKind,
+    pub r#modified_on: str,
+    pub r#name: str,
+    pub r#num_items: f64,
+    pub r#num_referencing_filters: f64,
+}
+
+impl std.Json for ModelCreateListResponse {
+    fn absent() -> ModelCreateListResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateListResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateListResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateListResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateListResponse {
+            r#created_on: json_required<str>(bytes, offsets, depth, "created_on", start)?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#kind: json_required<ModelListsKind>(bytes, offsets, depth, "kind", start)?,
+            r#modified_on: json_required<str>(bytes, offsets, depth, "modified_on", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#num_items: json_required<f64>(bytes, offsets, depth, "num_items", start)?,
+            r#num_referencing_filters: json_required<f64>(bytes, offsets, depth, "num_referencing_filters", start)?,
+        }
+    }
+    fn to_json(v: ModelCreateListResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#created_on, "created_on", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#kind, "kind", mut out, mut at, mut comma)
+        json_write(v.r#modified_on, "modified_on", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#num_items, "num_items", mut out, mut at, mut comma)
+        json_write(v.r#num_referencing_filters, "num_referencing_filters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelItemsUpdateRequestCollectionItem {
+    ListsListItemIpComment(ModelListItemIpComment),
+    ListsListItemRedirectComment(ModelListItemRedirectComment),
+    ListsListItemHostnameComment(ModelListItemHostnameComment),
+    ListsListItemAsnComment(ModelListItemAsnComment),
+}
+
+impl std.Json for ModelItemsUpdateRequestCollectionItem {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelItemsUpdateRequestCollectionItem", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .ListsListItemIpComment(v) => std.Json.to_json(v, mut out, mut at),
+            .ListsListItemRedirectComment(v) => std.Json.to_json(v, mut out, mut at),
+            .ListsListItemHostnameComment(v) => std.Json.to_json(v, mut out, mut at),
+            .ListsListItemAsnComment(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelItemsUpdateRequestCollectionItem>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let chosen_0: Option<ModelItemsUpdateRequestCollectionItem> = .None
+            if (try c.decode<ModelListItemIpComment>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelItemsUpdateRequestCollectionItem", found: .Other } }
+                chosen_0 = .Some(.ListsListItemIpComment(move v))
+            }
+            if (try c.decode<ModelListItemRedirectComment>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelItemsUpdateRequestCollectionItem", found: .Other } }
+                chosen_0 = .Some(.ListsListItemRedirectComment(move v))
+            }
+            if (try c.decode<ModelListItemHostnameComment>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelItemsUpdateRequestCollectionItem", found: .Other } }
+                chosen_0 = .Some(.ListsListItemHostnameComment(move v))
+            }
+            if (try c.decode<ModelListItemAsnComment>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelItemsUpdateRequestCollectionItem", found: .Other } }
+                chosen_0 = .Some(.ListsListItemAsnComment(move v))
+            }
+            if move chosen_0 is .Some(v) { at = end; return move v }
+        }
+        fail std.json.Bad { at, expected: "ModelItemsUpdateRequestCollectionItem", found: .Other }
+    }
+}
+
+pub struct ModelListItemIpComment {
+    pub r#ip: str,
+    pub r#comment: Option<str> = .None,
+}
+
+impl std.Json for ModelListItemIpComment {
+    fn absent() -> ModelListItemIpComment fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListItemIpComment", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListItemIpComment fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListItemIpComment fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListItemIpComment {
+            r#ip: json_required<str>(bytes, offsets, depth, "ip", start)?,
+            r#comment: json_optional<str>(bytes, offsets, depth, "comment")?,
+        }
+    }
+    fn to_json(v: ModelListItemIpComment, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#ip, "ip", mut out, mut at, mut comma)
+        json_write_some(v.r#comment, "comment", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListItemRedirectComment {
+    pub r#redirect: ModelItemRedirect,
+    pub r#comment: Option<str> = .None,
+}
+
+impl std.Json for ModelListItemRedirectComment {
+    fn absent() -> ModelListItemRedirectComment fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListItemRedirectComment", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListItemRedirectComment fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListItemRedirectComment fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListItemRedirectComment {
+            r#redirect: json_required<ModelItemRedirect>(bytes, offsets, depth, "redirect", start)?,
+            r#comment: json_optional<str>(bytes, offsets, depth, "comment")?,
+        }
+    }
+    fn to_json(v: ModelListItemRedirectComment, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#redirect, "redirect", mut out, mut at, mut comma)
+        json_write_some(v.r#comment, "comment", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelItemRedirect {
+    pub r#include_subdomains: Option<bool> = .None,
+    pub r#preserve_path_suffix: Option<bool> = .None,
+    pub r#preserve_query_string: Option<bool> = .None,
+    pub r#source_url: str,
+    pub r#status_code: Option<ModelItemRedirectStatusCode> = .None,
+    pub r#subpath_matching: Option<bool> = .None,
+    pub r#target_url: str,
+}
+
+impl std.Json for ModelItemRedirect {
+    fn absent() -> ModelItemRedirect fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelItemRedirect", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelItemRedirect fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelItemRedirect fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelItemRedirect {
+            r#include_subdomains: json_optional<bool>(bytes, offsets, depth, "include_subdomains")?,
+            r#preserve_path_suffix: json_optional<bool>(bytes, offsets, depth, "preserve_path_suffix")?,
+            r#preserve_query_string: json_optional<bool>(bytes, offsets, depth, "preserve_query_string")?,
+            r#source_url: json_required<str>(bytes, offsets, depth, "source_url", start)?,
+            r#status_code: json_optional<ModelItemRedirectStatusCode>(bytes, offsets, depth, "status_code")?,
+            r#subpath_matching: json_optional<bool>(bytes, offsets, depth, "subpath_matching")?,
+            r#target_url: json_required<str>(bytes, offsets, depth, "target_url", start)?,
+        }
+    }
+    fn to_json(v: ModelItemRedirect, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#include_subdomains, "include_subdomains", mut out, mut at, mut comma)
+        json_write_some(v.r#preserve_path_suffix, "preserve_path_suffix", mut out, mut at, mut comma)
+        json_write_some(v.r#preserve_query_string, "preserve_query_string", mut out, mut at, mut comma)
+        json_write(v.r#source_url, "source_url", mut out, mut at, mut comma)
+        json_write_some(v.r#status_code, "status_code", mut out, mut at, mut comma)
+        json_write_some(v.r#subpath_matching, "subpath_matching", mut out, mut at, mut comma)
+        json_write(v.r#target_url, "target_url", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelItemRedirectStatusCode {
+    Value301,
+    Value302,
+    Value307,
+    Value308,
+    Unknown(i64),
+}
+
+pub fn ModelItemRedirectStatusCode.wire(value: ModelItemRedirectStatusCode) -> str { std.json.encode(value.number()) }
+pub fn ModelItemRedirectStatusCode.number(value: ModelItemRedirectStatusCode) -> i64 {
+    match value {
+        .Value301 => 301,
+        .Value302 => 302,
+        .Value307 => 307,
+        .Value308 => 308,
+        .Unknown(v) => v,
+    }
+}
+
+impl std.Json for ModelItemRedirectStatusCode {
+    fn to_json(value: ModelItemRedirectStatusCode, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.number(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelItemRedirectStatusCode fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelItemRedirectStatusCode fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelItemRedirectStatusCode", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelItemRedirectStatusCode fails { std.json.Bad } {
+        let value: i64 = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            301 => .Value301,
+            302 => .Value302,
+            307 => .Value307,
+            308 => .Value308,
+            _ => .Unknown(value),
+        }
+    }
+}
+
+pub struct ModelListItemHostnameComment {
+    pub r#hostname: ModelItemHostname,
+    pub r#comment: Option<str> = .None,
+}
+
+impl std.Json for ModelListItemHostnameComment {
+    fn absent() -> ModelListItemHostnameComment fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListItemHostnameComment", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListItemHostnameComment fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListItemHostnameComment fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListItemHostnameComment {
+            r#hostname: json_required<ModelItemHostname>(bytes, offsets, depth, "hostname", start)?,
+            r#comment: json_optional<str>(bytes, offsets, depth, "comment")?,
+        }
+    }
+    fn to_json(v: ModelListItemHostnameComment, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#hostname, "hostname", mut out, mut at, mut comma)
+        json_write_some(v.r#comment, "comment", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelItemHostname {
+    pub r#exclude_exact_hostname: Option<bool> = .None,
+    pub r#url_hostname: str,
+}
+
+impl std.Json for ModelItemHostname {
+    fn absent() -> ModelItemHostname fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelItemHostname", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelItemHostname fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelItemHostname fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelItemHostname {
+            r#exclude_exact_hostname: json_optional<bool>(bytes, offsets, depth, "exclude_exact_hostname")?,
+            r#url_hostname: json_required<str>(bytes, offsets, depth, "url_hostname", start)?,
+        }
+    }
+    fn to_json(v: ModelItemHostname, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#exclude_exact_hostname, "exclude_exact_hostname", mut out, mut at, mut comma)
+        json_write(v.r#url_hostname, "url_hostname", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListItemAsnComment {
+    pub r#asn: i32,
+    pub r#comment: Option<str> = .None,
+}
+
+impl std.Json for ModelListItemAsnComment {
+    fn absent() -> ModelListItemAsnComment fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListItemAsnComment", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListItemAsnComment fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListItemAsnComment fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListItemAsnComment {
+            r#asn: json_required<i32>(bytes, offsets, depth, "asn", start)?,
+            r#comment: json_optional<str>(bytes, offsets, depth, "comment")?,
+        }
+    }
+    fn to_json(v: ModelListItemAsnComment, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#asn, "asn", mut out, mut at, mut comma)
+        json_write_some(v.r#comment, "comment", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCreateListItemResponse {
+    pub r#operation_id: str,
+}
+
+impl std.Json for ModelCreateListItemResponse {
+    fn absent() -> ModelCreateListItemResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateListItemResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateListItemResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateListItemResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateListItemResponse {
+            r#operation_id: json_required<str>(bytes, offsets, depth, "operation_id", start)?,
+        }
+    }
+    fn to_json(v: ModelCreateListItemResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#operation_id, "operation_id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteListResponse {
+    pub r#id: str,
+}
+
+impl std.Json for ModelDeleteListResponse {
+    fn absent() -> ModelDeleteListResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteListResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteListResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteListResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteListResponse {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+        }
+    }
+    fn to_json(v: ModelDeleteListResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteListItemRequestItem {
+    pub r#id: str,
+}
+
+impl std.Json for ModelDeleteListItemRequestItem {
+    fn absent() -> ModelDeleteListItemRequestItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteListItemRequestItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteListItemRequestItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteListItemRequestItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteListItemRequestItem {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+        }
+    }
+    fn to_json(v: ModelDeleteListItemRequestItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteListItemResponse {
+    pub r#operation_id: str,
+}
+
+impl std.Json for ModelDeleteListItemResponse {
+    fn absent() -> ModelDeleteListItemResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteListItemResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteListItemResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteListItemResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteListItemResponse {
+            r#operation_id: json_required<str>(bytes, offsets, depth, "operation_id", start)?,
+        }
+    }
+    fn to_json(v: ModelDeleteListItemResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#operation_id, "operation_id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetListResponse {
+    pub r#created_on: str,
+    pub r#description: Option<str> = .None,
+    pub r#id: str,
+    pub r#kind: ModelListsKind,
+    pub r#modified_on: str,
+    pub r#name: str,
+    pub r#num_items: f64,
+    pub r#num_referencing_filters: f64,
+}
+
+impl std.Json for ModelGetListResponse {
+    fn absent() -> ModelGetListResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetListResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetListResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetListResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetListResponse {
+            r#created_on: json_required<str>(bytes, offsets, depth, "created_on", start)?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#kind: json_required<ModelListsKind>(bytes, offsets, depth, "kind", start)?,
+            r#modified_on: json_required<str>(bytes, offsets, depth, "modified_on", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#num_items: json_required<f64>(bytes, offsets, depth, "num_items", start)?,
+            r#num_referencing_filters: json_required<f64>(bytes, offsets, depth, "num_referencing_filters", start)?,
+        }
+    }
+    fn to_json(v: ModelGetListResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#created_on, "created_on", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#kind, "kind", mut out, mut at, mut comma)
+        json_write(v.r#modified_on, "modified_on", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#num_items, "num_items", mut out, mut at, mut comma)
+        json_write(v.r#num_referencing_filters, "num_referencing_filters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelListsOperation {
+    ListsBulkOperationPendingOrRunning(ModelBulkOperationPendingOrRunning),
+    ListsBulkOperationCompleted(ModelBulkOperationCompleted),
+    ListsBulkOperationFailed(ModelBulkOperationFailed),
+}
+
+impl std.Json for ModelListsOperation {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListsOperation", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .ListsBulkOperationPendingOrRunning(v) => std.Json.to_json(v, mut out, mut at),
+            .ListsBulkOperationCompleted(v) => std.Json.to_json(v, mut out, mut at),
+            .ListsBulkOperationFailed(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelListsOperation>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let tag = c.field("status")?.as_str()?
+            if tag == "pending" || tag == "running" { return .ListsBulkOperationPendingOrRunning(std.Json.from_json_at<ModelBulkOperationPendingOrRunning>(bytes, mut at, depth)?) }
+            if tag == "completed" { return .ListsBulkOperationCompleted(std.Json.from_json_at<ModelBulkOperationCompleted>(bytes, mut at, depth)?) }
+            if tag == "failed" { return .ListsBulkOperationFailed(std.Json.from_json_at<ModelBulkOperationFailed>(bytes, mut at, depth)?) }
+        }
+        fail std.json.Bad { at, expected: "ModelListsOperation", found: .Other }
+    }
+}
+
+pub struct ModelBulkOperationPendingOrRunning {
+    pub r#id: str,
+    pub r#status: ModelBulkOperationPendingOrRunningStatus,
+}
+
+impl std.Json for ModelBulkOperationPendingOrRunning {
+    fn absent() -> ModelBulkOperationPendingOrRunning fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBulkOperationPendingOrRunning", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBulkOperationPendingOrRunning fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBulkOperationPendingOrRunning fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBulkOperationPendingOrRunning {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#status: json_required<ModelBulkOperationPendingOrRunningStatus>(bytes, offsets, depth, "status", start)?,
+        }
+    }
+    fn to_json(v: ModelBulkOperationPendingOrRunning, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelBulkOperationPendingOrRunningStatus {
+    Pending,
+    Running,
+}
+
+pub fn ModelBulkOperationPendingOrRunningStatus.wire(value: ModelBulkOperationPendingOrRunningStatus) -> str {
+    match value {
+        .Pending => "pending",
+        .Running => "running",
+    }
+}
+
+impl std.Json for ModelBulkOperationPendingOrRunningStatus {
+    fn to_json(value: ModelBulkOperationPendingOrRunningStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBulkOperationPendingOrRunningStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelBulkOperationPendingOrRunningStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBulkOperationPendingOrRunningStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBulkOperationPendingOrRunningStatus fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "pending" => .Pending,
+            "running" => .Running,
+            _ => fail std.json.Bad { at: start, expected: "ModelBulkOperationPendingOrRunningStatus", found: .Str },
+        }
+    }
+}
+
+pub struct ModelBulkOperationCompleted {
+    pub r#completed: str,
+    pub r#id: str,
+    pub r#status: ModelBulkOperationCompletedStatus,
+}
+
+impl std.Json for ModelBulkOperationCompleted {
+    fn absent() -> ModelBulkOperationCompleted fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBulkOperationCompleted", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBulkOperationCompleted fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBulkOperationCompleted fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBulkOperationCompleted {
+            r#completed: json_required<str>(bytes, offsets, depth, "completed", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#status: json_required<ModelBulkOperationCompletedStatus>(bytes, offsets, depth, "status", start)?,
+        }
+    }
+    fn to_json(v: ModelBulkOperationCompleted, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#completed, "completed", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelBulkOperationCompletedStatus {
+    Completed,
+}
+
+pub fn ModelBulkOperationCompletedStatus.wire(value: ModelBulkOperationCompletedStatus) -> str {
+    match value {
+        .Completed => "completed",
+    }
+}
+
+impl std.Json for ModelBulkOperationCompletedStatus {
+    fn to_json(value: ModelBulkOperationCompletedStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBulkOperationCompletedStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelBulkOperationCompletedStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBulkOperationCompletedStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBulkOperationCompletedStatus fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "completed" => .Completed,
+            _ => fail std.json.Bad { at: start, expected: "ModelBulkOperationCompletedStatus", found: .Str },
+        }
+    }
+}
+
+pub struct ModelBulkOperationFailed {
+    pub r#completed: str,
+    pub r#error: str,
+    pub r#id: str,
+    pub r#status: ModelBulkOperationFailedStatus,
+}
+
+impl std.Json for ModelBulkOperationFailed {
+    fn absent() -> ModelBulkOperationFailed fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBulkOperationFailed", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBulkOperationFailed fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBulkOperationFailed fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBulkOperationFailed {
+            r#completed: json_required<str>(bytes, offsets, depth, "completed", start)?,
+            r#error: json_required<str>(bytes, offsets, depth, "error", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#status: json_required<ModelBulkOperationFailedStatus>(bytes, offsets, depth, "status", start)?,
+        }
+    }
+    fn to_json(v: ModelBulkOperationFailed, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#completed, "completed", mut out, mut at, mut comma)
+        json_write(v.r#error, "error", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelBulkOperationFailedStatus {
+    Failed,
+}
+
+pub fn ModelBulkOperationFailedStatus.wire(value: ModelBulkOperationFailedStatus) -> str {
+    match value {
+        .Failed => "failed",
+    }
+}
+
+impl std.Json for ModelBulkOperationFailedStatus {
+    fn to_json(value: ModelBulkOperationFailedStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBulkOperationFailedStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelBulkOperationFailedStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBulkOperationFailedStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBulkOperationFailedStatus fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "failed" => .Failed,
+            _ => fail std.json.Bad { at: start, expected: "ModelBulkOperationFailedStatus", found: .Str },
+        }
+    }
+}
+
+pub enum ModelListsItem {
+    ListsListItemIpFull(ModelListItemIpFull),
+    ListsListItemHostnameFull(ModelListItemHostnameFull),
+    ListsListItemRedirectFull(ModelListItemRedirectFull),
+    ListsListItemAsnFull(ModelListItemAsnFull),
+}
+
+impl std.Json for ModelListsItem {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListsItem", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .ListsListItemIpFull(v) => std.Json.to_json(v, mut out, mut at),
+            .ListsListItemHostnameFull(v) => std.Json.to_json(v, mut out, mut at),
+            .ListsListItemRedirectFull(v) => std.Json.to_json(v, mut out, mut at),
+            .ListsListItemAsnFull(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelListsItem>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let chosen_0: Option<ModelListsItem> = .None
+            if (try c.decode<ModelListItemIpFull>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelListsItem", found: .Other } }
+                chosen_0 = .Some(.ListsListItemIpFull(move v))
+            }
+            if (try c.decode<ModelListItemHostnameFull>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelListsItem", found: .Other } }
+                chosen_0 = .Some(.ListsListItemHostnameFull(move v))
+            }
+            if (try c.decode<ModelListItemRedirectFull>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelListsItem", found: .Other } }
+                chosen_0 = .Some(.ListsListItemRedirectFull(move v))
+            }
+            if (try c.decode<ModelListItemAsnFull>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelListsItem", found: .Other } }
+                chosen_0 = .Some(.ListsListItemAsnFull(move v))
+            }
+            if move chosen_0 is .Some(v) { at = end; return move v }
+        }
+        fail std.json.Bad { at, expected: "ModelListsItem", found: .Other }
+    }
+}
+
+pub struct ModelListItemIpFull {
+    pub r#ip: str,
+    pub r#comment: Option<str> = .None,
+    pub r#created_on: str,
+    pub r#id: str,
+    pub r#modified_on: str,
+}
+
+impl std.Json for ModelListItemIpFull {
+    fn absent() -> ModelListItemIpFull fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListItemIpFull", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListItemIpFull fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListItemIpFull fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListItemIpFull {
+            r#ip: json_required<str>(bytes, offsets, depth, "ip", start)?,
+            r#comment: json_optional<str>(bytes, offsets, depth, "comment")?,
+            r#created_on: json_required<str>(bytes, offsets, depth, "created_on", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#modified_on: json_required<str>(bytes, offsets, depth, "modified_on", start)?,
+        }
+    }
+    fn to_json(v: ModelListItemIpFull, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#ip, "ip", mut out, mut at, mut comma)
+        json_write_some(v.r#comment, "comment", mut out, mut at, mut comma)
+        json_write(v.r#created_on, "created_on", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#modified_on, "modified_on", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListItemHostnameFull {
+    pub r#hostname: ModelItemHostname,
+    pub r#comment: Option<str> = .None,
+    pub r#created_on: str,
+    pub r#id: str,
+    pub r#modified_on: str,
+}
+
+impl std.Json for ModelListItemHostnameFull {
+    fn absent() -> ModelListItemHostnameFull fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListItemHostnameFull", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListItemHostnameFull fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListItemHostnameFull fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListItemHostnameFull {
+            r#hostname: json_required<ModelItemHostname>(bytes, offsets, depth, "hostname", start)?,
+            r#comment: json_optional<str>(bytes, offsets, depth, "comment")?,
+            r#created_on: json_required<str>(bytes, offsets, depth, "created_on", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#modified_on: json_required<str>(bytes, offsets, depth, "modified_on", start)?,
+        }
+    }
+    fn to_json(v: ModelListItemHostnameFull, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#hostname, "hostname", mut out, mut at, mut comma)
+        json_write_some(v.r#comment, "comment", mut out, mut at, mut comma)
+        json_write(v.r#created_on, "created_on", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#modified_on, "modified_on", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListItemRedirectFull {
+    pub r#redirect: ModelItemRedirect,
+    pub r#comment: Option<str> = .None,
+    pub r#created_on: str,
+    pub r#id: str,
+    pub r#modified_on: str,
+}
+
+impl std.Json for ModelListItemRedirectFull {
+    fn absent() -> ModelListItemRedirectFull fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListItemRedirectFull", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListItemRedirectFull fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListItemRedirectFull fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListItemRedirectFull {
+            r#redirect: json_required<ModelItemRedirect>(bytes, offsets, depth, "redirect", start)?,
+            r#comment: json_optional<str>(bytes, offsets, depth, "comment")?,
+            r#created_on: json_required<str>(bytes, offsets, depth, "created_on", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#modified_on: json_required<str>(bytes, offsets, depth, "modified_on", start)?,
+        }
+    }
+    fn to_json(v: ModelListItemRedirectFull, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#redirect, "redirect", mut out, mut at, mut comma)
+        json_write_some(v.r#comment, "comment", mut out, mut at, mut comma)
+        json_write(v.r#created_on, "created_on", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#modified_on, "modified_on", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListItemAsnFull {
+    pub r#asn: i32,
+    pub r#comment: Option<str> = .None,
+    pub r#created_on: str,
+    pub r#id: str,
+    pub r#modified_on: str,
+}
+
+impl std.Json for ModelListItemAsnFull {
+    fn absent() -> ModelListItemAsnFull fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListItemAsnFull", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListItemAsnFull fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListItemAsnFull fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListItemAsnFull {
+            r#asn: json_required<i32>(bytes, offsets, depth, "asn", start)?,
+            r#comment: json_optional<str>(bytes, offsets, depth, "comment")?,
+            r#created_on: json_required<str>(bytes, offsets, depth, "created_on", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#modified_on: json_required<str>(bytes, offsets, depth, "modified_on", start)?,
+        }
+    }
+    fn to_json(v: ModelListItemAsnFull, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#asn, "asn", mut out, mut at, mut comma)
+        json_write_some(v.r#comment, "comment", mut out, mut at, mut comma)
+        json_write(v.r#created_on, "created_on", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#modified_on, "modified_on", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelList {
+    pub r#created_on: str,
+    pub r#description: Option<str> = .None,
+    pub r#id: str,
+    pub r#kind: ModelListsKind,
+    pub r#modified_on: str,
+    pub r#name: str,
+    pub r#num_items: f64,
+    pub r#num_referencing_filters: f64,
+}
+
+impl std.Json for ModelList {
+    fn absent() -> ModelList fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelList", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelList fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelList fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelList {
+            r#created_on: json_required<str>(bytes, offsets, depth, "created_on", start)?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#kind: json_required<ModelListsKind>(bytes, offsets, depth, "kind", start)?,
+            r#modified_on: json_required<str>(bytes, offsets, depth, "modified_on", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#num_items: json_required<f64>(bytes, offsets, depth, "num_items", start)?,
+            r#num_referencing_filters: json_required<f64>(bytes, offsets, depth, "num_referencing_filters", start)?,
+        }
+    }
+    fn to_json(v: ModelList, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#created_on, "created_on", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#kind, "kind", mut out, mut at, mut comma)
+        json_write(v.r#modified_on, "modified_on", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#num_items, "num_items", mut out, mut at, mut comma)
+        json_write(v.r#num_referencing_filters, "num_referencing_filters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateListResponse {
+    pub r#created_on: str,
+    pub r#description: Option<str> = .None,
+    pub r#id: str,
+    pub r#kind: ModelListsKind,
+    pub r#modified_on: str,
+    pub r#name: str,
+    pub r#num_items: f64,
+    pub r#num_referencing_filters: f64,
+}
+
+impl std.Json for ModelUpdateListResponse {
+    fn absent() -> ModelUpdateListResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateListResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateListResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateListResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateListResponse {
+            r#created_on: json_required<str>(bytes, offsets, depth, "created_on", start)?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#kind: json_required<ModelListsKind>(bytes, offsets, depth, "kind", start)?,
+            r#modified_on: json_required<str>(bytes, offsets, depth, "modified_on", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#num_items: json_required<f64>(bytes, offsets, depth, "num_items", start)?,
+            r#num_referencing_filters: json_required<f64>(bytes, offsets, depth, "num_referencing_filters", start)?,
+        }
+    }
+    fn to_json(v: ModelUpdateListResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#created_on, "created_on", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#kind, "kind", mut out, mut at, mut comma)
+        json_write(v.r#modified_on, "modified_on", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#num_items, "num_items", mut out, mut at, mut comma)
+        json_write(v.r#num_referencing_filters, "num_referencing_filters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateListItemResponse {
+    pub r#operation_id: str,
+}
+
+impl std.Json for ModelUpdateListItemResponse {
+    fn absent() -> ModelUpdateListItemResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateListItemResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateListItemResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateListItemResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateListItemResponse {
+            r#operation_id: json_required<str>(bytes, offsets, depth, "operation_id", start)?,
+        }
+    }
+    fn to_json(v: ModelUpdateListItemResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#operation_id, "operation_id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// Bearer client for https://api.cloudflare.com/client/v4. Pass the token without a prefix.
+pub fn cloudflare(token: str) -> Client {
+    Client { base_url: "https://api.cloudflare.com/client/v4", authorization: "Bearer $token" }
+}
+
+/// POST /accounts/{account_id}/rules/lists
+pub struct CreateListRequest {
+    pub r#account_id: str,
+    pub r#description: Option<str> = .None,
+    pub r#kind: ModelListsKind,
+    pub r#name: str,
+}
+
+pub fn prepare_create_list(input: CreateListRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{account_id}/rules/lists"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{account_id}", escape(input.r#account_id))
+    let body = "{"
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    add_member(mut body, "kind", std.json.encode(input.r#kind))
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateListError { ListAlreadyExists, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// cloudflare rules.createList (POST /accounts/{account_id}/rules/lists)
+pub fn r#create_list(client: Client, input: CreateListRequest) -> ModelCreateListResponse
+    needs { Transport } fails { CreateListError } {
+    let req = match (try prepare_create_list(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 || !succeeded(res.body)? {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = if fault_envelope_list(details) { fault_code(details, "/errors/0/code") } else { fault_code(details, "/error/code") }
+            if code == 10021 { fail .ListAlreadyExists }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, true, true) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let result = envelope(res.body)?
+        let payload = move result.value
+        std.json.decode<ModelCreateListResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /accounts/{account_id}/rules/lists/{list_id}/items
+pub struct CreateListItemRequest {
+    pub r#account_id: str,
+    pub r#list_id: str,
+    pub r#body: Vec<ModelItemsUpdateRequestCollectionItem>,
+}
+
+pub fn prepare_create_list_item(input: CreateListItemRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{account_id}/rules/lists/{list_id}/items"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{account_id}", escape(input.r#account_id))
+    if input.r#list_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{list_id}", escape(input.r#list_id))
+    let body = std.json.encode(input.r#body)
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateListItemError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// cloudflare rules.createListItem (POST /accounts/{account_id}/rules/lists/{list_id}/items)
+pub fn r#create_list_item(client: Client, input: CreateListItemRequest) -> ModelCreateListItemResponse
+    needs { Transport } fails { CreateListItemError } {
+    let req = match (try prepare_create_list_item(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 || !succeeded(res.body)? {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = if fault_envelope_list(details) { fault_code(details, "/errors/0/code") } else { fault_code(details, "/error/code") }
+            if fault_service(res.status, code, true, true) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let result = envelope(res.body)?
+        let payload = move result.value
+        std.json.decode<ModelCreateListItemResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /accounts/{account_id}/rules/lists/{list_id}
+pub struct DeleteListRequest {
+    pub r#account_id: str,
+    pub r#list_id: str,
+}
+
+pub fn prepare_delete_list(input: DeleteListRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{account_id}/rules/lists/{list_id}"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{account_id}", escape(input.r#account_id))
+    if input.r#list_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{list_id}", escape(input.r#list_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteListError { ListNotFound, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// cloudflare rules.deleteList (DELETE /accounts/{account_id}/rules/lists/{list_id})
+pub fn r#delete_list(client: Client, input: DeleteListRequest) -> ModelDeleteListResponse
+    needs { Transport } fails { DeleteListError } {
+    let req = match (try prepare_delete_list(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 || !succeeded(res.body)? {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = if fault_envelope_list(details) { fault_code(details, "/errors/0/code") } else { fault_code(details, "/error/code") }
+            if code == 10001 { fail .ListNotFound }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, true, true) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let result = envelope(res.body)?
+        let payload = move result.value
+        std.json.decode<ModelDeleteListResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /accounts/{account_id}/rules/lists/{list_id}/items
+pub struct DeleteListItemRequest {
+    pub r#account_id: str,
+    pub r#list_id: str,
+    pub r#items: Option<Vec<ModelDeleteListItemRequestItem>> = .None,
+}
+
+pub fn prepare_delete_list_item(input: DeleteListItemRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{account_id}/rules/lists/{list_id}/items"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{account_id}", escape(input.r#account_id))
+    if input.r#list_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{list_id}", escape(input.r#list_id))
+    let body = "{"
+    if input.r#items is .Some(v) { add_member(mut body, "items", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteListItemError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// cloudflare rules.deleteListItem (DELETE /accounts/{account_id}/rules/lists/{list_id}/items)
+pub fn r#delete_list_item(client: Client, input: DeleteListItemRequest) -> ModelDeleteListItemResponse
+    needs { Transport } fails { DeleteListItemError } {
+    let req = match (try prepare_delete_list_item(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 || !succeeded(res.body)? {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = if fault_envelope_list(details) { fault_code(details, "/errors/0/code") } else { fault_code(details, "/error/code") }
+            if fault_service(res.status, code, true, true) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let result = envelope(res.body)?
+        let payload = move result.value
+        std.json.decode<ModelDeleteListItemResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /accounts/{account_id}/rules/lists/{list_id}
+pub struct GetListRequest {
+    pub r#account_id: str,
+    pub r#list_id: str,
+}
+
+pub fn prepare_get_list(input: GetListRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{account_id}/rules/lists/{list_id}"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{account_id}", escape(input.r#account_id))
+    if input.r#list_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{list_id}", escape(input.r#list_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetListError { ListNotFound, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// cloudflare rules.getList (GET /accounts/{account_id}/rules/lists/{list_id})
+pub fn r#get_list(client: Client, input: GetListRequest) -> ModelGetListResponse
+    needs { Transport } fails { GetListError } {
+    let req = match (try prepare_get_list(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 || !succeeded(res.body)? {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = if fault_envelope_list(details) { fault_code(details, "/errors/0/code") } else { fault_code(details, "/error/code") }
+            if code == 10001 { fail .ListNotFound }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, true, true) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let result = envelope(res.body)?
+        let payload = move result.value
+        std.json.decode<ModelGetListResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /accounts/{account_id}/rules/lists/bulk_operations/{operation_id}
+pub struct GetListBulkOperationRequest {
+    pub r#account_id: str,
+    pub r#operation_id: str,
+}
+
+pub fn prepare_get_list_bulk_operation(input: GetListBulkOperationRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{account_id}/rules/lists/bulk_operations/{operation_id}"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{account_id}", escape(input.r#account_id))
+    if input.r#operation_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{operation_id}", escape(input.r#operation_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetListBulkOperationError { ListNotFound, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// cloudflare rules.getListBulkOperation (GET /accounts/{account_id}/rules/lists/bulk_operations/{operation_id})
+pub fn r#get_list_bulk_operation(client: Client, input: GetListBulkOperationRequest) -> ModelListsOperation
+    needs { Transport } fails { GetListBulkOperationError } {
+    let req = match (try prepare_get_list_bulk_operation(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 || !succeeded(res.body)? {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = if fault_envelope_list(details) { fault_code(details, "/errors/0/code") } else { fault_code(details, "/error/code") }
+            if code == 10001 { fail .ListNotFound }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, true, true) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let result = envelope(res.body)?
+        let payload = move result.value
+        std.json.decode<ModelListsOperation>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /accounts/{account_id}/rules/lists/{list_id}/items/{item_id}
+pub struct GetListItemRequest {
+    pub r#account_id: str,
+    pub r#list_id: str,
+    pub r#item_id: str,
+}
+
+pub fn prepare_get_list_item(input: GetListItemRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{account_id}/rules/lists/{list_id}/items/{item_id}"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{account_id}", escape(input.r#account_id))
+    if input.r#list_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{list_id}", escape(input.r#list_id))
+    if input.r#item_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{item_id}", escape(input.r#item_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetListItemError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// cloudflare rules.getListItem (GET /accounts/{account_id}/rules/lists/{list_id}/items/{item_id})
+pub fn r#get_list_item(client: Client, input: GetListItemRequest) -> ModelListsItem
+    needs { Transport } fails { GetListItemError } {
+    let req = match (try prepare_get_list_item(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 || !succeeded(res.body)? {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = if fault_envelope_list(details) { fault_code(details, "/errors/0/code") } else { fault_code(details, "/error/code") }
+            if fault_service(res.status, code, true, true) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let result = envelope(res.body)?
+        let payload = move result.value
+        std.json.decode<ModelListsItem>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /accounts/{account_id}/rules/lists/{list_id}/items
+pub struct ListListItemsRequest {
+    pub r#account_id: str,
+    pub r#list_id: str,
+    pub r#cursor: Option<str> = .None,
+    pub r#per_page: Option<i32> = .None,
+    pub r#search: Option<str> = .None,
+}
+
+pub fn prepare_list_list_items(input: ListListItemsRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{account_id}/rules/lists/{list_id}/items"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{account_id}", escape(input.r#account_id))
+    if input.r#list_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{list_id}", escape(input.r#list_id))
+    if input.r#cursor is .Some(v) { append_query_param(mut path, "cursor", v) }
+    if input.r#per_page is .Some(v) { append_query_param(mut path, "per_page", std.json.encode(v)) }
+    if input.r#search is .Some(v) { append_query_param(mut path, "search", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListListItemsError { ListNotFound, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// cloudflare rules.listListItems (GET /accounts/{account_id}/rules/lists/{list_id}/items)
+pub fn r#list_list_items(client: Client, input: ListListItemsRequest) -> Page<Vec<ModelListsItem>>
+    needs { Transport } fails { ListListItemsError } {
+    let req = match (try prepare_list_list_items(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 || !succeeded(res.body)? {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = if fault_envelope_list(details) { fault_code(details, "/errors/0/code") } else { fault_code(details, "/error/code") }
+            if code == 10001 { fail .ListNotFound }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, true, true) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let result = envelope(res.body)?
+        let payload = move result.value
+        let value = std.json.decode<Vec<ModelListsItem>>(payload)?
+        Page { value: move value, info: move result.info }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /accounts/{account_id}/rules/lists
+pub struct ListListsRequest {
+    pub r#account_id: str,
+}
+
+pub fn prepare_list_lists(input: ListListsRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{account_id}/rules/lists"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{account_id}", escape(input.r#account_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListListsError { Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// cloudflare rules.listLists (GET /accounts/{account_id}/rules/lists)
+pub fn r#list_lists(client: Client, input: ListListsRequest) -> Page<Vec<ModelList>>
+    needs { Transport } fails { ListListsError } {
+    let req = match (try prepare_list_lists(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 || !succeeded(res.body)? {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = if fault_envelope_list(details) { fault_code(details, "/errors/0/code") } else { fault_code(details, "/error/code") }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, true, true) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let result = envelope(res.body)?
+        let payload = move result.value
+        let value = std.json.decode<Vec<ModelList>>(payload)?
+        Page { value: move value, info: move result.info }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /accounts/{account_id}/rules/lists/{list_id}
+pub struct UpdateListRequest {
+    pub r#account_id: str,
+    pub r#list_id: str,
+    pub r#description: Option<str> = .None,
+}
+
+pub fn prepare_update_list(input: UpdateListRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{account_id}/rules/lists/{list_id}"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{account_id}", escape(input.r#account_id))
+    if input.r#list_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{list_id}", escape(input.r#list_id))
+    let body = "{"
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateListError { ListNotFound, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// cloudflare rules.updateList (PUT /accounts/{account_id}/rules/lists/{list_id})
+pub fn r#update_list(client: Client, input: UpdateListRequest) -> ModelUpdateListResponse
+    needs { Transport } fails { UpdateListError } {
+    let req = match (try prepare_update_list(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 || !succeeded(res.body)? {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = if fault_envelope_list(details) { fault_code(details, "/errors/0/code") } else { fault_code(details, "/error/code") }
+            if code == 10001 { fail .ListNotFound }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, true, true) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let result = envelope(res.body)?
+        let payload = move result.value
+        std.json.decode<ModelUpdateListResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /accounts/{account_id}/rules/lists/{list_id}/items
+pub struct UpdateListItemRequest {
+    pub r#account_id: str,
+    pub r#list_id: str,
+    pub r#body: Vec<ModelItemsUpdateRequestCollectionItem>,
+}
+
+pub fn prepare_update_list_item(input: UpdateListItemRequest) -> Request fails { TransportError } {
+    let path = "/accounts/{account_id}/rules/lists/{list_id}/items"
+    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{account_id}", escape(input.r#account_id))
+    if input.r#list_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{list_id}", escape(input.r#list_id))
+    let body = std.json.encode(input.r#body)
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateListItemError { ListNotFound, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// cloudflare rules.updateListItem (PUT /accounts/{account_id}/rules/lists/{list_id}/items)
+pub fn r#update_list_item(client: Client, input: UpdateListItemRequest) -> ModelUpdateListItemResponse
+    needs { Transport } fails { UpdateListItemError } {
+    let req = match (try prepare_update_list_item(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 || !succeeded(res.body)? {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = if fault_envelope_list(details) { fault_code(details, "/errors/0/code") } else { fault_code(details, "/error/code") }
+            if code == 10001 { fail .ListNotFound }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, true, true) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let result = envelope(res.body)?
+        let payload = move result.value
+        std.json.decode<ModelUpdateListItemResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

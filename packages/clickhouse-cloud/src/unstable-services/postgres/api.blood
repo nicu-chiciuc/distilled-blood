@@ -1,0 +1,1908 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace clickhouse_cloud.unstable.postgres
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelPgProvider {
+    Aws,
+    Gcp,
+    Unknown(str),
+}
+
+pub fn ModelPgProvider.wire(value: ModelPgProvider) -> str {
+    match value {
+        .Aws => "aws",
+        .Gcp => "gcp",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPgProvider {
+    fn to_json(value: ModelPgProvider, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPgProvider fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPgProvider fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPgProvider", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPgProvider fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "aws" => .Aws,
+            "gcp" => .Gcp,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelPgVersion {
+    Value19,
+    Value18,
+    Value17,
+    Unknown(str),
+}
+
+pub fn ModelPgVersion.wire(value: ModelPgVersion) -> str {
+    match value {
+        .Value19 => "19",
+        .Value18 => "18",
+        .Value17 => "17",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPgVersion {
+    fn to_json(value: ModelPgVersion, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPgVersion fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPgVersion fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPgVersion", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPgVersion fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "19" => .Value19,
+            "18" => .Value18,
+            "17" => .Value17,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelPgHaType {
+    None,
+    Async,
+    Sync,
+    Unknown(str),
+}
+
+pub fn ModelPgHaType.wire(value: ModelPgHaType) -> str {
+    match value {
+        .None => "none",
+        .Async => "async",
+        .Sync => "sync",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPgHaType {
+    fn to_json(value: ModelPgHaType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPgHaType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPgHaType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPgHaType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPgHaType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "none" => .None,
+            "async" => .Async,
+            "sync" => .Sync,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelPgStandbyCount {
+    Value0,
+    Value1,
+    Value2,
+    Unknown(i64),
+}
+
+pub fn ModelPgStandbyCount.wire(value: ModelPgStandbyCount) -> str { std.json.encode(value.number()) }
+pub fn ModelPgStandbyCount.number(value: ModelPgStandbyCount) -> i64 {
+    match value {
+        .Value0 => 0,
+        .Value1 => 1,
+        .Value2 => 2,
+        .Unknown(v) => v,
+    }
+}
+
+impl std.Json for ModelPgStandbyCount {
+    fn to_json(value: ModelPgStandbyCount, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.number(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPgStandbyCount fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPgStandbyCount fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPgStandbyCount", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPgStandbyCount fails { std.json.Bad } {
+        let value: i64 = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            0 => .Value0,
+            1 => .Value1,
+            2 => .Value2,
+            _ => .Unknown(value),
+        }
+    }
+}
+
+pub struct ModelResourceTagsV1 {
+    pub r#key: str,
+    pub r#value: Option<str> = .None,
+}
+
+impl std.Json for ModelResourceTagsV1 {
+    fn absent() -> ModelResourceTagsV1 fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelResourceTagsV1", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelResourceTagsV1 fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelResourceTagsV1 fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelResourceTagsV1 {
+            r#key: json_required<str>(bytes, offsets, depth, "key", start)?,
+            r#value: json_optional<str>(bytes, offsets, depth, "value")?,
+        }
+    }
+    fn to_json(v: ModelResourceTagsV1, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#key, "key", mut out, mut at, mut comma)
+        json_write_some(v.r#value, "value", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPostgresIpAccessListEntry {
+    pub r#id: Option<str> = .None,
+    pub r#source: str,
+    pub r#port_range: str,
+    pub r#description: Option<str> = .None,
+}
+
+impl std.Json for ModelPostgresIpAccessListEntry {
+    fn absent() -> ModelPostgresIpAccessListEntry fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPostgresIpAccessListEntry", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPostgresIpAccessListEntry fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPostgresIpAccessListEntry fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPostgresIpAccessListEntry {
+            r#id: json_optional<str>(bytes, offsets, depth, "id")?,
+            r#source: json_required<str>(bytes, offsets, depth, "source", start)?,
+            r#port_range: json_required<str>(bytes, offsets, depth, "portRange", start)?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+        }
+    }
+    fn to_json(v: ModelPostgresIpAccessListEntry, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#source, "source", mut out, mut at, mut comma)
+        json_write(v.r#port_range, "portRange", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPgConfig {
+    pub r#max_connections: Option<std.json.Value> = .None,
+    pub r#default_transaction_isolation: Option<ModelPgConfigDefaultTransactionIsolation> = .None,
+    pub r#ssl_min_protocol_version: Option<ModelPgConfigSslMinProtocolVersion> = .None,
+    pub r#default_toast_compression: Option<ModelPgConfigDefaultToastCompression> = .None,
+    pub r#maintenance_work_mem: Option<std.json.Value> = .None,
+    pub r#work_mem: Option<std.json.Value> = .None,
+    pub r#effective_cache_size: Option<std.json.Value> = .None,
+    pub r#random_page_cost: Option<std.json.Value> = .None,
+    pub r#effective_io_concurrency: Option<std.json.Value> = .None,
+    pub r#max_worker_processes: Option<std.json.Value> = .None,
+    pub r#max_parallel_workers: Option<std.json.Value> = .None,
+    pub r#max_parallel_workers_per_gather: Option<std.json.Value> = .None,
+    pub r#max_parallel_maintenance_workers: Option<std.json.Value> = .None,
+    pub r#shared_memory_percent: Option<std.json.Value> = .None,
+    pub r#temp_buffers: Option<std.json.Value> = .None,
+    pub r#hash_mem_multiplier: Option<std.json.Value> = .None,
+    pub r#enable_parallel_hash: Option<ModelPgConfigEnableParallelHash> = .None,
+    pub r#maintenance_io_concurrency: Option<std.json.Value> = .None,
+    pub r#io_method: Option<ModelPgConfigIoMethod> = .None,
+    pub r#io_workers: Option<std.json.Value> = .None,
+    pub r#io_min_workers: Option<std.json.Value> = .None,
+    pub r#io_max_workers: Option<std.json.Value> = .None,
+    pub r#bgwriter_delay: Option<std.json.Value> = .None,
+    pub r#bgwriter_flush_after: Option<std.json.Value> = .None,
+    pub r#bgwriter_lru_maxpages: Option<std.json.Value> = .None,
+    pub r#bgwriter_lru_multiplier: Option<std.json.Value> = .None,
+    pub r#statement_timeout: Option<std.json.Value> = .None,
+    pub r#lock_timeout: Option<std.json.Value> = .None,
+    pub r#idle_session_timeout: Option<std.json.Value> = .None,
+    pub r#idle_in_transaction_session_timeout: Option<std.json.Value> = .None,
+    pub r#transaction_timeout: Option<std.json.Value> = .None,
+    pub r#wal_sender_timeout: Option<std.json.Value> = .None,
+    pub r#wal_keep_size: Option<std.json.Value> = .None,
+    pub r#min_wal_size: Option<std.json.Value> = .None,
+    pub r#max_wal_size: Option<std.json.Value> = .None,
+    pub r#checkpoint_timeout: Option<std.json.Value> = .None,
+    pub r#max_slot_wal_keep_size: Option<std.json.Value> = .None,
+    pub r#wal_compression: Option<ModelPgConfigWalCompression> = .None,
+    pub r#wal_buffers: Option<std.json.Value> = .None,
+    pub r#max_replication_slots: Option<std.json.Value> = .None,
+    pub r#max_wal_senders: Option<std.json.Value> = .None,
+    pub r#max_logical_replication_workers: Option<std.json.Value> = .None,
+    pub r#max_repack_replication_slots: Option<std.json.Value> = .None,
+    pub r#max_sync_workers_per_subscription: Option<std.json.Value> = .None,
+    pub r#logical_decoding_work_mem: Option<std.json.Value> = .None,
+    pub r#autovacuum_max_workers: Option<std.json.Value> = .None,
+    pub r#autovacuum_max_parallel_workers: Option<std.json.Value> = .None,
+    pub r#autovacuum_naptime: Option<std.json.Value> = .None,
+    pub r#autovacuum_work_mem: Option<std.json.Value> = .None,
+    pub r#autovacuum_vacuum_scale_factor: Option<std.json.Value> = .None,
+    pub r#autovacuum_analyze_scale_factor: Option<std.json.Value> = .None,
+    pub r#autovacuum_vacuum_insert_scale_factor: Option<std.json.Value> = .None,
+    pub r#autovacuum_vacuum_threshold: Option<std.json.Value> = .None,
+    pub r#autovacuum_analyze_threshold: Option<std.json.Value> = .None,
+    pub r#autovacuum_vacuum_insert_threshold: Option<std.json.Value> = .None,
+    pub r#autovacuum_freeze_max_age: Option<std.json.Value> = .None,
+    pub r#autovacuum_vacuum_cost_limit: Option<std.json.Value> = .None,
+    pub r#autovacuum_vacuum_cost_delay: Option<std.json.Value> = .None,
+    pub r#vacuum_cost_delay: Option<std.json.Value> = .None,
+    pub r#log_min_duration_statement: Option<std.json.Value> = .None,
+    pub r#log_temp_files: Option<std.json.Value> = .None,
+    pub r#log_lock_waits: Option<ModelPgConfigLogLockWaits> = .None,
+    pub r#log_parameter_max_length: Option<std.json.Value> = .None,
+    pub r#track_activity_query_size: Option<std.json.Value> = .None,
+}
+
+impl std.Json for ModelPgConfig {
+    fn absent() -> ModelPgConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPgConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPgConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPgConfig fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPgConfig {
+            r#max_connections: json_present<std.json.Value>(bytes, offsets, depth, "max_connections")?,
+            r#default_transaction_isolation: json_optional<ModelPgConfigDefaultTransactionIsolation>(bytes, offsets, depth, "default_transaction_isolation")?,
+            r#ssl_min_protocol_version: json_optional<ModelPgConfigSslMinProtocolVersion>(bytes, offsets, depth, "ssl_min_protocol_version")?,
+            r#default_toast_compression: json_optional<ModelPgConfigDefaultToastCompression>(bytes, offsets, depth, "default_toast_compression")?,
+            r#maintenance_work_mem: json_present<std.json.Value>(bytes, offsets, depth, "maintenance_work_mem")?,
+            r#work_mem: json_present<std.json.Value>(bytes, offsets, depth, "work_mem")?,
+            r#effective_cache_size: json_present<std.json.Value>(bytes, offsets, depth, "effective_cache_size")?,
+            r#random_page_cost: json_present<std.json.Value>(bytes, offsets, depth, "random_page_cost")?,
+            r#effective_io_concurrency: json_present<std.json.Value>(bytes, offsets, depth, "effective_io_concurrency")?,
+            r#max_worker_processes: json_present<std.json.Value>(bytes, offsets, depth, "max_worker_processes")?,
+            r#max_parallel_workers: json_present<std.json.Value>(bytes, offsets, depth, "max_parallel_workers")?,
+            r#max_parallel_workers_per_gather: json_present<std.json.Value>(bytes, offsets, depth, "max_parallel_workers_per_gather")?,
+            r#max_parallel_maintenance_workers: json_present<std.json.Value>(bytes, offsets, depth, "max_parallel_maintenance_workers")?,
+            r#shared_memory_percent: json_present<std.json.Value>(bytes, offsets, depth, "shared_memory_percent")?,
+            r#temp_buffers: json_present<std.json.Value>(bytes, offsets, depth, "temp_buffers")?,
+            r#hash_mem_multiplier: json_present<std.json.Value>(bytes, offsets, depth, "hash_mem_multiplier")?,
+            r#enable_parallel_hash: json_optional<ModelPgConfigEnableParallelHash>(bytes, offsets, depth, "enable_parallel_hash")?,
+            r#maintenance_io_concurrency: json_present<std.json.Value>(bytes, offsets, depth, "maintenance_io_concurrency")?,
+            r#io_method: json_optional<ModelPgConfigIoMethod>(bytes, offsets, depth, "io_method")?,
+            r#io_workers: json_present<std.json.Value>(bytes, offsets, depth, "io_workers")?,
+            r#io_min_workers: json_present<std.json.Value>(bytes, offsets, depth, "io_min_workers")?,
+            r#io_max_workers: json_present<std.json.Value>(bytes, offsets, depth, "io_max_workers")?,
+            r#bgwriter_delay: json_present<std.json.Value>(bytes, offsets, depth, "bgwriter_delay")?,
+            r#bgwriter_flush_after: json_present<std.json.Value>(bytes, offsets, depth, "bgwriter_flush_after")?,
+            r#bgwriter_lru_maxpages: json_present<std.json.Value>(bytes, offsets, depth, "bgwriter_lru_maxpages")?,
+            r#bgwriter_lru_multiplier: json_present<std.json.Value>(bytes, offsets, depth, "bgwriter_lru_multiplier")?,
+            r#statement_timeout: json_present<std.json.Value>(bytes, offsets, depth, "statement_timeout")?,
+            r#lock_timeout: json_present<std.json.Value>(bytes, offsets, depth, "lock_timeout")?,
+            r#idle_session_timeout: json_present<std.json.Value>(bytes, offsets, depth, "idle_session_timeout")?,
+            r#idle_in_transaction_session_timeout: json_present<std.json.Value>(bytes, offsets, depth, "idle_in_transaction_session_timeout")?,
+            r#transaction_timeout: json_present<std.json.Value>(bytes, offsets, depth, "transaction_timeout")?,
+            r#wal_sender_timeout: json_present<std.json.Value>(bytes, offsets, depth, "wal_sender_timeout")?,
+            r#wal_keep_size: json_present<std.json.Value>(bytes, offsets, depth, "wal_keep_size")?,
+            r#min_wal_size: json_present<std.json.Value>(bytes, offsets, depth, "min_wal_size")?,
+            r#max_wal_size: json_present<std.json.Value>(bytes, offsets, depth, "max_wal_size")?,
+            r#checkpoint_timeout: json_present<std.json.Value>(bytes, offsets, depth, "checkpoint_timeout")?,
+            r#max_slot_wal_keep_size: json_present<std.json.Value>(bytes, offsets, depth, "max_slot_wal_keep_size")?,
+            r#wal_compression: json_optional<ModelPgConfigWalCompression>(bytes, offsets, depth, "wal_compression")?,
+            r#wal_buffers: json_present<std.json.Value>(bytes, offsets, depth, "wal_buffers")?,
+            r#max_replication_slots: json_present<std.json.Value>(bytes, offsets, depth, "max_replication_slots")?,
+            r#max_wal_senders: json_present<std.json.Value>(bytes, offsets, depth, "max_wal_senders")?,
+            r#max_logical_replication_workers: json_present<std.json.Value>(bytes, offsets, depth, "max_logical_replication_workers")?,
+            r#max_repack_replication_slots: json_present<std.json.Value>(bytes, offsets, depth, "max_repack_replication_slots")?,
+            r#max_sync_workers_per_subscription: json_present<std.json.Value>(bytes, offsets, depth, "max_sync_workers_per_subscription")?,
+            r#logical_decoding_work_mem: json_present<std.json.Value>(bytes, offsets, depth, "logical_decoding_work_mem")?,
+            r#autovacuum_max_workers: json_present<std.json.Value>(bytes, offsets, depth, "autovacuum_max_workers")?,
+            r#autovacuum_max_parallel_workers: json_present<std.json.Value>(bytes, offsets, depth, "autovacuum_max_parallel_workers")?,
+            r#autovacuum_naptime: json_present<std.json.Value>(bytes, offsets, depth, "autovacuum_naptime")?,
+            r#autovacuum_work_mem: json_present<std.json.Value>(bytes, offsets, depth, "autovacuum_work_mem")?,
+            r#autovacuum_vacuum_scale_factor: json_present<std.json.Value>(bytes, offsets, depth, "autovacuum_vacuum_scale_factor")?,
+            r#autovacuum_analyze_scale_factor: json_present<std.json.Value>(bytes, offsets, depth, "autovacuum_analyze_scale_factor")?,
+            r#autovacuum_vacuum_insert_scale_factor: json_present<std.json.Value>(bytes, offsets, depth, "autovacuum_vacuum_insert_scale_factor")?,
+            r#autovacuum_vacuum_threshold: json_present<std.json.Value>(bytes, offsets, depth, "autovacuum_vacuum_threshold")?,
+            r#autovacuum_analyze_threshold: json_present<std.json.Value>(bytes, offsets, depth, "autovacuum_analyze_threshold")?,
+            r#autovacuum_vacuum_insert_threshold: json_present<std.json.Value>(bytes, offsets, depth, "autovacuum_vacuum_insert_threshold")?,
+            r#autovacuum_freeze_max_age: json_present<std.json.Value>(bytes, offsets, depth, "autovacuum_freeze_max_age")?,
+            r#autovacuum_vacuum_cost_limit: json_present<std.json.Value>(bytes, offsets, depth, "autovacuum_vacuum_cost_limit")?,
+            r#autovacuum_vacuum_cost_delay: json_present<std.json.Value>(bytes, offsets, depth, "autovacuum_vacuum_cost_delay")?,
+            r#vacuum_cost_delay: json_present<std.json.Value>(bytes, offsets, depth, "vacuum_cost_delay")?,
+            r#log_min_duration_statement: json_present<std.json.Value>(bytes, offsets, depth, "log_min_duration_statement")?,
+            r#log_temp_files: json_present<std.json.Value>(bytes, offsets, depth, "log_temp_files")?,
+            r#log_lock_waits: json_optional<ModelPgConfigLogLockWaits>(bytes, offsets, depth, "log_lock_waits")?,
+            r#log_parameter_max_length: json_present<std.json.Value>(bytes, offsets, depth, "log_parameter_max_length")?,
+            r#track_activity_query_size: json_present<std.json.Value>(bytes, offsets, depth, "track_activity_query_size")?,
+        }
+    }
+    fn to_json(v: ModelPgConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#max_connections, "max_connections", mut out, mut at, mut comma)
+        json_write_some(v.r#default_transaction_isolation, "default_transaction_isolation", mut out, mut at, mut comma)
+        json_write_some(v.r#ssl_min_protocol_version, "ssl_min_protocol_version", mut out, mut at, mut comma)
+        json_write_some(v.r#default_toast_compression, "default_toast_compression", mut out, mut at, mut comma)
+        json_write_some(v.r#maintenance_work_mem, "maintenance_work_mem", mut out, mut at, mut comma)
+        json_write_some(v.r#work_mem, "work_mem", mut out, mut at, mut comma)
+        json_write_some(v.r#effective_cache_size, "effective_cache_size", mut out, mut at, mut comma)
+        json_write_some(v.r#random_page_cost, "random_page_cost", mut out, mut at, mut comma)
+        json_write_some(v.r#effective_io_concurrency, "effective_io_concurrency", mut out, mut at, mut comma)
+        json_write_some(v.r#max_worker_processes, "max_worker_processes", mut out, mut at, mut comma)
+        json_write_some(v.r#max_parallel_workers, "max_parallel_workers", mut out, mut at, mut comma)
+        json_write_some(v.r#max_parallel_workers_per_gather, "max_parallel_workers_per_gather", mut out, mut at, mut comma)
+        json_write_some(v.r#max_parallel_maintenance_workers, "max_parallel_maintenance_workers", mut out, mut at, mut comma)
+        json_write_some(v.r#shared_memory_percent, "shared_memory_percent", mut out, mut at, mut comma)
+        json_write_some(v.r#temp_buffers, "temp_buffers", mut out, mut at, mut comma)
+        json_write_some(v.r#hash_mem_multiplier, "hash_mem_multiplier", mut out, mut at, mut comma)
+        json_write_some(v.r#enable_parallel_hash, "enable_parallel_hash", mut out, mut at, mut comma)
+        json_write_some(v.r#maintenance_io_concurrency, "maintenance_io_concurrency", mut out, mut at, mut comma)
+        json_write_some(v.r#io_method, "io_method", mut out, mut at, mut comma)
+        json_write_some(v.r#io_workers, "io_workers", mut out, mut at, mut comma)
+        json_write_some(v.r#io_min_workers, "io_min_workers", mut out, mut at, mut comma)
+        json_write_some(v.r#io_max_workers, "io_max_workers", mut out, mut at, mut comma)
+        json_write_some(v.r#bgwriter_delay, "bgwriter_delay", mut out, mut at, mut comma)
+        json_write_some(v.r#bgwriter_flush_after, "bgwriter_flush_after", mut out, mut at, mut comma)
+        json_write_some(v.r#bgwriter_lru_maxpages, "bgwriter_lru_maxpages", mut out, mut at, mut comma)
+        json_write_some(v.r#bgwriter_lru_multiplier, "bgwriter_lru_multiplier", mut out, mut at, mut comma)
+        json_write_some(v.r#statement_timeout, "statement_timeout", mut out, mut at, mut comma)
+        json_write_some(v.r#lock_timeout, "lock_timeout", mut out, mut at, mut comma)
+        json_write_some(v.r#idle_session_timeout, "idle_session_timeout", mut out, mut at, mut comma)
+        json_write_some(v.r#idle_in_transaction_session_timeout, "idle_in_transaction_session_timeout", mut out, mut at, mut comma)
+        json_write_some(v.r#transaction_timeout, "transaction_timeout", mut out, mut at, mut comma)
+        json_write_some(v.r#wal_sender_timeout, "wal_sender_timeout", mut out, mut at, mut comma)
+        json_write_some(v.r#wal_keep_size, "wal_keep_size", mut out, mut at, mut comma)
+        json_write_some(v.r#min_wal_size, "min_wal_size", mut out, mut at, mut comma)
+        json_write_some(v.r#max_wal_size, "max_wal_size", mut out, mut at, mut comma)
+        json_write_some(v.r#checkpoint_timeout, "checkpoint_timeout", mut out, mut at, mut comma)
+        json_write_some(v.r#max_slot_wal_keep_size, "max_slot_wal_keep_size", mut out, mut at, mut comma)
+        json_write_some(v.r#wal_compression, "wal_compression", mut out, mut at, mut comma)
+        json_write_some(v.r#wal_buffers, "wal_buffers", mut out, mut at, mut comma)
+        json_write_some(v.r#max_replication_slots, "max_replication_slots", mut out, mut at, mut comma)
+        json_write_some(v.r#max_wal_senders, "max_wal_senders", mut out, mut at, mut comma)
+        json_write_some(v.r#max_logical_replication_workers, "max_logical_replication_workers", mut out, mut at, mut comma)
+        json_write_some(v.r#max_repack_replication_slots, "max_repack_replication_slots", mut out, mut at, mut comma)
+        json_write_some(v.r#max_sync_workers_per_subscription, "max_sync_workers_per_subscription", mut out, mut at, mut comma)
+        json_write_some(v.r#logical_decoding_work_mem, "logical_decoding_work_mem", mut out, mut at, mut comma)
+        json_write_some(v.r#autovacuum_max_workers, "autovacuum_max_workers", mut out, mut at, mut comma)
+        json_write_some(v.r#autovacuum_max_parallel_workers, "autovacuum_max_parallel_workers", mut out, mut at, mut comma)
+        json_write_some(v.r#autovacuum_naptime, "autovacuum_naptime", mut out, mut at, mut comma)
+        json_write_some(v.r#autovacuum_work_mem, "autovacuum_work_mem", mut out, mut at, mut comma)
+        json_write_some(v.r#autovacuum_vacuum_scale_factor, "autovacuum_vacuum_scale_factor", mut out, mut at, mut comma)
+        json_write_some(v.r#autovacuum_analyze_scale_factor, "autovacuum_analyze_scale_factor", mut out, mut at, mut comma)
+        json_write_some(v.r#autovacuum_vacuum_insert_scale_factor, "autovacuum_vacuum_insert_scale_factor", mut out, mut at, mut comma)
+        json_write_some(v.r#autovacuum_vacuum_threshold, "autovacuum_vacuum_threshold", mut out, mut at, mut comma)
+        json_write_some(v.r#autovacuum_analyze_threshold, "autovacuum_analyze_threshold", mut out, mut at, mut comma)
+        json_write_some(v.r#autovacuum_vacuum_insert_threshold, "autovacuum_vacuum_insert_threshold", mut out, mut at, mut comma)
+        json_write_some(v.r#autovacuum_freeze_max_age, "autovacuum_freeze_max_age", mut out, mut at, mut comma)
+        json_write_some(v.r#autovacuum_vacuum_cost_limit, "autovacuum_vacuum_cost_limit", mut out, mut at, mut comma)
+        json_write_some(v.r#autovacuum_vacuum_cost_delay, "autovacuum_vacuum_cost_delay", mut out, mut at, mut comma)
+        json_write_some(v.r#vacuum_cost_delay, "vacuum_cost_delay", mut out, mut at, mut comma)
+        json_write_some(v.r#log_min_duration_statement, "log_min_duration_statement", mut out, mut at, mut comma)
+        json_write_some(v.r#log_temp_files, "log_temp_files", mut out, mut at, mut comma)
+        json_write_some(v.r#log_lock_waits, "log_lock_waits", mut out, mut at, mut comma)
+        json_write_some(v.r#log_parameter_max_length, "log_parameter_max_length", mut out, mut at, mut comma)
+        json_write_some(v.r#track_activity_query_size, "track_activity_query_size", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelPgConfigDefaultTransactionIsolation {
+    ReadCommitted,
+    RepeatableRead,
+    Serializable,
+    Unknown(str),
+}
+
+pub fn ModelPgConfigDefaultTransactionIsolation.wire(value: ModelPgConfigDefaultTransactionIsolation) -> str {
+    match value {
+        .ReadCommitted => "read committed",
+        .RepeatableRead => "repeatable read",
+        .Serializable => "serializable",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPgConfigDefaultTransactionIsolation {
+    fn to_json(value: ModelPgConfigDefaultTransactionIsolation, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPgConfigDefaultTransactionIsolation fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPgConfigDefaultTransactionIsolation fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPgConfigDefaultTransactionIsolation", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPgConfigDefaultTransactionIsolation fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "read committed" => .ReadCommitted,
+            "repeatable read" => .RepeatableRead,
+            "serializable" => .Serializable,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelPgConfigSslMinProtocolVersion {
+    Tlsv1,
+    Tlsv11,
+    Tlsv12,
+    Tlsv13,
+    Unknown(str),
+}
+
+pub fn ModelPgConfigSslMinProtocolVersion.wire(value: ModelPgConfigSslMinProtocolVersion) -> str {
+    match value {
+        .Tlsv1 => "TLSv1",
+        .Tlsv11 => "TLSv1.1",
+        .Tlsv12 => "TLSv1.2",
+        .Tlsv13 => "TLSv1.3",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPgConfigSslMinProtocolVersion {
+    fn to_json(value: ModelPgConfigSslMinProtocolVersion, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPgConfigSslMinProtocolVersion fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPgConfigSslMinProtocolVersion fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPgConfigSslMinProtocolVersion", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPgConfigSslMinProtocolVersion fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "TLSv1" => .Tlsv1,
+            "TLSv1.1" => .Tlsv11,
+            "TLSv1.2" => .Tlsv12,
+            "TLSv1.3" => .Tlsv13,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelPgConfigDefaultToastCompression {
+    Pglz,
+    Lz4,
+    Unknown(str),
+}
+
+pub fn ModelPgConfigDefaultToastCompression.wire(value: ModelPgConfigDefaultToastCompression) -> str {
+    match value {
+        .Pglz => "pglz",
+        .Lz4 => "lz4",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPgConfigDefaultToastCompression {
+    fn to_json(value: ModelPgConfigDefaultToastCompression, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPgConfigDefaultToastCompression fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPgConfigDefaultToastCompression fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPgConfigDefaultToastCompression", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPgConfigDefaultToastCompression fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "pglz" => .Pglz,
+            "lz4" => .Lz4,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelPgConfigEnableParallelHash {
+    On,
+    Off,
+    Unknown(str),
+}
+
+pub fn ModelPgConfigEnableParallelHash.wire(value: ModelPgConfigEnableParallelHash) -> str {
+    match value {
+        .On => "on",
+        .Off => "off",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPgConfigEnableParallelHash {
+    fn to_json(value: ModelPgConfigEnableParallelHash, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPgConfigEnableParallelHash fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPgConfigEnableParallelHash fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPgConfigEnableParallelHash", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPgConfigEnableParallelHash fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "on" => .On,
+            "off" => .Off,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelPgConfigIoMethod {
+    Sync,
+    Worker,
+    IoUring,
+    Unknown(str),
+}
+
+pub fn ModelPgConfigIoMethod.wire(value: ModelPgConfigIoMethod) -> str {
+    match value {
+        .Sync => "sync",
+        .Worker => "worker",
+        .IoUring => "io_uring",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPgConfigIoMethod {
+    fn to_json(value: ModelPgConfigIoMethod, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPgConfigIoMethod fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPgConfigIoMethod fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPgConfigIoMethod", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPgConfigIoMethod fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "sync" => .Sync,
+            "worker" => .Worker,
+            "io_uring" => .IoUring,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelPgConfigWalCompression {
+    Off,
+    On,
+    Lz4,
+    Zstd,
+    Unknown(str),
+}
+
+pub fn ModelPgConfigWalCompression.wire(value: ModelPgConfigWalCompression) -> str {
+    match value {
+        .Off => "off",
+        .On => "on",
+        .Lz4 => "lz4",
+        .Zstd => "zstd",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPgConfigWalCompression {
+    fn to_json(value: ModelPgConfigWalCompression, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPgConfigWalCompression fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPgConfigWalCompression fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPgConfigWalCompression", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPgConfigWalCompression fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "off" => .Off,
+            "on" => .On,
+            "lz4" => .Lz4,
+            "zstd" => .Zstd,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelPgConfigLogLockWaits {
+    On,
+    Off,
+    Unknown(str),
+}
+
+pub fn ModelPgConfigLogLockWaits.wire(value: ModelPgConfigLogLockWaits) -> str {
+    match value {
+        .On => "on",
+        .Off => "off",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPgConfigLogLockWaits {
+    fn to_json(value: ModelPgConfigLogLockWaits, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPgConfigLogLockWaits fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPgConfigLogLockWaits fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPgConfigLogLockWaits", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPgConfigLogLockWaits fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "on" => .On,
+            "off" => .Off,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelPostgresService {
+    pub r#name: Option<str> = .None,
+    pub r#provider: Option<ModelPgProvider> = .None,
+    pub r#region: Option<str> = .None,
+    pub r#postgres_version: Option<ModelPgVersion> = .None,
+    pub r#size: Option<str> = .None,
+    pub r#ha_type: Option<ModelPgHaType> = .None,
+    pub r#standby_count: Option<ModelPgStandbyCount> = .None,
+    pub r#tags: Option<Vec<ModelResourceTagsV1>> = .None,
+    pub r#ip_access_list: Option<Vec<ModelPostgresIpAccessListEntry>> = .None,
+    pub r#id: str,
+    pub r#storage_size: Option<i32> = .None,
+    pub r#state: Option<ModelPgStateProperty> = .None,
+    pub r#created_at: Option<str> = .None,
+    pub r#is_primary: Option<bool> = .None,
+    pub r#connection_string: Option<str> = .None,
+    pub r#username: Option<str> = .None,
+    pub r#password: Option<str> = .None,
+    pub r#hostname: Option<str> = .None,
+    pub r#deletion_protection: Option<bool> = .None,
+    pub r#mcp_enabled: Option<bool> = .None,
+    pub r#earliest_restore_time: Option<str> = .None,
+}
+
+impl std.Json for ModelPostgresService {
+    fn absent() -> ModelPostgresService fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPostgresService", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPostgresService fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPostgresService fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPostgresService {
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#provider: json_optional<ModelPgProvider>(bytes, offsets, depth, "provider")?,
+            r#region: json_optional<str>(bytes, offsets, depth, "region")?,
+            r#postgres_version: json_optional<ModelPgVersion>(bytes, offsets, depth, "postgresVersion")?,
+            r#size: json_optional<str>(bytes, offsets, depth, "size")?,
+            r#ha_type: json_optional<ModelPgHaType>(bytes, offsets, depth, "haType")?,
+            r#standby_count: json_optional<ModelPgStandbyCount>(bytes, offsets, depth, "standbyCount")?,
+            r#tags: json_optional<Vec<ModelResourceTagsV1>>(bytes, offsets, depth, "tags")?,
+            r#ip_access_list: json_optional<Vec<ModelPostgresIpAccessListEntry>>(bytes, offsets, depth, "ipAccessList")?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#storage_size: json_optional<i32>(bytes, offsets, depth, "storageSize")?,
+            r#state: json_optional<ModelPgStateProperty>(bytes, offsets, depth, "state")?,
+            r#created_at: json_optional<str>(bytes, offsets, depth, "createdAt")?,
+            r#is_primary: json_optional<bool>(bytes, offsets, depth, "isPrimary")?,
+            r#connection_string: json_optional<str>(bytes, offsets, depth, "connectionString")?,
+            r#username: json_optional<str>(bytes, offsets, depth, "username")?,
+            r#password: json_optional<str>(bytes, offsets, depth, "password")?,
+            r#hostname: json_optional<str>(bytes, offsets, depth, "hostname")?,
+            r#deletion_protection: json_optional<bool>(bytes, offsets, depth, "deletionProtection")?,
+            r#mcp_enabled: json_optional<bool>(bytes, offsets, depth, "mcpEnabled")?,
+            r#earliest_restore_time: json_optional<str>(bytes, offsets, depth, "earliestRestoreTime")?,
+        }
+    }
+    fn to_json(v: ModelPostgresService, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#provider, "provider", mut out, mut at, mut comma)
+        json_write_some(v.r#region, "region", mut out, mut at, mut comma)
+        json_write_some(v.r#postgres_version, "postgresVersion", mut out, mut at, mut comma)
+        json_write_some(v.r#size, "size", mut out, mut at, mut comma)
+        json_write_some(v.r#ha_type, "haType", mut out, mut at, mut comma)
+        json_write_some(v.r#standby_count, "standbyCount", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "tags", mut out, mut at, mut comma)
+        json_write_some(v.r#ip_access_list, "ipAccessList", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#storage_size, "storageSize", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "state", mut out, mut at, mut comma)
+        json_write_some(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#is_primary, "isPrimary", mut out, mut at, mut comma)
+        json_write_some(v.r#connection_string, "connectionString", mut out, mut at, mut comma)
+        json_write_some(v.r#username, "username", mut out, mut at, mut comma)
+        json_write_some(v.r#password, "password", mut out, mut at, mut comma)
+        json_write_some(v.r#hostname, "hostname", mut out, mut at, mut comma)
+        json_write_some(v.r#deletion_protection, "deletionProtection", mut out, mut at, mut comma)
+        json_write_some(v.r#mcp_enabled, "mcpEnabled", mut out, mut at, mut comma)
+        json_write_some(v.r#earliest_restore_time, "earliestRestoreTime", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelPgStateProperty {
+    Creating,
+    Restarting,
+    Running,
+    ReplayingWal,
+    RestoringBackup,
+    FinalizingRestore,
+    Unavailable,
+    Stopped,
+    Deleting,
+    Unknown(str),
+}
+
+pub fn ModelPgStateProperty.wire(value: ModelPgStateProperty) -> str {
+    match value {
+        .Creating => "creating",
+        .Restarting => "restarting",
+        .Running => "running",
+        .ReplayingWal => "replaying_wal",
+        .RestoringBackup => "restoring_backup",
+        .FinalizingRestore => "finalizing_restore",
+        .Unavailable => "unavailable",
+        .Stopped => "stopped",
+        .Deleting => "deleting",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPgStateProperty {
+    fn to_json(value: ModelPgStateProperty, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPgStateProperty fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPgStateProperty fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPgStateProperty", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPgStateProperty fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "creating" => .Creating,
+            "restarting" => .Restarting,
+            "running" => .Running,
+            "replaying_wal" => .ReplayingWal,
+            "restoring_backup" => .RestoringBackup,
+            "finalizing_restore" => .FinalizingRestore,
+            "unavailable" => .Unavailable,
+            "stopped" => .Stopped,
+            "deleting" => .Deleting,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelDeletePostgresDataApiResponse {
+    pub r#status: Option<f64> = .None,
+    pub r#request_id: Option<str> = .None,
+}
+
+impl std.Json for ModelDeletePostgresDataApiResponse {
+    fn absent() -> ModelDeletePostgresDataApiResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeletePostgresDataApiResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeletePostgresDataApiResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeletePostgresDataApiResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeletePostgresDataApiResponse {
+            r#status: json_optional<f64>(bytes, offsets, depth, "status")?,
+            r#request_id: json_optional<str>(bytes, offsets, depth, "requestId")?,
+        }
+    }
+    fn to_json(v: ModelDeletePostgresDataApiResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#request_id, "requestId", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeletePostgresJwtProviderResponse {
+    pub r#status: Option<f64> = .None,
+    pub r#request_id: Option<str> = .None,
+}
+
+impl std.Json for ModelDeletePostgresJwtProviderResponse {
+    fn absent() -> ModelDeletePostgresJwtProviderResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeletePostgresJwtProviderResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeletePostgresJwtProviderResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeletePostgresJwtProviderResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeletePostgresJwtProviderResponse {
+            r#status: json_optional<f64>(bytes, offsets, depth, "status")?,
+            r#request_id: json_optional<str>(bytes, offsets, depth, "requestId")?,
+        }
+    }
+    fn to_json(v: ModelDeletePostgresJwtProviderResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#request_id, "requestId", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeletePostgresPrivateEndpointResponse {
+    pub r#status: Option<f64> = .None,
+    pub r#request_id: Option<str> = .None,
+}
+
+impl std.Json for ModelDeletePostgresPrivateEndpointResponse {
+    fn absent() -> ModelDeletePostgresPrivateEndpointResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeletePostgresPrivateEndpointResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeletePostgresPrivateEndpointResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeletePostgresPrivateEndpointResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeletePostgresPrivateEndpointResponse {
+            r#status: json_optional<f64>(bytes, offsets, depth, "status")?,
+            r#request_id: json_optional<str>(bytes, offsets, depth, "requestId")?,
+        }
+    }
+    fn to_json(v: ModelDeletePostgresPrivateEndpointResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#request_id, "requestId", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPostgresDataApi {
+    pub r#state: str,
+    pub r#database: str,
+    pub r#url: str,
+    pub r#keys_url: str,
+    pub r#issuer: str,
+    pub r#audience: Option<str> = .None,
+    pub r#role_claim: str,
+    pub r#created_at: str,
+}
+
+impl std.Json for ModelPostgresDataApi {
+    fn absent() -> ModelPostgresDataApi fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPostgresDataApi", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPostgresDataApi fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPostgresDataApi fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPostgresDataApi {
+            r#state: json_required<str>(bytes, offsets, depth, "state", start)?,
+            r#database: json_required<str>(bytes, offsets, depth, "database", start)?,
+            r#url: json_required<str>(bytes, offsets, depth, "url", start)?,
+            r#keys_url: json_required<str>(bytes, offsets, depth, "keysUrl", start)?,
+            r#issuer: json_required<str>(bytes, offsets, depth, "issuer", start)?,
+            r#audience: json_optional<str>(bytes, offsets, depth, "audience")?,
+            r#role_claim: json_required<str>(bytes, offsets, depth, "roleClaim", start)?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "createdAt", start)?,
+        }
+    }
+    fn to_json(v: ModelPostgresDataApi, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        json_write(v.r#database, "database", mut out, mut at, mut comma)
+        json_write(v.r#url, "url", mut out, mut at, mut comma)
+        json_write(v.r#keys_url, "keysUrl", mut out, mut at, mut comma)
+        json_write(v.r#issuer, "issuer", mut out, mut at, mut comma)
+        json_write_some(v.r#audience, "audience", mut out, mut at, mut comma)
+        json_write(v.r#role_claim, "roleClaim", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPostgresJwtProvider {
+    pub r#id: str,
+    pub r#issuer: str,
+    pub r#audience: str,
+    pub r#jwks_url: str,
+    pub r#subjects: Option<Map<str, str>> = .None,
+    pub r#created_at: str,
+}
+
+impl std.Json for ModelPostgresJwtProvider {
+    fn absent() -> ModelPostgresJwtProvider fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPostgresJwtProvider", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPostgresJwtProvider fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPostgresJwtProvider fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPostgresJwtProvider {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#issuer: json_required<str>(bytes, offsets, depth, "issuer", start)?,
+            r#audience: json_required<str>(bytes, offsets, depth, "audience", start)?,
+            r#jwks_url: json_required<str>(bytes, offsets, depth, "jwksUrl", start)?,
+            r#subjects: json_optional<Map<str, str>>(bytes, offsets, depth, "subjects")?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "createdAt", start)?,
+        }
+    }
+    fn to_json(v: ModelPostgresJwtProvider, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#issuer, "issuer", mut out, mut at, mut comma)
+        json_write(v.r#audience, "audience", mut out, mut at, mut comma)
+        json_write(v.r#jwks_url, "jwksUrl", mut out, mut at, mut comma)
+        json_write_some(v.r#subjects, "subjects", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPostgresPrivateEndpoint {
+    pub r#state: str,
+    pub r#endpoint_service_name: Option<str> = .None,
+    pub r#endpoint_service_id: Option<str> = .None,
+    pub r#private_hostname: Option<str> = .None,
+    pub r#private_dns_name: Option<str> = .None,
+    pub r#private_dns_verification_state: Option<str> = .None,
+    pub r#ip_address_type: str,
+    pub r#ports: Vec<ModelPostgresPrivateEndpointPort>,
+    pub r#supported_regions: Vec<str>,
+    pub r#allowed_vpc_endpoints: Vec<ModelPostgresPrivateEndpointVpcEndpoint>,
+}
+
+impl std.Json for ModelPostgresPrivateEndpoint {
+    fn absent() -> ModelPostgresPrivateEndpoint fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPostgresPrivateEndpoint", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPostgresPrivateEndpoint fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPostgresPrivateEndpoint fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPostgresPrivateEndpoint {
+            r#state: json_required<str>(bytes, offsets, depth, "state", start)?,
+            r#endpoint_service_name: json_optional<str>(bytes, offsets, depth, "endpointServiceName")?,
+            r#endpoint_service_id: json_optional<str>(bytes, offsets, depth, "endpointServiceId")?,
+            r#private_hostname: json_optional<str>(bytes, offsets, depth, "privateHostname")?,
+            r#private_dns_name: json_optional<str>(bytes, offsets, depth, "privateDnsName")?,
+            r#private_dns_verification_state: json_optional<str>(bytes, offsets, depth, "privateDnsVerificationState")?,
+            r#ip_address_type: json_required<str>(bytes, offsets, depth, "ipAddressType", start)?,
+            r#ports: json_required<Vec<ModelPostgresPrivateEndpointPort>>(bytes, offsets, depth, "ports", start)?,
+            r#supported_regions: json_required<Vec<str>>(bytes, offsets, depth, "supportedRegions", start)?,
+            r#allowed_vpc_endpoints: json_required<Vec<ModelPostgresPrivateEndpointVpcEndpoint>>(bytes, offsets, depth, "allowedVpcEndpoints", start)?,
+        }
+    }
+    fn to_json(v: ModelPostgresPrivateEndpoint, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        json_write_some(v.r#endpoint_service_name, "endpointServiceName", mut out, mut at, mut comma)
+        json_write_some(v.r#endpoint_service_id, "endpointServiceId", mut out, mut at, mut comma)
+        json_write_some(v.r#private_hostname, "privateHostname", mut out, mut at, mut comma)
+        json_write_some(v.r#private_dns_name, "privateDnsName", mut out, mut at, mut comma)
+        json_write_some(v.r#private_dns_verification_state, "privateDnsVerificationState", mut out, mut at, mut comma)
+        json_write(v.r#ip_address_type, "ipAddressType", mut out, mut at, mut comma)
+        json_write(v.r#ports, "ports", mut out, mut at, mut comma)
+        json_write(v.r#supported_regions, "supportedRegions", mut out, mut at, mut comma)
+        json_write(v.r#allowed_vpc_endpoints, "allowedVpcEndpoints", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPostgresPrivateEndpointPort {
+    pub r#port: i32,
+    pub r#target_port: i32,
+}
+
+impl std.Json for ModelPostgresPrivateEndpointPort {
+    fn absent() -> ModelPostgresPrivateEndpointPort fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPostgresPrivateEndpointPort", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPostgresPrivateEndpointPort fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPostgresPrivateEndpointPort fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPostgresPrivateEndpointPort {
+            r#port: json_required<i32>(bytes, offsets, depth, "port", start)?,
+            r#target_port: json_required<i32>(bytes, offsets, depth, "targetPort", start)?,
+        }
+    }
+    fn to_json(v: ModelPostgresPrivateEndpointPort, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#port, "port", mut out, mut at, mut comma)
+        json_write(v.r#target_port, "targetPort", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPostgresPrivateEndpointVpcEndpoint {
+    pub r#vpc_endpoint_id: str,
+    pub r#description: Option<str> = .None,
+}
+
+impl std.Json for ModelPostgresPrivateEndpointVpcEndpoint {
+    fn absent() -> ModelPostgresPrivateEndpointVpcEndpoint fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPostgresPrivateEndpointVpcEndpoint", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPostgresPrivateEndpointVpcEndpoint fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPostgresPrivateEndpointVpcEndpoint fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPostgresPrivateEndpointVpcEndpoint {
+            r#vpc_endpoint_id: json_required<str>(bytes, offsets, depth, "vpcEndpointId", start)?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+        }
+    }
+    fn to_json(v: ModelPostgresPrivateEndpointVpcEndpoint, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#vpc_endpoint_id, "vpcEndpointId", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPostgresBlockingQuery {
+    pub r#database: str,
+    pub r#blocked_query_id: str,
+    pub r#blocked_query: str,
+    pub r#blocked_users: Vec<str>,
+    pub r#blocked_apps: Vec<str>,
+    pub r#blocked_pids: Vec<i32>,
+    pub r#lock_type: str,
+    pub r#blocked_mode: str,
+    pub r#blocking_database: str,
+    pub r#blocking_query_id: str,
+    pub r#blocking_query: str,
+    pub r#blocking_users: Vec<str>,
+    pub r#blocking_apps: Vec<str>,
+    pub r#blocking_pids: Vec<i32>,
+    pub r#blocking_prepared: bool,
+    pub r#blocking_internal: bool,
+    pub r#latest_blocking_state: str,
+    pub r#latest_blocking_xact_seconds: Option<f64>,
+    pub r#latest_blocking_backend_type: str,
+    pub r#blocking_seen_waiting: bool,
+    pub r#sessions: i32,
+    pub r#samples: i32,
+    pub r#longest_wait_seconds: Option<f64>,
+    pub r#last_seen: str,
+}
+
+impl std.Json for ModelPostgresBlockingQuery {
+    fn absent() -> ModelPostgresBlockingQuery fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPostgresBlockingQuery", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPostgresBlockingQuery fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPostgresBlockingQuery fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPostgresBlockingQuery {
+            r#database: json_required<str>(bytes, offsets, depth, "database", start)?,
+            r#blocked_query_id: json_required<str>(bytes, offsets, depth, "blockedQueryId", start)?,
+            r#blocked_query: json_required<str>(bytes, offsets, depth, "blockedQuery", start)?,
+            r#blocked_users: json_required<Vec<str>>(bytes, offsets, depth, "blockedUsers", start)?,
+            r#blocked_apps: json_required<Vec<str>>(bytes, offsets, depth, "blockedApps", start)?,
+            r#blocked_pids: json_required<Vec<i32>>(bytes, offsets, depth, "blockedPids", start)?,
+            r#lock_type: json_required<str>(bytes, offsets, depth, "lockType", start)?,
+            r#blocked_mode: json_required<str>(bytes, offsets, depth, "blockedMode", start)?,
+            r#blocking_database: json_required<str>(bytes, offsets, depth, "blockingDatabase", start)?,
+            r#blocking_query_id: json_required<str>(bytes, offsets, depth, "blockingQueryId", start)?,
+            r#blocking_query: json_required<str>(bytes, offsets, depth, "blockingQuery", start)?,
+            r#blocking_users: json_required<Vec<str>>(bytes, offsets, depth, "blockingUsers", start)?,
+            r#blocking_apps: json_required<Vec<str>>(bytes, offsets, depth, "blockingApps", start)?,
+            r#blocking_pids: json_required<Vec<i32>>(bytes, offsets, depth, "blockingPids", start)?,
+            r#blocking_prepared: json_required<bool>(bytes, offsets, depth, "blockingPrepared", start)?,
+            r#blocking_internal: json_required<bool>(bytes, offsets, depth, "blockingInternal", start)?,
+            r#latest_blocking_state: json_required<str>(bytes, offsets, depth, "latestBlockingState", start)?,
+            r#latest_blocking_xact_seconds: json_required<Option<f64>>(bytes, offsets, depth, "latestBlockingXactSeconds", start)?,
+            r#latest_blocking_backend_type: json_required<str>(bytes, offsets, depth, "latestBlockingBackendType", start)?,
+            r#blocking_seen_waiting: json_required<bool>(bytes, offsets, depth, "blockingSeenWaiting", start)?,
+            r#sessions: json_required<i32>(bytes, offsets, depth, "sessions", start)?,
+            r#samples: json_required<i32>(bytes, offsets, depth, "samples", start)?,
+            r#longest_wait_seconds: json_required<Option<f64>>(bytes, offsets, depth, "longestWaitSeconds", start)?,
+            r#last_seen: json_required<str>(bytes, offsets, depth, "lastSeen", start)?,
+        }
+    }
+    fn to_json(v: ModelPostgresBlockingQuery, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#database, "database", mut out, mut at, mut comma)
+        json_write(v.r#blocked_query_id, "blockedQueryId", mut out, mut at, mut comma)
+        json_write(v.r#blocked_query, "blockedQuery", mut out, mut at, mut comma)
+        json_write(v.r#blocked_users, "blockedUsers", mut out, mut at, mut comma)
+        json_write(v.r#blocked_apps, "blockedApps", mut out, mut at, mut comma)
+        json_write(v.r#blocked_pids, "blockedPids", mut out, mut at, mut comma)
+        json_write(v.r#lock_type, "lockType", mut out, mut at, mut comma)
+        json_write(v.r#blocked_mode, "blockedMode", mut out, mut at, mut comma)
+        json_write(v.r#blocking_database, "blockingDatabase", mut out, mut at, mut comma)
+        json_write(v.r#blocking_query_id, "blockingQueryId", mut out, mut at, mut comma)
+        json_write(v.r#blocking_query, "blockingQuery", mut out, mut at, mut comma)
+        json_write(v.r#blocking_users, "blockingUsers", mut out, mut at, mut comma)
+        json_write(v.r#blocking_apps, "blockingApps", mut out, mut at, mut comma)
+        json_write(v.r#blocking_pids, "blockingPids", mut out, mut at, mut comma)
+        json_write(v.r#blocking_prepared, "blockingPrepared", mut out, mut at, mut comma)
+        json_write(v.r#blocking_internal, "blockingInternal", mut out, mut at, mut comma)
+        json_write(v.r#latest_blocking_state, "latestBlockingState", mut out, mut at, mut comma)
+        json_write(v.r#latest_blocking_xact_seconds, "latestBlockingXactSeconds", mut out, mut at, mut comma)
+        json_write(v.r#latest_blocking_backend_type, "latestBlockingBackendType", mut out, mut at, mut comma)
+        json_write(v.r#blocking_seen_waiting, "blockingSeenWaiting", mut out, mut at, mut comma)
+        json_write(v.r#sessions, "sessions", mut out, mut at, mut comma)
+        json_write(v.r#samples, "samples", mut out, mut at, mut comma)
+        json_write(v.r#longest_wait_seconds, "longestWaitSeconds", mut out, mut at, mut comma)
+        json_write(v.r#last_seen, "lastSeen", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /v1/organizations/{organizationId}/postgres
+pub struct CreatePostgresServiceRequest {
+    pub r#organization_id: str,
+    pub r#name: str,
+    pub r#provider: ModelPgProvider,
+    pub r#region: str,
+    pub r#postgres_version: Option<ModelPgVersion> = .None,
+    pub r#size: str,
+    pub r#ha_type: Option<ModelPgHaType> = .None,
+    pub r#standby_count: Option<ModelPgStandbyCount> = .None,
+    pub r#tags: Option<Vec<ModelResourceTagsV1>> = .None,
+    pub r#ip_access_list: Option<Vec<ModelPostgresIpAccessListEntry>> = .None,
+    pub r#pg_config: Option<ModelPgConfig> = .None,
+    pub r#pg_bouncer_config: Option<Map<str, str>> = .None,
+}
+
+pub fn prepare_create_postgres_service(input: CreatePostgresServiceRequest) -> Request fails { TransportError } {
+    let path = "/v1/organizations/{organizationId}/postgres"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organizationId}", escape(input.r#organization_id))
+    let body = "{"
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    add_member(mut body, "provider", std.json.encode(input.r#provider))
+    add_member(mut body, "region", std.json.encode(input.r#region))
+    if input.r#postgres_version is .Some(v) { add_member(mut body, "postgresVersion", std.json.encode(v)) }
+    add_member(mut body, "size", std.json.encode(input.r#size))
+    if input.r#ha_type is .Some(v) { add_member(mut body, "haType", std.json.encode(v)) }
+    if input.r#standby_count is .Some(v) { add_member(mut body, "standbyCount", std.json.encode(v)) }
+    if input.r#tags is .Some(v) { add_member(mut body, "tags", std.json.encode(v)) }
+    if input.r#ip_access_list is .Some(v) { add_member(mut body, "ipAccessList", std.json.encode(v)) }
+    if input.r#pg_config is .Some(v) { add_member(mut body, "pgConfig", std.json.encode(v)) }
+    if input.r#pg_bouncer_config is .Some(v) { add_member(mut body, "pgBouncerConfig", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreatePostgresServiceError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// clickhouse-cloud postgres.createPostgresService (POST /v1/organizations/{organizationId}/postgres)
+pub fn r#create_postgres_service(client: Client, input: CreatePostgresServiceRequest) -> ModelPostgresService
+    needs { Transport } fails { CreatePostgresServiceError } {
+    let req = match (try prepare_create_postgres_service(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPostgresService>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /v1/organizations/{organizationId}/postgres/{postgresId}/dataApi
+pub struct DeletePostgresDataApiRequest {
+    pub r#organization_id: str,
+    pub r#postgres_id: str,
+}
+
+pub fn prepare_delete_postgres_data_api(input: DeletePostgresDataApiRequest) -> Request fails { TransportError } {
+    let path = "/v1/organizations/{organizationId}/postgres/{postgresId}/dataApi"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organizationId}", escape(input.r#organization_id))
+    if input.r#postgres_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{postgresId}", escape(input.r#postgres_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeletePostgresDataApiError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// clickhouse-cloud postgres.deletePostgresDataApi (DELETE /v1/organizations/{organizationId}/postgres/{postgresId}/dataApi)
+pub fn r#delete_postgres_data_api(client: Client, input: DeletePostgresDataApiRequest) -> ModelDeletePostgresDataApiResponse
+    needs { Transport } fails { DeletePostgresDataApiError } {
+    let req = match (try prepare_delete_postgres_data_api(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelDeletePostgresDataApiResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /v1/organizations/{organizationId}/postgres/{postgresId}/jwtProviders/{jwtProviderId}
+pub struct DeletePostgresJwtProviderRequest {
+    pub r#organization_id: str,
+    pub r#postgres_id: str,
+    pub r#jwt_provider_id: str,
+}
+
+pub fn prepare_delete_postgres_jwt_provider(input: DeletePostgresJwtProviderRequest) -> Request fails { TransportError } {
+    let path = "/v1/organizations/{organizationId}/postgres/{postgresId}/jwtProviders/{jwtProviderId}"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organizationId}", escape(input.r#organization_id))
+    if input.r#postgres_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{postgresId}", escape(input.r#postgres_id))
+    if input.r#jwt_provider_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{jwtProviderId}", escape(input.r#jwt_provider_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeletePostgresJwtProviderError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// clickhouse-cloud postgres.deletePostgresJwtProvider (DELETE /v1/organizations/{organizationId}/postgres/{postgresId}/jwtProviders/{jwtProviderId})
+pub fn r#delete_postgres_jwt_provider(client: Client, input: DeletePostgresJwtProviderRequest) -> ModelDeletePostgresJwtProviderResponse
+    needs { Transport } fails { DeletePostgresJwtProviderError } {
+    let req = match (try prepare_delete_postgres_jwt_provider(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelDeletePostgresJwtProviderResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /v1/organizations/{organizationId}/postgres/{postgresId}/privateEndpoint
+pub struct DeletePostgresPrivateEndpointRequest {
+    pub r#organization_id: str,
+    pub r#postgres_id: str,
+}
+
+pub fn prepare_delete_postgres_private_endpoint(input: DeletePostgresPrivateEndpointRequest) -> Request fails { TransportError } {
+    let path = "/v1/organizations/{organizationId}/postgres/{postgresId}/privateEndpoint"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organizationId}", escape(input.r#organization_id))
+    if input.r#postgres_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{postgresId}", escape(input.r#postgres_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeletePostgresPrivateEndpointError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// clickhouse-cloud postgres.deletePostgresPrivateEndpoint (DELETE /v1/organizations/{organizationId}/postgres/{postgresId}/privateEndpoint)
+pub fn r#delete_postgres_private_endpoint(client: Client, input: DeletePostgresPrivateEndpointRequest) -> ModelDeletePostgresPrivateEndpointResponse
+    needs { Transport } fails { DeletePostgresPrivateEndpointError } {
+    let req = match (try prepare_delete_postgres_private_endpoint(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelDeletePostgresPrivateEndpointResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/organizations/{organizationId}/postgres/{postgresId}/dataApi
+pub struct GetPostgresDataApiRequest {
+    pub r#organization_id: str,
+    pub r#postgres_id: str,
+}
+
+pub fn prepare_get_postgres_data_api(input: GetPostgresDataApiRequest) -> Request fails { TransportError } {
+    let path = "/v1/organizations/{organizationId}/postgres/{postgresId}/dataApi"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organizationId}", escape(input.r#organization_id))
+    if input.r#postgres_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{postgresId}", escape(input.r#postgres_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetPostgresDataApiError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// clickhouse-cloud postgres.getPostgresDataApi (GET /v1/organizations/{organizationId}/postgres/{postgresId}/dataApi)
+pub fn r#get_postgres_data_api(client: Client, input: GetPostgresDataApiRequest) -> ModelPostgresDataApi
+    needs { Transport } fails { GetPostgresDataApiError } {
+    let req = match (try prepare_get_postgres_data_api(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPostgresDataApi>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/organizations/{organizationId}/postgres/{postgresId}/jwtProviders/{jwtProviderId}
+pub struct GetPostgresJwtProviderRequest {
+    pub r#organization_id: str,
+    pub r#postgres_id: str,
+    pub r#jwt_provider_id: str,
+}
+
+pub fn prepare_get_postgres_jwt_provider(input: GetPostgresJwtProviderRequest) -> Request fails { TransportError } {
+    let path = "/v1/organizations/{organizationId}/postgres/{postgresId}/jwtProviders/{jwtProviderId}"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organizationId}", escape(input.r#organization_id))
+    if input.r#postgres_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{postgresId}", escape(input.r#postgres_id))
+    if input.r#jwt_provider_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{jwtProviderId}", escape(input.r#jwt_provider_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetPostgresJwtProviderError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// clickhouse-cloud postgres.getPostgresJwtProvider (GET /v1/organizations/{organizationId}/postgres/{postgresId}/jwtProviders/{jwtProviderId})
+pub fn r#get_postgres_jwt_provider(client: Client, input: GetPostgresJwtProviderRequest) -> ModelPostgresJwtProvider
+    needs { Transport } fails { GetPostgresJwtProviderError } {
+    let req = match (try prepare_get_postgres_jwt_provider(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPostgresJwtProvider>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/organizations/{organizationId}/postgres/{postgresId}/privateEndpoint
+pub struct GetPostgresPrivateEndpointRequest {
+    pub r#organization_id: str,
+    pub r#postgres_id: str,
+}
+
+pub fn prepare_get_postgres_private_endpoint(input: GetPostgresPrivateEndpointRequest) -> Request fails { TransportError } {
+    let path = "/v1/organizations/{organizationId}/postgres/{postgresId}/privateEndpoint"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organizationId}", escape(input.r#organization_id))
+    if input.r#postgres_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{postgresId}", escape(input.r#postgres_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetPostgresPrivateEndpointError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// clickhouse-cloud postgres.getPostgresPrivateEndpoint (GET /v1/organizations/{organizationId}/postgres/{postgresId}/privateEndpoint)
+pub fn r#get_postgres_private_endpoint(client: Client, input: GetPostgresPrivateEndpointRequest) -> ModelPostgresPrivateEndpoint
+    needs { Transport } fails { GetPostgresPrivateEndpointError } {
+    let req = match (try prepare_get_postgres_private_endpoint(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPostgresPrivateEndpoint>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /v1/organizations/{organizationId}/postgres/{postgresId}/dataApi
+pub struct PatchPostgresDataApiRequest {
+    pub r#organization_id: str,
+    pub r#postgres_id: str,
+    pub r#keys_url: Option<str> = .None,
+    pub r#audience: Option<str> = .None,
+    pub r#issuer: Option<str> = .None,
+    pub r#role_claim: Option<str> = .None,
+}
+
+pub fn prepare_patch_postgres_data_api(input: PatchPostgresDataApiRequest) -> Request fails { TransportError } {
+    let path = "/v1/organizations/{organizationId}/postgres/{postgresId}/dataApi"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organizationId}", escape(input.r#organization_id))
+    if input.r#postgres_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{postgresId}", escape(input.r#postgres_id))
+    let body = "{"
+    if input.r#keys_url is .Some(v) { add_member(mut body, "keysUrl", std.json.encode(v)) }
+    if input.r#audience is .Some(v) { add_member(mut body, "audience", std.json.encode(v)) }
+    if input.r#issuer is .Some(v) { add_member(mut body, "issuer", std.json.encode(v)) }
+    if input.r#role_claim is .Some(v) { add_member(mut body, "roleClaim", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PatchPostgresDataApiError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// clickhouse-cloud postgres.patchPostgresDataApi (PATCH /v1/organizations/{organizationId}/postgres/{postgresId}/dataApi)
+pub fn r#patch_postgres_data_api(client: Client, input: PatchPostgresDataApiRequest) -> ModelPostgresDataApi
+    needs { Transport } fails { PatchPostgresDataApiError } {
+    let req = match (try prepare_patch_postgres_data_api(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPostgresDataApi>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /v1/organizations/{organizationId}/postgres/{postgresId}/jwtProviders/{jwtProviderId}
+pub struct PatchPostgresJwtProviderRequest {
+    pub r#organization_id: str,
+    pub r#postgres_id: str,
+    pub r#jwt_provider_id: str,
+    pub r#audience: Option<str> = .None,
+    pub r#jwks_url: Option<str> = .None,
+    pub r#subjects: Option<Option<Map<str, str>>> = .None,
+}
+
+pub fn prepare_patch_postgres_jwt_provider(input: PatchPostgresJwtProviderRequest) -> Request fails { TransportError } {
+    let path = "/v1/organizations/{organizationId}/postgres/{postgresId}/jwtProviders/{jwtProviderId}"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organizationId}", escape(input.r#organization_id))
+    if input.r#postgres_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{postgresId}", escape(input.r#postgres_id))
+    if input.r#jwt_provider_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{jwtProviderId}", escape(input.r#jwt_provider_id))
+    let body = "{"
+    if input.r#audience is .Some(v) { add_member(mut body, "audience", std.json.encode(v)) }
+    if input.r#jwks_url is .Some(v) { add_member(mut body, "jwksUrl", std.json.encode(v)) }
+    if input.r#subjects is .Some(v) { add_member(mut body, "subjects", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PatchPostgresJwtProviderError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// clickhouse-cloud postgres.patchPostgresJwtProvider (PATCH /v1/organizations/{organizationId}/postgres/{postgresId}/jwtProviders/{jwtProviderId})
+pub fn r#patch_postgres_jwt_provider(client: Client, input: PatchPostgresJwtProviderRequest) -> ModelPostgresJwtProvider
+    needs { Transport } fails { PatchPostgresJwtProviderError } {
+    let req = match (try prepare_patch_postgres_jwt_provider(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPostgresJwtProvider>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /v1/organizations/{organizationId}/postgres/{postgresId}/privateEndpoint
+pub struct PatchPostgresPrivateEndpointRequest {
+    pub r#organization_id: str,
+    pub r#postgres_id: str,
+    pub r#allowed_vpc_endpoints: Option<Vec<ModelPostgresPrivateEndpointVpcEndpoint>> = .None,
+    pub r#supported_regions: Option<Vec<str>> = .None,
+}
+
+pub fn prepare_patch_postgres_private_endpoint(input: PatchPostgresPrivateEndpointRequest) -> Request fails { TransportError } {
+    let path = "/v1/organizations/{organizationId}/postgres/{postgresId}/privateEndpoint"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organizationId}", escape(input.r#organization_id))
+    if input.r#postgres_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{postgresId}", escape(input.r#postgres_id))
+    let body = "{"
+    if input.r#allowed_vpc_endpoints is .Some(v) { add_member(mut body, "allowedVpcEndpoints", std.json.encode(v)) }
+    if input.r#supported_regions is .Some(v) { add_member(mut body, "supportedRegions", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PatchPostgresPrivateEndpointError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// clickhouse-cloud postgres.patchPostgresPrivateEndpoint (PATCH /v1/organizations/{organizationId}/postgres/{postgresId}/privateEndpoint)
+pub fn r#patch_postgres_private_endpoint(client: Client, input: PatchPostgresPrivateEndpointRequest) -> ModelPostgresPrivateEndpoint
+    needs { Transport } fails { PatchPostgresPrivateEndpointError } {
+    let req = match (try prepare_patch_postgres_private_endpoint(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPostgresPrivateEndpoint>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/organizations/{organizationId}/postgres/{postgresId}/blockingQueries
+pub struct PostgresBlockingQueriesGetListRequest {
+    pub r#organization_id: str,
+    pub r#postgres_id: str,
+    pub r#from_date: str,
+    pub r#to_date: str,
+    pub r#db_name: Option<str> = .None,
+    pub r#db_user: Option<str> = .None,
+    pub r#app: Option<str> = .None,
+    pub r#limit: Option<i32> = .None,
+    pub r#offset: Option<i32> = .None,
+}
+
+pub fn prepare_postgres_blocking_queries_get_list(input: PostgresBlockingQueriesGetListRequest) -> Request fails { TransportError } {
+    let path = "/v1/organizations/{organizationId}/postgres/{postgresId}/blockingQueries"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organizationId}", escape(input.r#organization_id))
+    if input.r#postgres_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{postgresId}", escape(input.r#postgres_id))
+    append_query_param(mut path, "from_date", input.r#from_date)
+    append_query_param(mut path, "to_date", input.r#to_date)
+    if input.r#db_name is .Some(v) { append_query_param(mut path, "db_name", v) }
+    if input.r#db_user is .Some(v) { append_query_param(mut path, "db_user", v) }
+    if input.r#app is .Some(v) { append_query_param(mut path, "app", v) }
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    if input.r#offset is .Some(v) { append_query_param(mut path, "offset", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PostgresBlockingQueriesGetListError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// clickhouse-cloud postgres.postgresBlockingQueriesGetList (GET /v1/organizations/{organizationId}/postgres/{postgresId}/blockingQueries)
+pub fn r#postgres_blocking_queries_get_list(client: Client, input: PostgresBlockingQueriesGetListRequest) -> Vec<ModelPostgresBlockingQuery>
+    needs { Transport } fails { PostgresBlockingQueriesGetListError } {
+    let req = match (try prepare_postgres_blocking_queries_get_list(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<Vec<ModelPostgresBlockingQuery>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/organizations/{organizationId}/postgres/{postgresId}/jwtProviders
+pub struct PostgresJwtProviderGetListRequest {
+    pub r#organization_id: str,
+    pub r#postgres_id: str,
+}
+
+pub fn prepare_postgres_jwt_provider_get_list(input: PostgresJwtProviderGetListRequest) -> Request fails { TransportError } {
+    let path = "/v1/organizations/{organizationId}/postgres/{postgresId}/jwtProviders"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organizationId}", escape(input.r#organization_id))
+    if input.r#postgres_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{postgresId}", escape(input.r#postgres_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PostgresJwtProviderGetListError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// clickhouse-cloud postgres.postgresJwtProviderGetList (GET /v1/organizations/{organizationId}/postgres/{postgresId}/jwtProviders)
+pub fn r#postgres_jwt_provider_get_list(client: Client, input: PostgresJwtProviderGetListRequest) -> Vec<ModelPostgresJwtProvider>
+    needs { Transport } fails { PostgresJwtProviderGetListError } {
+    let req = match (try prepare_postgres_jwt_provider_get_list(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<Vec<ModelPostgresJwtProvider>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v1/organizations/{organizationId}/postgres/{postgresId}/dataApi
+pub struct PostPostgresDataApiRequest {
+    pub r#organization_id: str,
+    pub r#postgres_id: str,
+    pub r#database: str,
+    pub r#keys_url: str,
+    pub r#audience: Option<str> = .None,
+    pub r#issuer: str,
+    pub r#role_claim: Option<str> = .None,
+}
+
+pub fn prepare_post_postgres_data_api(input: PostPostgresDataApiRequest) -> Request fails { TransportError } {
+    let path = "/v1/organizations/{organizationId}/postgres/{postgresId}/dataApi"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organizationId}", escape(input.r#organization_id))
+    if input.r#postgres_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{postgresId}", escape(input.r#postgres_id))
+    let body = "{"
+    add_member(mut body, "database", std.json.encode(input.r#database))
+    add_member(mut body, "keysUrl", std.json.encode(input.r#keys_url))
+    if input.r#audience is .Some(v) { add_member(mut body, "audience", std.json.encode(v)) }
+    add_member(mut body, "issuer", std.json.encode(input.r#issuer))
+    if input.r#role_claim is .Some(v) { add_member(mut body, "roleClaim", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PostPostgresDataApiError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// clickhouse-cloud postgres.postPostgresDataApi (POST /v1/organizations/{organizationId}/postgres/{postgresId}/dataApi)
+pub fn r#post_postgres_data_api(client: Client, input: PostPostgresDataApiRequest) -> ModelPostgresDataApi
+    needs { Transport } fails { PostPostgresDataApiError } {
+    let req = match (try prepare_post_postgres_data_api(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPostgresDataApi>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v1/organizations/{organizationId}/postgres/{postgresId}/jwtProviders
+pub struct PostPostgresJwtProviderRequest {
+    pub r#organization_id: str,
+    pub r#postgres_id: str,
+    pub r#issuer: str,
+    pub r#audience: str,
+    pub r#jwks_url: str,
+    pub r#subjects: Option<Map<str, str>> = .None,
+}
+
+pub fn prepare_post_postgres_jwt_provider(input: PostPostgresJwtProviderRequest) -> Request fails { TransportError } {
+    let path = "/v1/organizations/{organizationId}/postgres/{postgresId}/jwtProviders"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organizationId}", escape(input.r#organization_id))
+    if input.r#postgres_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{postgresId}", escape(input.r#postgres_id))
+    let body = "{"
+    add_member(mut body, "issuer", std.json.encode(input.r#issuer))
+    add_member(mut body, "audience", std.json.encode(input.r#audience))
+    add_member(mut body, "jwksUrl", std.json.encode(input.r#jwks_url))
+    if input.r#subjects is .Some(v) { add_member(mut body, "subjects", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PostPostgresJwtProviderError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// clickhouse-cloud postgres.postPostgresJwtProvider (POST /v1/organizations/{organizationId}/postgres/{postgresId}/jwtProviders)
+pub fn r#post_postgres_jwt_provider(client: Client, input: PostPostgresJwtProviderRequest) -> ModelPostgresJwtProvider
+    needs { Transport } fails { PostPostgresJwtProviderError } {
+    let req = match (try prepare_post_postgres_jwt_provider(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPostgresJwtProvider>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v1/organizations/{organizationId}/postgres/{postgresId}/privateEndpoint
+pub struct PostPostgresPrivateEndpointRequest {
+    pub r#organization_id: str,
+    pub r#postgres_id: str,
+    pub r#supported_regions: Option<Vec<str>> = .None,
+}
+
+pub fn prepare_post_postgres_private_endpoint(input: PostPostgresPrivateEndpointRequest) -> Request fails { TransportError } {
+    let path = "/v1/organizations/{organizationId}/postgres/{postgresId}/privateEndpoint"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organizationId}", escape(input.r#organization_id))
+    if input.r#postgres_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{postgresId}", escape(input.r#postgres_id))
+    let body = "{"
+    if input.r#supported_regions is .Some(v) { add_member(mut body, "supportedRegions", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PostPostgresPrivateEndpointError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// clickhouse-cloud postgres.postPostgresPrivateEndpoint (POST /v1/organizations/{organizationId}/postgres/{postgresId}/privateEndpoint)
+pub fn r#post_postgres_private_endpoint(client: Client, input: PostPostgresPrivateEndpointRequest) -> ModelPostgresPrivateEndpoint
+    needs { Transport } fails { PostPostgresPrivateEndpointError } {
+    let req = match (try prepare_post_postgres_private_endpoint(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPostgresPrivateEndpoint>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

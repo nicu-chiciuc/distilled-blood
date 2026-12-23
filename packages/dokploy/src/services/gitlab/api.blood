@@ -1,0 +1,375 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace dokploy.gitlab
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+
+
+/// POST /gitlab.create
+pub struct CreateGitlabRequest {
+    pub r#application_id: Option<str> = .None,
+    pub r#secret: Option<str> = .None,
+    pub r#group_name: Option<str> = .None,
+    pub r#git_provider_id: Option<str> = .None,
+    pub r#redirect_uri: Option<str> = .None,
+    pub r#auth_id: str,
+    pub r#name: str,
+    pub r#gitlab_url: str,
+    pub r#gitlab_internal_url: Option<Option<str>> = .None,
+}
+
+pub fn prepare_create_gitlab(input: CreateGitlabRequest) -> Request {
+    let path = "/gitlab.create"
+    let body = "{"
+    if input.r#application_id is .Some(v) { add_member(mut body, "applicationId", std.json.encode(v)) }
+    if input.r#secret is .Some(v) { add_member(mut body, "secret", std.json.encode(v)) }
+    if input.r#group_name is .Some(v) { add_member(mut body, "groupName", std.json.encode(v)) }
+    if input.r#git_provider_id is .Some(v) { add_member(mut body, "gitProviderId", std.json.encode(v)) }
+    if input.r#redirect_uri is .Some(v) { add_member(mut body, "redirectUri", std.json.encode(v)) }
+    add_member(mut body, "authId", std.json.encode(input.r#auth_id))
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    add_member(mut body, "gitlabUrl", std.json.encode(input.r#gitlab_url))
+    if input.r#gitlab_internal_url is .Some(v) { add_member(mut body, "gitlabInternalUrl", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateGitlabError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy gitlab.createGitlab (POST /gitlab.create)
+pub fn r#create_gitlab(client: Client, input: CreateGitlabRequest) -> std.json.Value
+    needs { Transport } fails { CreateGitlabError } {
+    let req = prepare_create_gitlab(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /gitlab.one
+pub struct GetGitlabRequest {
+    pub r#gitlab_id: str,
+}
+
+pub fn prepare_get_gitlab(input: GetGitlabRequest) -> Request {
+    let path = "/gitlab.one"
+    append_query_param(mut path, "gitlabId", input.r#gitlab_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetGitlabError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy gitlab.getGitlab (GET /gitlab.one)
+pub fn r#get_gitlab(client: Client, input: GetGitlabRequest) -> std.json.Value
+    needs { Transport } fails { GetGitlabError } {
+    let req = prepare_get_gitlab(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /gitlab.getGitlabBranches
+pub struct GetGitlabBranchesRequest {
+    pub r#id: Option<f64> = .None,
+    pub r#owner: str,
+    pub r#repo: str,
+    pub r#gitlab_id: Option<str> = .None,
+}
+
+pub fn prepare_get_gitlab_branches(input: GetGitlabBranchesRequest) -> Request {
+    let path = "/gitlab.getGitlabBranches"
+    if input.r#id is .Some(v) { append_query_param(mut path, "id", url_number(std.json.encode(v))) }
+    append_query_param(mut path, "owner", input.r#owner)
+    append_query_param(mut path, "repo", input.r#repo)
+    if input.r#gitlab_id is .Some(v) { append_query_param(mut path, "gitlabId", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetGitlabBranchesError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy gitlab.getGitlabBranches (GET /gitlab.getGitlabBranches)
+pub fn r#get_gitlab_branches(client: Client, input: GetGitlabBranchesRequest) -> std.json.Value
+    needs { Transport } fails { GetGitlabBranchesError } {
+    let req = prepare_get_gitlab_branches(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /gitlab.gitlabProviders
+pub struct GetGitlabProvidersRequest {
+}
+
+pub fn prepare_get_gitlab_providers(input: GetGitlabProvidersRequest) -> Request {
+    let path = "/gitlab.gitlabProviders"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetGitlabProvidersError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy gitlab.getGitlabProviders (GET /gitlab.gitlabProviders)
+pub fn r#get_gitlab_providers(client: Client, input: GetGitlabProvidersRequest) -> std.json.Value
+    needs { Transport } fails { GetGitlabProvidersError } {
+    let req = prepare_get_gitlab_providers(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /gitlab.getGitlabRepositories
+pub struct GetGitlabRepositoriesRequest {
+    pub r#gitlab_id: str,
+}
+
+pub fn prepare_get_gitlab_repositories(input: GetGitlabRepositoriesRequest) -> Request {
+    let path = "/gitlab.getGitlabRepositories"
+    append_query_param(mut path, "gitlabId", input.r#gitlab_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetGitlabRepositoriesError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy gitlab.getGitlabRepositories (GET /gitlab.getGitlabRepositories)
+pub fn r#get_gitlab_repositories(client: Client, input: GetGitlabRepositoriesRequest) -> std.json.Value
+    needs { Transport } fails { GetGitlabRepositoriesError } {
+    let req = prepare_get_gitlab_repositories(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /gitlab.testConnection
+pub struct TestGitlabConnectionRequest {
+    pub r#gitlab_id: str,
+    pub r#group_name: Option<str> = .None,
+}
+
+pub fn prepare_test_gitlab_connection(input: TestGitlabConnectionRequest) -> Request {
+    let path = "/gitlab.testConnection"
+    let body = "{"
+    add_member(mut body, "gitlabId", std.json.encode(input.r#gitlab_id))
+    if input.r#group_name is .Some(v) { add_member(mut body, "groupName", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum TestGitlabConnectionError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy gitlab.testGitlabConnection (POST /gitlab.testConnection)
+pub fn r#test_gitlab_connection(client: Client, input: TestGitlabConnectionRequest) -> std.json.Value
+    needs { Transport } fails { TestGitlabConnectionError } {
+    let req = prepare_test_gitlab_connection(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /gitlab.update
+pub struct UpdateGitlabRequest {
+    pub r#application_id: Option<str> = .None,
+    pub r#secret: Option<str> = .None,
+    pub r#group_name: Option<str> = .None,
+    pub r#redirect_uri: Option<str> = .None,
+    pub r#name: str,
+    pub r#gitlab_id: str,
+    pub r#gitlab_url: str,
+    pub r#git_provider_id: str,
+    pub r#gitlab_internal_url: Option<Option<str>> = .None,
+}
+
+pub fn prepare_update_gitlab(input: UpdateGitlabRequest) -> Request {
+    let path = "/gitlab.update"
+    let body = "{"
+    if input.r#application_id is .Some(v) { add_member(mut body, "applicationId", std.json.encode(v)) }
+    if input.r#secret is .Some(v) { add_member(mut body, "secret", std.json.encode(v)) }
+    if input.r#group_name is .Some(v) { add_member(mut body, "groupName", std.json.encode(v)) }
+    if input.r#redirect_uri is .Some(v) { add_member(mut body, "redirectUri", std.json.encode(v)) }
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    add_member(mut body, "gitlabId", std.json.encode(input.r#gitlab_id))
+    add_member(mut body, "gitlabUrl", std.json.encode(input.r#gitlab_url))
+    add_member(mut body, "gitProviderId", std.json.encode(input.r#git_provider_id))
+    if input.r#gitlab_internal_url is .Some(v) { add_member(mut body, "gitlabInternalUrl", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateGitlabError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy gitlab.updateGitlab (POST /gitlab.update)
+pub fn r#update_gitlab(client: Client, input: UpdateGitlabRequest) -> std.json.Value
+    needs { Transport } fails { UpdateGitlabError } {
+    let req = prepare_update_gitlab(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

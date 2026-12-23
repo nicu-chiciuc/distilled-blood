@@ -1,0 +1,1197 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace entire.workflows
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelWorkflow {
+    pub r#schema: Option<str> = .None,
+    pub r#agents: Option<Vec<ModelWorkflowAgent>>,
+    pub r#classifiers: Option<Vec<ModelWorkflowClassifier>>,
+    pub r#created_at: str,
+    pub r#disabled_at: Option<str>,
+    pub r#disabled_by: Option<ModelConfigActor>,
+    pub r#errors: Option<Vec<ModelWorkflowError>>,
+    pub r#file: ModelWorkflowFileRef,
+    pub r#id: str,
+    pub r#name: str,
+    pub r#on: Option<ModelWorkflowOn>,
+    pub r#project_id: str,
+    pub r#removed_at: Option<str>,
+    pub r#repository_id: str,
+    pub r#steps: Option<Vec<ModelWorkflowStep>>,
+    pub r#updated_at: str,
+}
+
+impl std.Json for ModelWorkflow {
+    fn absent() -> ModelWorkflow fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWorkflow", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWorkflow fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWorkflow fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWorkflow {
+            r#schema: json_optional<str>(bytes, offsets, depth, "$$schema")?,
+            r#agents: json_required<Option<Vec<ModelWorkflowAgent>>>(bytes, offsets, depth, "agents", start)?,
+            r#classifiers: json_required<Option<Vec<ModelWorkflowClassifier>>>(bytes, offsets, depth, "classifiers", start)?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "created_at", start)?,
+            r#disabled_at: json_required<Option<str>>(bytes, offsets, depth, "disabled_at", start)?,
+            r#disabled_by: json_required<Option<ModelConfigActor>>(bytes, offsets, depth, "disabled_by", start)?,
+            r#errors: json_required<Option<Vec<ModelWorkflowError>>>(bytes, offsets, depth, "errors", start)?,
+            r#file: json_required<ModelWorkflowFileRef>(bytes, offsets, depth, "file", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#on: json_required<Option<ModelWorkflowOn>>(bytes, offsets, depth, "on", start)?,
+            r#project_id: json_required<str>(bytes, offsets, depth, "project_id", start)?,
+            r#removed_at: json_required<Option<str>>(bytes, offsets, depth, "removed_at", start)?,
+            r#repository_id: json_required<str>(bytes, offsets, depth, "repository_id", start)?,
+            r#steps: json_required<Option<Vec<ModelWorkflowStep>>>(bytes, offsets, depth, "steps", start)?,
+            r#updated_at: json_required<str>(bytes, offsets, depth, "updated_at", start)?,
+        }
+    }
+    fn to_json(v: ModelWorkflow, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#schema, "$$schema", mut out, mut at, mut comma)
+        json_write(v.r#agents, "agents", mut out, mut at, mut comma)
+        json_write(v.r#classifiers, "classifiers", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        json_write(v.r#disabled_at, "disabled_at", mut out, mut at, mut comma)
+        json_write(v.r#disabled_by, "disabled_by", mut out, mut at, mut comma)
+        json_write(v.r#errors, "errors", mut out, mut at, mut comma)
+        json_write(v.r#file, "file", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#on, "on", mut out, mut at, mut comma)
+        json_write(v.r#project_id, "project_id", mut out, mut at, mut comma)
+        json_write(v.r#removed_at, "removed_at", mut out, mut at, mut comma)
+        json_write(v.r#repository_id, "repository_id", mut out, mut at, mut comma)
+        json_write(v.r#steps, "steps", mut out, mut at, mut comma)
+        json_write(v.r#updated_at, "updated_at", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelWorkflowAgent {
+    pub r#id: str,
+    pub r#instructions: Option<str>,
+    pub r#model: Option<str>,
+    pub r#name: str,
+    pub r#reasoning_effort: Option<ModelWorkflowAgentReasoningEffort>,
+    pub r#until: Option<Vec<str>>,
+    pub r#use: Option<str>,
+}
+
+impl std.Json for ModelWorkflowAgent {
+    fn absent() -> ModelWorkflowAgent fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWorkflowAgent", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWorkflowAgent fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWorkflowAgent fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWorkflowAgent {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#instructions: json_required<Option<str>>(bytes, offsets, depth, "instructions", start)?,
+            r#model: json_required<Option<str>>(bytes, offsets, depth, "model", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#reasoning_effort: json_required<Option<ModelWorkflowAgentReasoningEffort>>(bytes, offsets, depth, "reasoning_effort", start)?,
+            r#until: json_required<Option<Vec<str>>>(bytes, offsets, depth, "until", start)?,
+            r#use: json_required<Option<str>>(bytes, offsets, depth, "use", start)?,
+        }
+    }
+    fn to_json(v: ModelWorkflowAgent, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#instructions, "instructions", mut out, mut at, mut comma)
+        json_write(v.r#model, "model", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#reasoning_effort, "reasoning_effort", mut out, mut at, mut comma)
+        json_write(v.r#until, "until", mut out, mut at, mut comma)
+        json_write(v.r#use, "use", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelWorkflowAgentReasoningEffort {
+    Low,
+    Medium,
+    High,
+    Unknown(str),
+}
+
+pub fn ModelWorkflowAgentReasoningEffort.wire(value: ModelWorkflowAgentReasoningEffort) -> str {
+    match value {
+        .Low => "low",
+        .Medium => "medium",
+        .High => "high",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelWorkflowAgentReasoningEffort {
+    fn to_json(value: ModelWorkflowAgentReasoningEffort, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWorkflowAgentReasoningEffort fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelWorkflowAgentReasoningEffort fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWorkflowAgentReasoningEffort", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWorkflowAgentReasoningEffort fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "low" => .Low,
+            "medium" => .Medium,
+            "high" => .High,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelWorkflowClassifier {
+    pub r#levels: Option<Option<Vec<str>>> = .None,
+    pub r#model: str,
+    pub r#name: str,
+    pub r#question: str,
+    pub r#threshold: Option<f64> = .None,
+    pub r#type: ModelWorkflowClassifierType,
+}
+
+impl std.Json for ModelWorkflowClassifier {
+    fn absent() -> ModelWorkflowClassifier fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWorkflowClassifier", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWorkflowClassifier fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWorkflowClassifier fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWorkflowClassifier {
+            r#levels: json_present<Option<Vec<str>>>(bytes, offsets, depth, "levels")?,
+            r#model: json_required<str>(bytes, offsets, depth, "model", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#question: json_required<str>(bytes, offsets, depth, "question", start)?,
+            r#threshold: json_optional<f64>(bytes, offsets, depth, "threshold")?,
+            r#type: json_required<ModelWorkflowClassifierType>(bytes, offsets, depth, "type", start)?,
+        }
+    }
+    fn to_json(v: ModelWorkflowClassifier, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#levels, "levels", mut out, mut at, mut comma)
+        json_write(v.r#model, "model", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#question, "question", mut out, mut at, mut comma)
+        json_write_some(v.r#threshold, "threshold", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelWorkflowClassifierType {
+    Boolean,
+    Level,
+    Unknown(str),
+}
+
+pub fn ModelWorkflowClassifierType.wire(value: ModelWorkflowClassifierType) -> str {
+    match value {
+        .Boolean => "boolean",
+        .Level => "level",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelWorkflowClassifierType {
+    fn to_json(value: ModelWorkflowClassifierType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWorkflowClassifierType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelWorkflowClassifierType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWorkflowClassifierType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWorkflowClassifierType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "boolean" => .Boolean,
+            "level" => .Level,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelConfigActor {
+    pub r#id: str,
+    pub r#kind: str,
+}
+
+impl std.Json for ModelConfigActor {
+    fn absent() -> ModelConfigActor fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelConfigActor", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelConfigActor fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelConfigActor fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelConfigActor {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#kind: json_required<str>(bytes, offsets, depth, "kind", start)?,
+        }
+    }
+    fn to_json(v: ModelConfigActor, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#kind, "kind", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelWorkflowError {
+    pub r#field: Option<str> = .None,
+    pub r#line: Option<i32> = .None,
+    pub r#message: str,
+}
+
+impl std.Json for ModelWorkflowError {
+    fn absent() -> ModelWorkflowError fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWorkflowError", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWorkflowError fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWorkflowError fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWorkflowError {
+            r#field: json_optional<str>(bytes, offsets, depth, "field")?,
+            r#line: json_optional<i32>(bytes, offsets, depth, "line")?,
+            r#message: json_required<str>(bytes, offsets, depth, "message", start)?,
+        }
+    }
+    fn to_json(v: ModelWorkflowError, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#field, "field", mut out, mut at, mut comma)
+        json_write_some(v.r#line, "line", mut out, mut at, mut comma)
+        json_write(v.r#message, "message", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelWorkflowFileRef {
+    pub r#commit: str,
+    pub r#path: str,
+}
+
+impl std.Json for ModelWorkflowFileRef {
+    fn absent() -> ModelWorkflowFileRef fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWorkflowFileRef", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWorkflowFileRef fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWorkflowFileRef fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWorkflowFileRef {
+            r#commit: json_required<str>(bytes, offsets, depth, "commit", start)?,
+            r#path: json_required<str>(bytes, offsets, depth, "path", start)?,
+        }
+    }
+    fn to_json(v: ModelWorkflowFileRef, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#commit, "commit", mut out, mut at, mut comma)
+        json_write(v.r#path, "path", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelWorkflowOn {
+    pub r#change: ModelWorkflowChange,
+}
+
+impl std.Json for ModelWorkflowOn {
+    fn absent() -> ModelWorkflowOn fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWorkflowOn", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWorkflowOn fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWorkflowOn fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWorkflowOn {
+            r#change: json_required<ModelWorkflowChange>(bytes, offsets, depth, "change", start)?,
+        }
+    }
+    fn to_json(v: ModelWorkflowOn, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#change, "change", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelWorkflowChange {
+    pub r#base: Option<Vec<str>>,
+    pub r#head: Option<Vec<str>>,
+    pub r#paths: Option<Vec<str>>,
+    pub r#readiness: ModelWorkflowChangeReadiness,
+}
+
+impl std.Json for ModelWorkflowChange {
+    fn absent() -> ModelWorkflowChange fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWorkflowChange", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWorkflowChange fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWorkflowChange fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWorkflowChange {
+            r#base: json_required<Option<Vec<str>>>(bytes, offsets, depth, "base", start)?,
+            r#head: json_required<Option<Vec<str>>>(bytes, offsets, depth, "head", start)?,
+            r#paths: json_required<Option<Vec<str>>>(bytes, offsets, depth, "paths", start)?,
+            r#readiness: json_required<ModelWorkflowChangeReadiness>(bytes, offsets, depth, "readiness", start)?,
+        }
+    }
+    fn to_json(v: ModelWorkflowChange, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#base, "base", mut out, mut at, mut comma)
+        json_write(v.r#head, "head", mut out, mut at, mut comma)
+        json_write(v.r#paths, "paths", mut out, mut at, mut comma)
+        json_write(v.r#readiness, "readiness", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelWorkflowChangeReadiness {
+    Ready,
+    NotReady,
+    Any,
+    Unknown(str),
+}
+
+pub fn ModelWorkflowChangeReadiness.wire(value: ModelWorkflowChangeReadiness) -> str {
+    match value {
+        .Ready => "ready",
+        .NotReady => "not_ready",
+        .Any => "any",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelWorkflowChangeReadiness {
+    fn to_json(value: ModelWorkflowChangeReadiness, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWorkflowChangeReadiness fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelWorkflowChangeReadiness fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWorkflowChangeReadiness", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWorkflowChangeReadiness fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "ready" => .Ready,
+            "not_ready" => .NotReady,
+            "any" => .Any,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelWorkflowStep {
+    pub r#after: Option<ModelWorkflowAfter>,
+    pub r#agent: Option<str>,
+    pub r#declared_agent_id: Option<str>,
+    pub r#id: str,
+    pub r#if: Option<ModelWorkflowIf>,
+    pub r#model: Option<str>,
+    pub r#name: str,
+    pub r#output: Option<Vec<ModelWorkflowOutputField>>,
+    pub r#paths: Option<Vec<str>>,
+    pub r#prompt: Option<str>,
+    pub r#reasoning_effort: Option<ModelWorkflowStepReasoningEffort>,
+    pub r#runs_on: ModelWorkflowStepRunsOn,
+    pub r#timeout: str,
+}
+
+impl std.Json for ModelWorkflowStep {
+    fn absent() -> ModelWorkflowStep fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWorkflowStep", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWorkflowStep fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWorkflowStep fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWorkflowStep {
+            r#after: json_required<Option<ModelWorkflowAfter>>(bytes, offsets, depth, "after", start)?,
+            r#agent: json_required<Option<str>>(bytes, offsets, depth, "agent", start)?,
+            r#declared_agent_id: json_required<Option<str>>(bytes, offsets, depth, "declared_agent_id", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#if: json_required<Option<ModelWorkflowIf>>(bytes, offsets, depth, "if", start)?,
+            r#model: json_required<Option<str>>(bytes, offsets, depth, "model", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#output: json_required<Option<Vec<ModelWorkflowOutputField>>>(bytes, offsets, depth, "output", start)?,
+            r#paths: json_required<Option<Vec<str>>>(bytes, offsets, depth, "paths", start)?,
+            r#prompt: json_required<Option<str>>(bytes, offsets, depth, "prompt", start)?,
+            r#reasoning_effort: json_required<Option<ModelWorkflowStepReasoningEffort>>(bytes, offsets, depth, "reasoning_effort", start)?,
+            r#runs_on: json_required<ModelWorkflowStepRunsOn>(bytes, offsets, depth, "runs_on", start)?,
+            r#timeout: json_required<str>(bytes, offsets, depth, "timeout", start)?,
+        }
+    }
+    fn to_json(v: ModelWorkflowStep, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#after, "after", mut out, mut at, mut comma)
+        json_write(v.r#agent, "agent", mut out, mut at, mut comma)
+        json_write(v.r#declared_agent_id, "declared_agent_id", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#if, "if", mut out, mut at, mut comma)
+        json_write(v.r#model, "model", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#output, "output", mut out, mut at, mut comma)
+        json_write(v.r#paths, "paths", mut out, mut at, mut comma)
+        json_write(v.r#prompt, "prompt", mut out, mut at, mut comma)
+        json_write(v.r#reasoning_effort, "reasoning_effort", mut out, mut at, mut comma)
+        json_write(v.r#runs_on, "runs_on", mut out, mut at, mut comma)
+        json_write(v.r#timeout, "timeout", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelWorkflowAfter {
+    pub r#match: ModelWorkflowAfterMatch,
+    pub r#steps: Option<Vec<ModelWorkflowAfterStep>>,
+}
+
+impl std.Json for ModelWorkflowAfter {
+    fn absent() -> ModelWorkflowAfter fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWorkflowAfter", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWorkflowAfter fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWorkflowAfter fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWorkflowAfter {
+            r#match: json_required<ModelWorkflowAfterMatch>(bytes, offsets, depth, "match", start)?,
+            r#steps: json_required<Option<Vec<ModelWorkflowAfterStep>>>(bytes, offsets, depth, "steps", start)?,
+        }
+    }
+    fn to_json(v: ModelWorkflowAfter, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#match, "match", mut out, mut at, mut comma)
+        json_write(v.r#steps, "steps", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelWorkflowAfterMatch {
+    All,
+    Any,
+    Unknown(str),
+}
+
+pub fn ModelWorkflowAfterMatch.wire(value: ModelWorkflowAfterMatch) -> str {
+    match value {
+        .All => "all",
+        .Any => "any",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelWorkflowAfterMatch {
+    fn to_json(value: ModelWorkflowAfterMatch, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWorkflowAfterMatch fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelWorkflowAfterMatch fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWorkflowAfterMatch", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWorkflowAfterMatch fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "all" => .All,
+            "any" => .Any,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelWorkflowAfterStep {
+    pub r#fields: Option<Option<Vec<ModelWorkflowAfterField>>> = .None,
+    pub r#outcome: Option<ModelWorkflowAfterStepOutcome> = .None,
+    pub r#step: str,
+}
+
+impl std.Json for ModelWorkflowAfterStep {
+    fn absent() -> ModelWorkflowAfterStep fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWorkflowAfterStep", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWorkflowAfterStep fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWorkflowAfterStep fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWorkflowAfterStep {
+            r#fields: json_present<Option<Vec<ModelWorkflowAfterField>>>(bytes, offsets, depth, "fields")?,
+            r#outcome: json_optional<ModelWorkflowAfterStepOutcome>(bytes, offsets, depth, "outcome")?,
+            r#step: json_required<str>(bytes, offsets, depth, "step", start)?,
+        }
+    }
+    fn to_json(v: ModelWorkflowAfterStep, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#fields, "fields", mut out, mut at, mut comma)
+        json_write_some(v.r#outcome, "outcome", mut out, mut at, mut comma)
+        json_write(v.r#step, "step", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelWorkflowAfterField {
+    pub r#at_least: Option<str> = .None,
+    pub r#field: str,
+    pub r#is: Option<bool> = .None,
+}
+
+impl std.Json for ModelWorkflowAfterField {
+    fn absent() -> ModelWorkflowAfterField fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWorkflowAfterField", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWorkflowAfterField fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWorkflowAfterField fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWorkflowAfterField {
+            r#at_least: json_optional<str>(bytes, offsets, depth, "at_least")?,
+            r#field: json_required<str>(bytes, offsets, depth, "field", start)?,
+            r#is: json_optional<bool>(bytes, offsets, depth, "is")?,
+        }
+    }
+    fn to_json(v: ModelWorkflowAfterField, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#at_least, "at_least", mut out, mut at, mut comma)
+        json_write(v.r#field, "field", mut out, mut at, mut comma)
+        json_write_some(v.r#is, "is", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelWorkflowAfterStepOutcome {
+    Clean,
+    Findings,
+    Unknown(str),
+}
+
+pub fn ModelWorkflowAfterStepOutcome.wire(value: ModelWorkflowAfterStepOutcome) -> str {
+    match value {
+        .Clean => "clean",
+        .Findings => "findings",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelWorkflowAfterStepOutcome {
+    fn to_json(value: ModelWorkflowAfterStepOutcome, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWorkflowAfterStepOutcome fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelWorkflowAfterStepOutcome fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWorkflowAfterStepOutcome", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWorkflowAfterStepOutcome fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "clean" => .Clean,
+            "findings" => .Findings,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelWorkflowIf {
+    pub r#classifiers: Option<Vec<ModelWorkflowIfClassifier>>,
+    pub r#match: ModelWorkflowIfMatch,
+}
+
+impl std.Json for ModelWorkflowIf {
+    fn absent() -> ModelWorkflowIf fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWorkflowIf", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWorkflowIf fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWorkflowIf fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWorkflowIf {
+            r#classifiers: json_required<Option<Vec<ModelWorkflowIfClassifier>>>(bytes, offsets, depth, "classifiers", start)?,
+            r#match: json_required<ModelWorkflowIfMatch>(bytes, offsets, depth, "match", start)?,
+        }
+    }
+    fn to_json(v: ModelWorkflowIf, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#classifiers, "classifiers", mut out, mut at, mut comma)
+        json_write(v.r#match, "match", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelWorkflowIfClassifier {
+    pub r#at_least: Option<str> = .None,
+    pub r#classifier: str,
+    pub r#is: Option<bool> = .None,
+}
+
+impl std.Json for ModelWorkflowIfClassifier {
+    fn absent() -> ModelWorkflowIfClassifier fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWorkflowIfClassifier", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWorkflowIfClassifier fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWorkflowIfClassifier fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWorkflowIfClassifier {
+            r#at_least: json_optional<str>(bytes, offsets, depth, "at_least")?,
+            r#classifier: json_required<str>(bytes, offsets, depth, "classifier", start)?,
+            r#is: json_optional<bool>(bytes, offsets, depth, "is")?,
+        }
+    }
+    fn to_json(v: ModelWorkflowIfClassifier, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#at_least, "at_least", mut out, mut at, mut comma)
+        json_write(v.r#classifier, "classifier", mut out, mut at, mut comma)
+        json_write_some(v.r#is, "is", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelWorkflowIfMatch {
+    All,
+    Any,
+    Unknown(str),
+}
+
+pub fn ModelWorkflowIfMatch.wire(value: ModelWorkflowIfMatch) -> str {
+    match value {
+        .All => "all",
+        .Any => "any",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelWorkflowIfMatch {
+    fn to_json(value: ModelWorkflowIfMatch, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWorkflowIfMatch fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelWorkflowIfMatch fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWorkflowIfMatch", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWorkflowIfMatch fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "all" => .All,
+            "any" => .Any,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelWorkflowOutputField {
+    pub r#description: str,
+    pub r#levels: Option<Option<Vec<str>>> = .None,
+    pub r#name: str,
+    pub r#polarity: Option<ModelWorkflowOutputFieldPolarity> = .None,
+    pub r#type: ModelWorkflowOutputFieldType,
+}
+
+impl std.Json for ModelWorkflowOutputField {
+    fn absent() -> ModelWorkflowOutputField fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWorkflowOutputField", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWorkflowOutputField fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWorkflowOutputField fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWorkflowOutputField {
+            r#description: json_required<str>(bytes, offsets, depth, "description", start)?,
+            r#levels: json_present<Option<Vec<str>>>(bytes, offsets, depth, "levels")?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#polarity: json_optional<ModelWorkflowOutputFieldPolarity>(bytes, offsets, depth, "polarity")?,
+            r#type: json_required<ModelWorkflowOutputFieldType>(bytes, offsets, depth, "type", start)?,
+        }
+    }
+    fn to_json(v: ModelWorkflowOutputField, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#description, "description", mut out, mut at, mut comma)
+        json_write_some(v.r#levels, "levels", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#polarity, "polarity", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelWorkflowOutputFieldPolarity {
+    HigherIsBetter,
+    LowerIsBetter,
+    Unknown(str),
+}
+
+pub fn ModelWorkflowOutputFieldPolarity.wire(value: ModelWorkflowOutputFieldPolarity) -> str {
+    match value {
+        .HigherIsBetter => "higher_is_better",
+        .LowerIsBetter => "lower_is_better",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelWorkflowOutputFieldPolarity {
+    fn to_json(value: ModelWorkflowOutputFieldPolarity, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWorkflowOutputFieldPolarity fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelWorkflowOutputFieldPolarity fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWorkflowOutputFieldPolarity", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWorkflowOutputFieldPolarity fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "higher_is_better" => .HigherIsBetter,
+            "lower_is_better" => .LowerIsBetter,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelWorkflowOutputFieldType {
+    Boolean,
+    Level,
+    Text,
+    Unknown(str),
+}
+
+pub fn ModelWorkflowOutputFieldType.wire(value: ModelWorkflowOutputFieldType) -> str {
+    match value {
+        .Boolean => "boolean",
+        .Level => "level",
+        .Text => "text",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelWorkflowOutputFieldType {
+    fn to_json(value: ModelWorkflowOutputFieldType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWorkflowOutputFieldType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelWorkflowOutputFieldType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWorkflowOutputFieldType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWorkflowOutputFieldType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "boolean" => .Boolean,
+            "level" => .Level,
+            "text" => .Text,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelWorkflowStepReasoningEffort {
+    Low,
+    Medium,
+    High,
+    Unknown(str),
+}
+
+pub fn ModelWorkflowStepReasoningEffort.wire(value: ModelWorkflowStepReasoningEffort) -> str {
+    match value {
+        .Low => "low",
+        .Medium => "medium",
+        .High => "high",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelWorkflowStepReasoningEffort {
+    fn to_json(value: ModelWorkflowStepReasoningEffort, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWorkflowStepReasoningEffort fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelWorkflowStepReasoningEffort fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWorkflowStepReasoningEffort", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWorkflowStepReasoningEffort fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "low" => .Low,
+            "medium" => .Medium,
+            "high" => .High,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelWorkflowStepRunsOn {
+    Entire,
+    SelfHosted,
+    Unknown(str),
+}
+
+pub fn ModelWorkflowStepRunsOn.wire(value: ModelWorkflowStepRunsOn) -> str {
+    match value {
+        .Entire => "entire",
+        .SelfHosted => "self_hosted",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelWorkflowStepRunsOn {
+    fn to_json(value: ModelWorkflowStepRunsOn, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWorkflowStepRunsOn fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelWorkflowStepRunsOn fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWorkflowStepRunsOn", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWorkflowStepRunsOn fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "entire" => .Entire,
+            "self_hosted" => .SelfHosted,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelConfigPageWorkflow {
+    pub r#schema: Option<str> = .None,
+    pub r#items: Option<Vec<ModelWorkflow>>,
+    pub r#next_cursor: Option<str> = .None,
+}
+
+impl std.Json for ModelConfigPageWorkflow {
+    fn absent() -> ModelConfigPageWorkflow fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelConfigPageWorkflow", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelConfigPageWorkflow fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelConfigPageWorkflow fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelConfigPageWorkflow {
+            r#schema: json_optional<str>(bytes, offsets, depth, "$$schema")?,
+            r#items: json_required<Option<Vec<ModelWorkflow>>>(bytes, offsets, depth, "items", start)?,
+            r#next_cursor: json_optional<str>(bytes, offsets, depth, "next_cursor")?,
+        }
+    }
+    fn to_json(v: ModelConfigPageWorkflow, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#schema, "$$schema", mut out, mut at, mut comma)
+        json_write(v.r#items, "items", mut out, mut at, mut comma)
+        json_write_some(v.r#next_cursor, "next_cursor", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /api/v1/{host}/{project}/workflows/{id}/disable
+pub struct DisableProjectWorkflowRequest {
+    pub r#host: str,
+    pub r#project: str,
+    pub r#id: str,
+}
+
+pub fn prepare_disable_project_workflow(input: DisableProjectWorkflowRequest) -> Request fails { TransportError } {
+    let path = "/api/v1/{host}/{project}/workflows/{id}/disable"
+    if input.r#host.is_empty() { fail .InvalidRequest }
+    path = path.replace("{host}", escape(input.r#host))
+    if input.r#project.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project}", escape(input.r#project))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DisableProjectWorkflowError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// entire workflows.disableProjectWorkflow (POST /api/v1/{host}/{project}/workflows/{id}/disable)
+pub fn r#disable_project_workflow(client: Client, input: DisableProjectWorkflowRequest) -> ModelWorkflow
+    needs { Transport } fails { DisableProjectWorkflowError } {
+    let req = match (try prepare_disable_project_workflow(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelWorkflow>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/v1/{host}/{project}/workflows/{id}/enable
+pub struct EnableProjectWorkflowRequest {
+    pub r#host: str,
+    pub r#project: str,
+    pub r#id: str,
+}
+
+pub fn prepare_enable_project_workflow(input: EnableProjectWorkflowRequest) -> Request fails { TransportError } {
+    let path = "/api/v1/{host}/{project}/workflows/{id}/enable"
+    if input.r#host.is_empty() { fail .InvalidRequest }
+    path = path.replace("{host}", escape(input.r#host))
+    if input.r#project.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project}", escape(input.r#project))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum EnableProjectWorkflowError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// entire workflows.enableProjectWorkflow (POST /api/v1/{host}/{project}/workflows/{id}/enable)
+pub fn r#enable_project_workflow(client: Client, input: EnableProjectWorkflowRequest) -> ModelWorkflow
+    needs { Transport } fails { EnableProjectWorkflowError } {
+    let req = match (try prepare_enable_project_workflow(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelWorkflow>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/v1/{host}/{project}/workflows/{id}
+pub struct GetProjectWorkflowRequest {
+    pub r#host: str,
+    pub r#project: str,
+    pub r#id: str,
+}
+
+pub fn prepare_get_project_workflow(input: GetProjectWorkflowRequest) -> Request fails { TransportError } {
+    let path = "/api/v1/{host}/{project}/workflows/{id}"
+    if input.r#host.is_empty() { fail .InvalidRequest }
+    path = path.replace("{host}", escape(input.r#host))
+    if input.r#project.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project}", escape(input.r#project))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetProjectWorkflowError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// entire workflows.getProjectWorkflow (GET /api/v1/{host}/{project}/workflows/{id})
+pub fn r#get_project_workflow(client: Client, input: GetProjectWorkflowRequest) -> ModelWorkflow
+    needs { Transport } fails { GetProjectWorkflowError } {
+    let req = match (try prepare_get_project_workflow(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelWorkflow>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/v1/{host}/{project}/workflows
+pub struct ListProjectWorkflowsRequest {
+    pub r#host: str,
+    pub r#project: str,
+    pub r#per_page: Option<i32> = .None,
+    pub r#cursor: Option<str> = .None,
+    pub r#repository_id: Option<str> = .None,
+}
+
+pub fn prepare_list_project_workflows(input: ListProjectWorkflowsRequest) -> Request fails { TransportError } {
+    let path = "/api/v1/{host}/{project}/workflows"
+    if input.r#host.is_empty() { fail .InvalidRequest }
+    path = path.replace("{host}", escape(input.r#host))
+    if input.r#project.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project}", escape(input.r#project))
+    if input.r#per_page is .Some(v) { append_query_param(mut path, "per_page", std.json.encode(v)) }
+    if input.r#cursor is .Some(v) { append_query_param(mut path, "cursor", v) }
+    if input.r#repository_id is .Some(v) { append_query_param(mut path, "repository_id", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListProjectWorkflowsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// entire workflows.listProjectWorkflows (GET /api/v1/{host}/{project}/workflows)
+pub fn r#list_project_workflows(client: Client, input: ListProjectWorkflowsRequest) -> ModelConfigPageWorkflow
+    needs { Transport } fails { ListProjectWorkflowsError } {
+    let req = match (try prepare_list_project_workflows(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelConfigPageWorkflow>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

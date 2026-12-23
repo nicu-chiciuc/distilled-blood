@@ -1,0 +1,566 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace daytona_v2.previews
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPreviewUrl {
+    pub r#token: str,
+    pub r#url: str,
+}
+
+impl std.Json for ModelPreviewUrl {
+    fn absent() -> ModelPreviewUrl fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPreviewUrl", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPreviewUrl fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPreviewUrl fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPreviewUrl {
+            r#token: json_required<str>(bytes, offsets, depth, "token", start)?,
+            r#url: json_required<str>(bytes, offsets, depth, "url", start)?,
+        }
+    }
+    fn to_json(v: ModelPreviewUrl, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#token, "token", mut out, mut at, mut comma)
+        json_write(v.r#url, "url", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCreateSandboxSignedPreviewUrlRequest {
+    pub r#expires_in_seconds: Option<Option<i32>> = .None,
+}
+
+impl std.Json for ModelCreateSandboxSignedPreviewUrlRequest {
+    fn absent() -> ModelCreateSandboxSignedPreviewUrlRequest fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateSandboxSignedPreviewUrlRequest", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateSandboxSignedPreviewUrlRequest fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateSandboxSignedPreviewUrlRequest fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateSandboxSignedPreviewUrlRequest {
+            r#expires_in_seconds: json_present<Option<i32>>(bytes, offsets, depth, "expires_in_seconds")?,
+        }
+    }
+    fn to_json(v: ModelCreateSandboxSignedPreviewUrlRequest, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#expires_in_seconds, "expires_in_seconds", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSignedPreviewUrl {
+    pub r#expires_at: str,
+    pub r#token: str,
+    pub r#url: str,
+}
+
+impl std.Json for ModelSignedPreviewUrl {
+    fn absent() -> ModelSignedPreviewUrl fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSignedPreviewUrl", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSignedPreviewUrl fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSignedPreviewUrl fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSignedPreviewUrl {
+            r#expires_at: json_required<str>(bytes, offsets, depth, "expires_at", start)?,
+            r#token: json_required<str>(bytes, offsets, depth, "token", start)?,
+            r#url: json_required<str>(bytes, offsets, depth, "url", start)?,
+        }
+    }
+    fn to_json(v: ModelSignedPreviewUrl, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#expires_at, "expires_at", mut out, mut at, mut comma)
+        json_write(v.r#token, "token", mut out, mut at, mut comma)
+        json_write(v.r#url, "url", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteSandboxPortResponse {
+}
+
+impl std.Json for ModelDeleteSandboxPortResponse {
+    fn absent() -> ModelDeleteSandboxPortResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteSandboxPortResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteSandboxPortResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteSandboxPortResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteSandboxPortResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteSandboxPortResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSandboxPort {
+    pub r#created_at: str,
+    pub r#port: i32,
+    pub r#public: bool,
+    pub r#url: str,
+}
+
+impl std.Json for ModelSandboxPort {
+    fn absent() -> ModelSandboxPort fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSandboxPort", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSandboxPort fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSandboxPort fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSandboxPort {
+            r#created_at: json_required<str>(bytes, offsets, depth, "created_at", start)?,
+            r#port: json_required<i32>(bytes, offsets, depth, "port", start)?,
+            r#public: json_required<bool>(bytes, offsets, depth, "public", start)?,
+            r#url: json_required<str>(bytes, offsets, depth, "url", start)?,
+        }
+    }
+    fn to_json(v: ModelSandboxPort, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        json_write(v.r#port, "port", mut out, mut at, mut comma)
+        json_write(v.r#public, "public", mut out, mut at, mut comma)
+        json_write(v.r#url, "url", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSandboxPortPage {
+    pub r#next_cursor: Option<Option<str>> = .None,
+    pub r#ports: Vec<ModelSandboxPort>,
+}
+
+impl std.Json for ModelSandboxPortPage {
+    fn absent() -> ModelSandboxPortPage fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSandboxPortPage", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSandboxPortPage fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSandboxPortPage fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSandboxPortPage {
+            r#next_cursor: json_present<Option<str>>(bytes, offsets, depth, "next_cursor")?,
+            r#ports: json_required<Vec<ModelSandboxPort>>(bytes, offsets, depth, "ports", start)?,
+        }
+    }
+    fn to_json(v: ModelSandboxPortPage, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#next_cursor, "next_cursor", mut out, mut at, mut comma)
+        json_write(v.r#ports, "ports", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelRevokeSandboxSignedPreviewUrlsResponse {
+}
+
+impl std.Json for ModelRevokeSandboxSignedPreviewUrlsResponse {
+    fn absent() -> ModelRevokeSandboxSignedPreviewUrlsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRevokeSandboxSignedPreviewUrlsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRevokeSandboxSignedPreviewUrlsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRevokeSandboxSignedPreviewUrlsResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelRevokeSandboxSignedPreviewUrlsResponse {
+        }
+    }
+    fn to_json(v: ModelRevokeSandboxSignedPreviewUrlsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /sandboxes/{sandbox_id}/ports/{port}/preview-url
+pub struct CreateSandboxPreviewUrlRequest {
+    pub r#sandbox_id: str,
+    pub r#port: i32,
+}
+
+pub fn prepare_create_sandbox_preview_url(input: CreateSandboxPreviewUrlRequest) -> Request fails { TransportError } {
+    let path = "/sandboxes/{sandbox_id}/ports/{port}/preview-url"
+    if input.r#sandbox_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{sandbox_id}", escape(input.r#sandbox_id))
+    path = path.replace("{port}", escape(std.json.encode(input.r#port)))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateSandboxPreviewUrlError { RateLimited, Overloaded, LimitExceeded, DeleteLockTimeout, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// daytona-v2 previews.createSandboxPreviewUrl (POST /sandboxes/{sandbox_id}/ports/{port}/preview-url)
+pub fn r#create_sandbox_preview_url(client: Client, input: CreateSandboxPreviewUrlRequest) -> ModelPreviewUrl
+    needs { Transport } fails { CreateSandboxPreviewUrlError } {
+    let req = match (try prepare_create_sandbox_preview_url(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "RATE_LIMITED", false) { fail .RateLimited }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "OVERLOADED", false) { fail .Overloaded }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "LIMIT_EXCEEDED", false) { fail .LimitExceeded }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "DELETE_LOCK_TIMEOUT", false) { fail .DeleteLockTimeout }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPreviewUrl>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /sandboxes/{sandbox_id}/ports/{port}/signed-preview-urls
+pub struct CreateSandboxSignedPreviewUrlRequest {
+    pub r#sandbox_id: str,
+    pub r#port: i32,
+    pub r#body: Option<Option<ModelCreateSandboxSignedPreviewUrlRequest>> = .None,
+}
+
+pub fn prepare_create_sandbox_signed_preview_url(input: CreateSandboxSignedPreviewUrlRequest) -> Request fails { TransportError } {
+    let path = "/sandboxes/{sandbox_id}/ports/{port}/signed-preview-urls"
+    if input.r#sandbox_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{sandbox_id}", escape(input.r#sandbox_id))
+    path = path.replace("{port}", escape(std.json.encode(input.r#port)))
+    let body = if input.r#body is .Some(v) { std.json.encode(v) } else { "" }
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateSandboxSignedPreviewUrlError { RateLimited, Overloaded, LimitExceeded, DeleteLockTimeout, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// daytona-v2 previews.createSandboxSignedPreviewUrl (POST /sandboxes/{sandbox_id}/ports/{port}/signed-preview-urls)
+pub fn r#create_sandbox_signed_preview_url(client: Client, input: CreateSandboxSignedPreviewUrlRequest) -> ModelSignedPreviewUrl
+    needs { Transport } fails { CreateSandboxSignedPreviewUrlError } {
+    let req = match (try prepare_create_sandbox_signed_preview_url(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "RATE_LIMITED", false) { fail .RateLimited }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "OVERLOADED", false) { fail .Overloaded }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "LIMIT_EXCEEDED", false) { fail .LimitExceeded }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "DELETE_LOCK_TIMEOUT", false) { fail .DeleteLockTimeout }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelSignedPreviewUrl>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /sandboxes/{sandbox_id}/ports/{port}
+pub struct DeleteSandboxPortRequest {
+    pub r#sandbox_id: str,
+    pub r#port: i32,
+}
+
+pub fn prepare_delete_sandbox_port(input: DeleteSandboxPortRequest) -> Request fails { TransportError } {
+    let path = "/sandboxes/{sandbox_id}/ports/{port}"
+    if input.r#sandbox_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{sandbox_id}", escape(input.r#sandbox_id))
+    path = path.replace("{port}", escape(std.json.encode(input.r#port)))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteSandboxPortError { RateLimited, Overloaded, LimitExceeded, DeleteLockTimeout, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// daytona-v2 previews.deleteSandboxPort (DELETE /sandboxes/{sandbox_id}/ports/{port})
+pub fn r#delete_sandbox_port(client: Client, input: DeleteSandboxPortRequest) -> ModelDeleteSandboxPortResponse
+    needs { Transport } fails { DeleteSandboxPortError } {
+    let req = match (try prepare_delete_sandbox_port(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "RATE_LIMITED", false) { fail .RateLimited }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "OVERLOADED", false) { fail .Overloaded }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "LIMIT_EXCEEDED", false) { fail .LimitExceeded }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "DELETE_LOCK_TIMEOUT", false) { fail .DeleteLockTimeout }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteSandboxPortResponse>("{}")? } else { std.json.decode<ModelDeleteSandboxPortResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /sandboxes/{sandbox_id}/ports/{port}
+pub struct GetSandboxPortRequest {
+    pub r#sandbox_id: str,
+    pub r#port: i32,
+}
+
+pub fn prepare_get_sandbox_port(input: GetSandboxPortRequest) -> Request fails { TransportError } {
+    let path = "/sandboxes/{sandbox_id}/ports/{port}"
+    if input.r#sandbox_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{sandbox_id}", escape(input.r#sandbox_id))
+    path = path.replace("{port}", escape(std.json.encode(input.r#port)))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetSandboxPortError { RateLimited, Overloaded, LimitExceeded, DeleteLockTimeout, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// daytona-v2 previews.getSandboxPort (GET /sandboxes/{sandbox_id}/ports/{port})
+pub fn r#get_sandbox_port(client: Client, input: GetSandboxPortRequest) -> ModelSandboxPort
+    needs { Transport } fails { GetSandboxPortError } {
+    let req = match (try prepare_get_sandbox_port(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "RATE_LIMITED", false) { fail .RateLimited }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "OVERLOADED", false) { fail .Overloaded }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "LIMIT_EXCEEDED", false) { fail .LimitExceeded }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "DELETE_LOCK_TIMEOUT", false) { fail .DeleteLockTimeout }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelSandboxPort>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /sandboxes/{sandbox_id}/ports
+pub struct ListSandboxPortsRequest {
+    pub r#sandbox_id: str,
+    pub r#limit: Option<i32> = .None,
+    pub r#cursor: Option<str> = .None,
+}
+
+pub fn prepare_list_sandbox_ports(input: ListSandboxPortsRequest) -> Request fails { TransportError } {
+    let path = "/sandboxes/{sandbox_id}/ports"
+    if input.r#sandbox_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{sandbox_id}", escape(input.r#sandbox_id))
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    if input.r#cursor is .Some(v) { append_query_param(mut path, "cursor", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListSandboxPortsError { RateLimited, Overloaded, LimitExceeded, DeleteLockTimeout, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// daytona-v2 previews.listSandboxPorts (GET /sandboxes/{sandbox_id}/ports)
+pub fn r#list_sandbox_ports(client: Client, input: ListSandboxPortsRequest) -> ModelSandboxPortPage
+    needs { Transport } fails { ListSandboxPortsError } {
+    let req = match (try prepare_list_sandbox_ports(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "RATE_LIMITED", false) { fail .RateLimited }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "OVERLOADED", false) { fail .Overloaded }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "LIMIT_EXCEEDED", false) { fail .LimitExceeded }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "DELETE_LOCK_TIMEOUT", false) { fail .DeleteLockTimeout }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelSandboxPortPage>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /sandboxes/{sandbox_id}/signed-preview-urls/revoke
+pub struct RevokeSandboxSignedPreviewUrlsRequest {
+    pub r#sandbox_id: str,
+}
+
+pub fn prepare_revoke_sandbox_signed_preview_urls(input: RevokeSandboxSignedPreviewUrlsRequest) -> Request fails { TransportError } {
+    let path = "/sandboxes/{sandbox_id}/signed-preview-urls/revoke"
+    if input.r#sandbox_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{sandbox_id}", escape(input.r#sandbox_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum RevokeSandboxSignedPreviewUrlsError { RateLimited, Overloaded, LimitExceeded, DeleteLockTimeout, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// daytona-v2 previews.revokeSandboxSignedPreviewUrls (POST /sandboxes/{sandbox_id}/signed-preview-urls/revoke)
+pub fn r#revoke_sandbox_signed_preview_urls(client: Client, input: RevokeSandboxSignedPreviewUrlsRequest) -> ModelRevokeSandboxSignedPreviewUrlsResponse
+    needs { Transport } fails { RevokeSandboxSignedPreviewUrlsError } {
+    let req = match (try prepare_revoke_sandbox_signed_preview_urls(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "RATE_LIMITED", false) { fail .RateLimited }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "OVERLOADED", false) { fail .Overloaded }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "LIMIT_EXCEEDED", false) { fail .LimitExceeded }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "DELETE_LOCK_TIMEOUT", false) { fail .DeleteLockTimeout }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelRevokeSandboxSignedPreviewUrlsResponse>("{}")? } else { std.json.decode<ModelRevokeSandboxSignedPreviewUrlsResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /sandboxes/{sandbox_id}/ports/{port}
+pub struct SetSandboxPortRequest {
+    pub r#sandbox_id: str,
+    pub r#port: i32,
+    pub r#public: bool,
+}
+
+pub fn prepare_set_sandbox_port(input: SetSandboxPortRequest) -> Request fails { TransportError } {
+    let path = "/sandboxes/{sandbox_id}/ports/{port}"
+    if input.r#sandbox_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{sandbox_id}", escape(input.r#sandbox_id))
+    path = path.replace("{port}", escape(std.json.encode(input.r#port)))
+    let body = "{"
+    add_member(mut body, "public", std.json.encode(input.r#public))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum SetSandboxPortError { RateLimited, Overloaded, LimitExceeded, DeleteLockTimeout, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// daytona-v2 previews.setSandboxPort (PUT /sandboxes/{sandbox_id}/ports/{port})
+pub fn r#set_sandbox_port(client: Client, input: SetSandboxPortRequest) -> ModelSandboxPort
+    needs { Transport } fails { SetSandboxPortError } {
+    let req = match (try prepare_set_sandbox_port(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "RATE_LIMITED", false) { fail .RateLimited }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "OVERLOADED", false) { fail .Overloaded }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "LIMIT_EXCEEDED", false) { fail .LimitExceeded }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "DELETE_LOCK_TIMEOUT", false) { fail .DeleteLockTimeout }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelSandboxPort>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

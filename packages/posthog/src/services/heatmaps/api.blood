@@ -1,0 +1,476 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace posthog.heatmaps
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelGetHeatmapsEventRequestAggregation {
+    UniqueVisitors,
+    TotalCount,
+    Unknown(str),
+}
+
+pub fn ModelGetHeatmapsEventRequestAggregation.wire(value: ModelGetHeatmapsEventRequestAggregation) -> str {
+    match value {
+        .UniqueVisitors => "unique_visitors",
+        .TotalCount => "total_count",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelGetHeatmapsEventRequestAggregation {
+    fn to_json(value: ModelGetHeatmapsEventRequestAggregation, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetHeatmapsEventRequestAggregation fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelGetHeatmapsEventRequestAggregation fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetHeatmapsEventRequestAggregation", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetHeatmapsEventRequestAggregation fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "unique_visitors" => .UniqueVisitors,
+            "total_count" => .TotalCount,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelHeatmapEventsResponse {
+    pub r#results: Vec<ModelHeatmapEventItem>,
+    pub r#total_count: i32,
+    pub r#has_more: bool,
+}
+
+impl std.Json for ModelHeatmapEventsResponse {
+    fn absent() -> ModelHeatmapEventsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHeatmapEventsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHeatmapEventsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHeatmapEventsResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelHeatmapEventsResponse {
+            r#results: json_required<Vec<ModelHeatmapEventItem>>(bytes, offsets, depth, "results", start)?,
+            r#total_count: json_required<i32>(bytes, offsets, depth, "total_count", start)?,
+            r#has_more: json_required<bool>(bytes, offsets, depth, "has_more", start)?,
+        }
+    }
+    fn to_json(v: ModelHeatmapEventsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#results, "results", mut out, mut at, mut comma)
+        json_write(v.r#total_count, "total_count", mut out, mut at, mut comma)
+        json_write(v.r#has_more, "has_more", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelHeatmapEventItem {
+    pub r#session_id: Option<Option<str>> = .None,
+    pub r#distinct_id: str,
+    pub r#timestamp: str,
+    pub r#pointer_relative_x: f64,
+    pub r#pointer_y: i32,
+    pub r#current_url: str,
+    pub r#type: str,
+}
+
+impl std.Json for ModelHeatmapEventItem {
+    fn absent() -> ModelHeatmapEventItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHeatmapEventItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHeatmapEventItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHeatmapEventItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelHeatmapEventItem {
+            r#session_id: json_present<Option<str>>(bytes, offsets, depth, "session_id")?,
+            r#distinct_id: json_required<str>(bytes, offsets, depth, "distinct_id", start)?,
+            r#timestamp: json_required<str>(bytes, offsets, depth, "timestamp", start)?,
+            r#pointer_relative_x: json_required<f64>(bytes, offsets, depth, "pointer_relative_x", start)?,
+            r#pointer_y: json_required<i32>(bytes, offsets, depth, "pointer_y", start)?,
+            r#current_url: json_required<str>(bytes, offsets, depth, "current_url", start)?,
+            r#type: json_required<str>(bytes, offsets, depth, "type", start)?,
+        }
+    }
+    fn to_json(v: ModelHeatmapEventItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#session_id, "session_id", mut out, mut at, mut comma)
+        json_write(v.r#distinct_id, "distinct_id", mut out, mut at, mut comma)
+        json_write(v.r#timestamp, "timestamp", mut out, mut at, mut comma)
+        json_write(v.r#pointer_relative_x, "pointer_relative_x", mut out, mut at, mut comma)
+        json_write(v.r#pointer_y, "pointer_y", mut out, mut at, mut comma)
+        json_write(v.r#current_url, "current_url", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelListHeatmapsRequestAggregation {
+    UniqueVisitors,
+    TotalCount,
+    Unknown(str),
+}
+
+pub fn ModelListHeatmapsRequestAggregation.wire(value: ModelListHeatmapsRequestAggregation) -> str {
+    match value {
+        .UniqueVisitors => "unique_visitors",
+        .TotalCount => "total_count",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelListHeatmapsRequestAggregation {
+    fn to_json(value: ModelListHeatmapsRequestAggregation, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListHeatmapsRequestAggregation fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelListHeatmapsRequestAggregation fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListHeatmapsRequestAggregation", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListHeatmapsRequestAggregation fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "unique_visitors" => .UniqueVisitors,
+            "total_count" => .TotalCount,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelHeatmapsResponse {
+    pub r#results: Option<Vec<ModelHeatmapResponseItem>> = .None,
+    pub r#fold: Option<Option<ModelHeatmapFoldSummary>> = .None,
+    pub r#has_more: Option<bool> = .None,
+}
+
+impl std.Json for ModelHeatmapsResponse {
+    fn absent() -> ModelHeatmapsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHeatmapsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHeatmapsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHeatmapsResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelHeatmapsResponse {
+            r#results: json_optional<Vec<ModelHeatmapResponseItem>>(bytes, offsets, depth, "results")?,
+            r#fold: json_present<Option<ModelHeatmapFoldSummary>>(bytes, offsets, depth, "fold")?,
+            r#has_more: json_optional<bool>(bytes, offsets, depth, "has_more")?,
+        }
+    }
+    fn to_json(v: ModelHeatmapsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#results, "results", mut out, mut at, mut comma)
+        json_write_some(v.r#fold, "fold", mut out, mut at, mut comma)
+        json_write_some(v.r#has_more, "has_more", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelHeatmapResponseItem {
+    pub r#count: Option<i32> = .None,
+    pub r#pointer_y: Option<i32> = .None,
+    pub r#pointer_relative_x: Option<f64> = .None,
+    pub r#pointer_target_fixed: Option<bool> = .None,
+}
+
+impl std.Json for ModelHeatmapResponseItem {
+    fn absent() -> ModelHeatmapResponseItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHeatmapResponseItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHeatmapResponseItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHeatmapResponseItem fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelHeatmapResponseItem {
+            r#count: json_optional<i32>(bytes, offsets, depth, "count")?,
+            r#pointer_y: json_optional<i32>(bytes, offsets, depth, "pointer_y")?,
+            r#pointer_relative_x: json_optional<f64>(bytes, offsets, depth, "pointer_relative_x")?,
+            r#pointer_target_fixed: json_optional<bool>(bytes, offsets, depth, "pointer_target_fixed")?,
+        }
+    }
+    fn to_json(v: ModelHeatmapResponseItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#count, "count", mut out, mut at, mut comma)
+        json_write_some(v.r#pointer_y, "pointer_y", mut out, mut at, mut comma)
+        json_write_some(v.r#pointer_relative_x, "pointer_relative_x", mut out, mut at, mut comma)
+        json_write_some(v.r#pointer_target_fixed, "pointer_target_fixed", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelHeatmapFoldSummary {
+    pub r#total_count: i32,
+    pub r#below_fold_count: i32,
+    pub r#pct_below_fold: f64,
+    pub r#median_viewport_height: Option<i32>,
+}
+
+impl std.Json for ModelHeatmapFoldSummary {
+    fn absent() -> ModelHeatmapFoldSummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHeatmapFoldSummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHeatmapFoldSummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHeatmapFoldSummary fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelHeatmapFoldSummary {
+            r#total_count: json_required<i32>(bytes, offsets, depth, "total_count", start)?,
+            r#below_fold_count: json_required<i32>(bytes, offsets, depth, "below_fold_count", start)?,
+            r#pct_below_fold: json_required<f64>(bytes, offsets, depth, "pct_below_fold", start)?,
+            r#median_viewport_height: json_required<Option<i32>>(bytes, offsets, depth, "median_viewport_height", start)?,
+        }
+    }
+    fn to_json(v: ModelHeatmapFoldSummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#total_count, "total_count", mut out, mut at, mut comma)
+        json_write(v.r#below_fold_count, "below_fold_count", mut out, mut at, mut comma)
+        json_write(v.r#pct_below_fold, "pct_below_fold", mut out, mut at, mut comma)
+        json_write(v.r#median_viewport_height, "median_viewport_height", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// GET /api/projects/{project_id}/heatmaps/events/
+pub struct GetHeatmapsEventRequest {
+    pub r#project_id: str,
+    pub r#aggregation: Option<ModelGetHeatmapsEventRequestAggregation> = .None,
+    pub r#cohort_ids: Option<str> = .None,
+    pub r#date_from: Option<str> = .None,
+    pub r#date_to: Option<str> = .None,
+    pub r#events: Option<str> = .None,
+    pub r#filter_test_accounts: Option<bool> = .None,
+    pub r#hide_zero_coordinates: Option<bool> = .None,
+    pub r#limit: Option<i32> = .None,
+    pub r#offset: Option<i32> = .None,
+    pub r#points: str,
+    pub r#timestamp_from: Option<str> = .None,
+    pub r#timestamp_to: Option<str> = .None,
+    pub r#type: Option<str> = .None,
+    pub r#url_exact: Option<str> = .None,
+    pub r#url_pattern: Option<str> = .None,
+    pub r#viewport_width_max: Option<i32> = .None,
+    pub r#viewport_width_min: Option<i32> = .None,
+}
+
+pub fn prepare_get_heatmaps_event(input: GetHeatmapsEventRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/heatmaps/events/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#aggregation is .Some(v) { append_query_param(mut path, "aggregation", ModelGetHeatmapsEventRequestAggregation.wire(v)) }
+    if input.r#cohort_ids is .Some(v) { append_query_param(mut path, "cohort_ids", v) }
+    if input.r#date_from is .Some(v) { append_query_param(mut path, "date_from", v) }
+    if input.r#date_to is .Some(v) { append_query_param(mut path, "date_to", v) }
+    if input.r#events is .Some(v) { append_query_param(mut path, "events", v) }
+    if input.r#filter_test_accounts is .Some(v) { append_query_param(mut path, "filter_test_accounts", std.json.encode(v)) }
+    if input.r#hide_zero_coordinates is .Some(v) { append_query_param(mut path, "hide_zero_coordinates", std.json.encode(v)) }
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    if input.r#offset is .Some(v) { append_query_param(mut path, "offset", std.json.encode(v)) }
+    append_query_param(mut path, "points", input.r#points)
+    if input.r#timestamp_from is .Some(v) { append_query_param(mut path, "timestamp_from", v) }
+    if input.r#timestamp_to is .Some(v) { append_query_param(mut path, "timestamp_to", v) }
+    if input.r#type is .Some(v) { append_query_param(mut path, "type", v) }
+    if input.r#url_exact is .Some(v) { append_query_param(mut path, "url_exact", v) }
+    if input.r#url_pattern is .Some(v) { append_query_param(mut path, "url_pattern", v) }
+    if input.r#viewport_width_max is .Some(v) { append_query_param(mut path, "viewport_width_max", std.json.encode(v)) }
+    if input.r#viewport_width_min is .Some(v) { append_query_param(mut path, "viewport_width_min", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetHeatmapsEventError { Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog heatmaps.getHeatmapsEvent (GET /api/projects/{project_id}/heatmaps/events/)
+pub fn r#get_heatmaps_event(client: Client, input: GetHeatmapsEventRequest) -> ModelHeatmapEventsResponse
+    needs { Transport } fails { GetHeatmapsEventError } {
+    let req = match (try prepare_get_heatmaps_event(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelHeatmapEventsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/heatmaps/
+pub struct ListHeatmapsRequest {
+    pub r#project_id: str,
+    pub r#aggregation: Option<ModelListHeatmapsRequestAggregation> = .None,
+    pub r#cohort_ids: Option<str> = .None,
+    pub r#date_from: Option<str> = .None,
+    pub r#date_to: Option<str> = .None,
+    pub r#events: Option<str> = .None,
+    pub r#filter_test_accounts: Option<bool> = .None,
+    pub r#hide_zero_coordinates: Option<bool> = .None,
+    pub r#limit: Option<i32> = .None,
+    pub r#offset: Option<i32> = .None,
+    pub r#timestamp_from: Option<str> = .None,
+    pub r#timestamp_to: Option<str> = .None,
+    pub r#type: Option<str> = .None,
+    pub r#url_exact: Option<str> = .None,
+    pub r#url_pattern: Option<str> = .None,
+    pub r#viewport_width_max: Option<i32> = .None,
+    pub r#viewport_width_min: Option<i32> = .None,
+}
+
+pub fn prepare_list_heatmaps(input: ListHeatmapsRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/heatmaps/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#aggregation is .Some(v) { append_query_param(mut path, "aggregation", ModelListHeatmapsRequestAggregation.wire(v)) }
+    if input.r#cohort_ids is .Some(v) { append_query_param(mut path, "cohort_ids", v) }
+    if input.r#date_from is .Some(v) { append_query_param(mut path, "date_from", v) }
+    if input.r#date_to is .Some(v) { append_query_param(mut path, "date_to", v) }
+    if input.r#events is .Some(v) { append_query_param(mut path, "events", v) }
+    if input.r#filter_test_accounts is .Some(v) { append_query_param(mut path, "filter_test_accounts", std.json.encode(v)) }
+    if input.r#hide_zero_coordinates is .Some(v) { append_query_param(mut path, "hide_zero_coordinates", std.json.encode(v)) }
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    if input.r#offset is .Some(v) { append_query_param(mut path, "offset", std.json.encode(v)) }
+    if input.r#timestamp_from is .Some(v) { append_query_param(mut path, "timestamp_from", v) }
+    if input.r#timestamp_to is .Some(v) { append_query_param(mut path, "timestamp_to", v) }
+    if input.r#type is .Some(v) { append_query_param(mut path, "type", v) }
+    if input.r#url_exact is .Some(v) { append_query_param(mut path, "url_exact", v) }
+    if input.r#url_pattern is .Some(v) { append_query_param(mut path, "url_pattern", v) }
+    if input.r#viewport_width_max is .Some(v) { append_query_param(mut path, "viewport_width_max", std.json.encode(v)) }
+    if input.r#viewport_width_min is .Some(v) { append_query_param(mut path, "viewport_width_min", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListHeatmapsError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog heatmaps.listHeatmaps (GET /api/projects/{project_id}/heatmaps/)
+pub fn r#list_heatmaps(client: Client, input: ListHeatmapsRequest) -> Vec<ModelHeatmapsResponse>
+    needs { Transport } fails { ListHeatmapsError } {
+    let req = match (try prepare_list_heatmaps(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<Vec<ModelHeatmapsResponse>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

@@ -1,0 +1,814 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace dokploy.telemetry_provider
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCreateTelemetryProviderRequestProviderType {
+    Loki,
+    Datadog,
+    Betterstack,
+    Elasticsearch,
+    SplunkHec,
+    AwsCloudwatch,
+    PrometheusRemoteWrite,
+    NewRelic,
+    Influxdb,
+    Unknown(str),
+}
+
+pub fn ModelCreateTelemetryProviderRequestProviderType.wire(value: ModelCreateTelemetryProviderRequestProviderType) -> str {
+    match value {
+        .Loki => "loki",
+        .Datadog => "datadog",
+        .Betterstack => "betterstack",
+        .Elasticsearch => "elasticsearch",
+        .SplunkHec => "splunk_hec",
+        .AwsCloudwatch => "aws_cloudwatch",
+        .PrometheusRemoteWrite => "prometheus_remote_write",
+        .NewRelic => "new_relic",
+        .Influxdb => "influxdb",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCreateTelemetryProviderRequestProviderType {
+    fn to_json(value: ModelCreateTelemetryProviderRequestProviderType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateTelemetryProviderRequestProviderType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCreateTelemetryProviderRequestProviderType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateTelemetryProviderRequestProviderType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateTelemetryProviderRequestProviderType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "loki" => .Loki,
+            "datadog" => .Datadog,
+            "betterstack" => .Betterstack,
+            "elasticsearch" => .Elasticsearch,
+            "splunk_hec" => .SplunkHec,
+            "aws_cloudwatch" => .AwsCloudwatch,
+            "prometheus_remote_write" => .PrometheusRemoteWrite,
+            "new_relic" => .NewRelic,
+            "influxdb" => .Influxdb,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelCreateTelemetryProviderRequestSignalsItem {
+    Logs,
+    Metrics,
+    Unknown(str),
+}
+
+pub fn ModelCreateTelemetryProviderRequestSignalsItem.wire(value: ModelCreateTelemetryProviderRequestSignalsItem) -> str {
+    match value {
+        .Logs => "logs",
+        .Metrics => "metrics",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCreateTelemetryProviderRequestSignalsItem {
+    fn to_json(value: ModelCreateTelemetryProviderRequestSignalsItem, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateTelemetryProviderRequestSignalsItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCreateTelemetryProviderRequestSignalsItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateTelemetryProviderRequestSignalsItem", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateTelemetryProviderRequestSignalsItem fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "logs" => .Logs,
+            "metrics" => .Metrics,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelTestTelemetryProviderConnectionRequestProviderType {
+    Loki,
+    Datadog,
+    Betterstack,
+    Elasticsearch,
+    SplunkHec,
+    AwsCloudwatch,
+    PrometheusRemoteWrite,
+    NewRelic,
+    Influxdb,
+    Unknown(str),
+}
+
+pub fn ModelTestTelemetryProviderConnectionRequestProviderType.wire(value: ModelTestTelemetryProviderConnectionRequestProviderType) -> str {
+    match value {
+        .Loki => "loki",
+        .Datadog => "datadog",
+        .Betterstack => "betterstack",
+        .Elasticsearch => "elasticsearch",
+        .SplunkHec => "splunk_hec",
+        .AwsCloudwatch => "aws_cloudwatch",
+        .PrometheusRemoteWrite => "prometheus_remote_write",
+        .NewRelic => "new_relic",
+        .Influxdb => "influxdb",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelTestTelemetryProviderConnectionRequestProviderType {
+    fn to_json(value: ModelTestTelemetryProviderConnectionRequestProviderType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTestTelemetryProviderConnectionRequestProviderType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelTestTelemetryProviderConnectionRequestProviderType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTestTelemetryProviderConnectionRequestProviderType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTestTelemetryProviderConnectionRequestProviderType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "loki" => .Loki,
+            "datadog" => .Datadog,
+            "betterstack" => .Betterstack,
+            "elasticsearch" => .Elasticsearch,
+            "splunk_hec" => .SplunkHec,
+            "aws_cloudwatch" => .AwsCloudwatch,
+            "prometheus_remote_write" => .PrometheusRemoteWrite,
+            "new_relic" => .NewRelic,
+            "influxdb" => .Influxdb,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelTestTelemetryProviderConnectionRequestSignalsItem {
+    Logs,
+    Metrics,
+    Unknown(str),
+}
+
+pub fn ModelTestTelemetryProviderConnectionRequestSignalsItem.wire(value: ModelTestTelemetryProviderConnectionRequestSignalsItem) -> str {
+    match value {
+        .Logs => "logs",
+        .Metrics => "metrics",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelTestTelemetryProviderConnectionRequestSignalsItem {
+    fn to_json(value: ModelTestTelemetryProviderConnectionRequestSignalsItem, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTestTelemetryProviderConnectionRequestSignalsItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelTestTelemetryProviderConnectionRequestSignalsItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTestTelemetryProviderConnectionRequestSignalsItem", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTestTelemetryProviderConnectionRequestSignalsItem fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "logs" => .Logs,
+            "metrics" => .Metrics,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelTestTelemetryProviderConnectionByIdRequestSignalsItem {
+    Logs,
+    Metrics,
+    Unknown(str),
+}
+
+pub fn ModelTestTelemetryProviderConnectionByIdRequestSignalsItem.wire(value: ModelTestTelemetryProviderConnectionByIdRequestSignalsItem) -> str {
+    match value {
+        .Logs => "logs",
+        .Metrics => "metrics",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelTestTelemetryProviderConnectionByIdRequestSignalsItem {
+    fn to_json(value: ModelTestTelemetryProviderConnectionByIdRequestSignalsItem, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTestTelemetryProviderConnectionByIdRequestSignalsItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelTestTelemetryProviderConnectionByIdRequestSignalsItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTestTelemetryProviderConnectionByIdRequestSignalsItem", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTestTelemetryProviderConnectionByIdRequestSignalsItem fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "logs" => .Logs,
+            "metrics" => .Metrics,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelUpdateTelemetryProviderRequestProviderType {
+    Loki,
+    Datadog,
+    Betterstack,
+    Elasticsearch,
+    SplunkHec,
+    AwsCloudwatch,
+    PrometheusRemoteWrite,
+    NewRelic,
+    Influxdb,
+    Unknown(str),
+}
+
+pub fn ModelUpdateTelemetryProviderRequestProviderType.wire(value: ModelUpdateTelemetryProviderRequestProviderType) -> str {
+    match value {
+        .Loki => "loki",
+        .Datadog => "datadog",
+        .Betterstack => "betterstack",
+        .Elasticsearch => "elasticsearch",
+        .SplunkHec => "splunk_hec",
+        .AwsCloudwatch => "aws_cloudwatch",
+        .PrometheusRemoteWrite => "prometheus_remote_write",
+        .NewRelic => "new_relic",
+        .Influxdb => "influxdb",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelUpdateTelemetryProviderRequestProviderType {
+    fn to_json(value: ModelUpdateTelemetryProviderRequestProviderType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateTelemetryProviderRequestProviderType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelUpdateTelemetryProviderRequestProviderType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateTelemetryProviderRequestProviderType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateTelemetryProviderRequestProviderType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "loki" => .Loki,
+            "datadog" => .Datadog,
+            "betterstack" => .Betterstack,
+            "elasticsearch" => .Elasticsearch,
+            "splunk_hec" => .SplunkHec,
+            "aws_cloudwatch" => .AwsCloudwatch,
+            "prometheus_remote_write" => .PrometheusRemoteWrite,
+            "new_relic" => .NewRelic,
+            "influxdb" => .Influxdb,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelUpdateTelemetryProviderRequestSignalsItem {
+    Logs,
+    Metrics,
+    Unknown(str),
+}
+
+pub fn ModelUpdateTelemetryProviderRequestSignalsItem.wire(value: ModelUpdateTelemetryProviderRequestSignalsItem) -> str {
+    match value {
+        .Logs => "logs",
+        .Metrics => "metrics",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelUpdateTelemetryProviderRequestSignalsItem {
+    fn to_json(value: ModelUpdateTelemetryProviderRequestSignalsItem, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateTelemetryProviderRequestSignalsItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelUpdateTelemetryProviderRequestSignalsItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateTelemetryProviderRequestSignalsItem", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateTelemetryProviderRequestSignalsItem fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "logs" => .Logs,
+            "metrics" => .Metrics,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+/// POST /telemetryProvider.create
+pub struct CreateTelemetryProviderRequest {
+    pub r#name: str,
+    pub r#provider_type: ModelCreateTelemetryProviderRequestProviderType,
+    pub r#signals: Vec<ModelCreateTelemetryProviderRequestSignalsItem>,
+    pub r#endpoint: Option<Option<str>> = .None,
+    pub r#api_key: Option<Option<str>> = .None,
+    pub r#api_secret: Option<Option<str>> = .None,
+    pub r#extra_config: Option<Option<Map<str, std.json.Value>>> = .None,
+    pub r#enabled: Option<bool> = .None,
+}
+
+pub fn prepare_create_telemetry_provider(input: CreateTelemetryProviderRequest) -> Request {
+    let path = "/telemetryProvider.create"
+    let body = "{"
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    add_member(mut body, "providerType", std.json.encode(input.r#provider_type))
+    add_member(mut body, "signals", std.json.encode(input.r#signals))
+    if input.r#endpoint is .Some(v) { add_member(mut body, "endpoint", std.json.encode(v)) }
+    if input.r#api_key is .Some(v) { add_member(mut body, "apiKey", std.json.encode(v)) }
+    if input.r#api_secret is .Some(v) { add_member(mut body, "apiSecret", std.json.encode(v)) }
+    if input.r#extra_config is .Some(v) { add_member(mut body, "extraConfig", std.json.encode(v)) }
+    if input.r#enabled is .Some(v) { add_member(mut body, "enabled", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateTelemetryProviderError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy telemetry_provider.createTelemetryProvider (POST /telemetryProvider.create)
+pub fn r#create_telemetry_provider(client: Client, input: CreateTelemetryProviderRequest) -> std.json.Value
+    needs { Transport } fails { CreateTelemetryProviderError } {
+    let req = prepare_create_telemetry_provider(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /telemetryProvider.remove
+pub struct DeleteTelemetryProviderRequest {
+    pub r#telemetry_provider_id: str,
+}
+
+pub fn prepare_delete_telemetry_provider(input: DeleteTelemetryProviderRequest) -> Request {
+    let path = "/telemetryProvider.remove"
+    let body = "{"
+    add_member(mut body, "telemetryProviderId", std.json.encode(input.r#telemetry_provider_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteTelemetryProviderError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy telemetry_provider.deleteTelemetryProvider (POST /telemetryProvider.remove)
+pub fn r#delete_telemetry_provider(client: Client, input: DeleteTelemetryProviderRequest) -> std.json.Value
+    needs { Transport } fails { DeleteTelemetryProviderError } {
+    let req = prepare_delete_telemetry_provider(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /telemetryProvider.deployOnServer
+pub struct DeployTelemetryProviderOnServerRequest {
+    pub r#server_id: Option<Option<str>> = .None,
+    pub r#provider_ids: Vec<str>,
+}
+
+pub fn prepare_deploy_telemetry_provider_on_server(input: DeployTelemetryProviderOnServerRequest) -> Request {
+    let path = "/telemetryProvider.deployOnServer"
+    let body = "{"
+    if input.r#server_id is .Some(v) { add_member(mut body, "serverId", std.json.encode(v)) }
+    add_member(mut body, "providerIds", std.json.encode(input.r#provider_ids))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeployTelemetryProviderOnServerError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy telemetry_provider.deployTelemetryProviderOnServer (POST /telemetryProvider.deployOnServer)
+pub fn r#deploy_telemetry_provider_on_server(client: Client, input: DeployTelemetryProviderOnServerRequest) -> std.json.Value
+    needs { Transport } fails { DeployTelemetryProviderOnServerError } {
+    let req = prepare_deploy_telemetry_provider_on_server(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /telemetryProvider.one
+pub struct GetTelemetryProviderRequest {
+    pub r#telemetry_provider_id: str,
+}
+
+pub fn prepare_get_telemetry_provider(input: GetTelemetryProviderRequest) -> Request {
+    let path = "/telemetryProvider.one"
+    append_query_param(mut path, "telemetryProviderId", input.r#telemetry_provider_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetTelemetryProviderError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy telemetry_provider.getTelemetryProvider (GET /telemetryProvider.one)
+pub fn r#get_telemetry_provider(client: Client, input: GetTelemetryProviderRequest) -> std.json.Value
+    needs { Transport } fails { GetTelemetryProviderError } {
+    let req = prepare_get_telemetry_provider(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /telemetryProvider.availableTypes
+pub struct GetTelemetryProviderAvailableTypesRequest {
+}
+
+pub fn prepare_get_telemetry_provider_available_types(input: GetTelemetryProviderAvailableTypesRequest) -> Request {
+    let path = "/telemetryProvider.availableTypes"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetTelemetryProviderAvailableTypesError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy telemetry_provider.getTelemetryProviderAvailableTypes (GET /telemetryProvider.availableTypes)
+pub fn r#get_telemetry_provider_available_types(client: Client, input: GetTelemetryProviderAvailableTypesRequest) -> std.json.Value
+    needs { Transport } fails { GetTelemetryProviderAvailableTypesError } {
+    let req = prepare_get_telemetry_provider_available_types(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /telemetryProvider.serverStatus
+pub struct GetTelemetryProviderServerStatusRequest {
+}
+
+pub fn prepare_get_telemetry_provider_server_status(input: GetTelemetryProviderServerStatusRequest) -> Request {
+    let path = "/telemetryProvider.serverStatus"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetTelemetryProviderServerStatusError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy telemetry_provider.getTelemetryProviderServerStatus (GET /telemetryProvider.serverStatus)
+pub fn r#get_telemetry_provider_server_status(client: Client, input: GetTelemetryProviderServerStatusRequest) -> std.json.Value
+    needs { Transport } fails { GetTelemetryProviderServerStatusError } {
+    let req = prepare_get_telemetry_provider_server_status(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /telemetryProvider.all
+pub struct ListTelemetryProvidersRequest {
+}
+
+pub fn prepare_list_telemetry_providers(input: ListTelemetryProvidersRequest) -> Request {
+    let path = "/telemetryProvider.all"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListTelemetryProvidersError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy telemetry_provider.listTelemetryProviders (GET /telemetryProvider.all)
+pub fn r#list_telemetry_providers(client: Client, input: ListTelemetryProvidersRequest) -> std.json.Value
+    needs { Transport } fails { ListTelemetryProvidersError } {
+    let req = prepare_list_telemetry_providers(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /telemetryProvider.removeOnServer
+pub struct RemoveTelemetryProviderOnServerRequest {
+    pub r#server_id: Option<Option<str>> = .None,
+}
+
+pub fn prepare_remove_telemetry_provider_on_server(input: RemoveTelemetryProviderOnServerRequest) -> Request {
+    let path = "/telemetryProvider.removeOnServer"
+    let body = "{"
+    if input.r#server_id is .Some(v) { add_member(mut body, "serverId", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum RemoveTelemetryProviderOnServerError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy telemetry_provider.removeTelemetryProviderOnServer (POST /telemetryProvider.removeOnServer)
+pub fn r#remove_telemetry_provider_on_server(client: Client, input: RemoveTelemetryProviderOnServerRequest) -> std.json.Value
+    needs { Transport } fails { RemoveTelemetryProviderOnServerError } {
+    let req = prepare_remove_telemetry_provider_on_server(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /telemetryProvider.testConnection
+pub struct TestTelemetryProviderConnectionRequest {
+    pub r#name: Option<str> = .None,
+    pub r#provider_type: ModelTestTelemetryProviderConnectionRequestProviderType,
+    pub r#signals: Vec<ModelTestTelemetryProviderConnectionRequestSignalsItem>,
+    pub r#endpoint: Option<Option<str>> = .None,
+    pub r#api_key: Option<Option<str>> = .None,
+    pub r#api_secret: Option<Option<str>> = .None,
+    pub r#extra_config: Option<Option<Map<str, std.json.Value>>> = .None,
+    pub r#enabled: Option<bool> = .None,
+}
+
+pub fn prepare_test_telemetry_provider_connection(input: TestTelemetryProviderConnectionRequest) -> Request {
+    let path = "/telemetryProvider.testConnection"
+    let body = "{"
+    if input.r#name is .Some(v) { add_member(mut body, "name", std.json.encode(v)) }
+    add_member(mut body, "providerType", std.json.encode(input.r#provider_type))
+    add_member(mut body, "signals", std.json.encode(input.r#signals))
+    if input.r#endpoint is .Some(v) { add_member(mut body, "endpoint", std.json.encode(v)) }
+    if input.r#api_key is .Some(v) { add_member(mut body, "apiKey", std.json.encode(v)) }
+    if input.r#api_secret is .Some(v) { add_member(mut body, "apiSecret", std.json.encode(v)) }
+    if input.r#extra_config is .Some(v) { add_member(mut body, "extraConfig", std.json.encode(v)) }
+    if input.r#enabled is .Some(v) { add_member(mut body, "enabled", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum TestTelemetryProviderConnectionError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy telemetry_provider.testTelemetryProviderConnection (POST /telemetryProvider.testConnection)
+pub fn r#test_telemetry_provider_connection(client: Client, input: TestTelemetryProviderConnectionRequest) -> std.json.Value
+    needs { Transport } fails { TestTelemetryProviderConnectionError } {
+    let req = prepare_test_telemetry_provider_connection(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /telemetryProvider.testConnectionById
+pub struct TestTelemetryProviderConnectionByIdRequest {
+    pub r#telemetry_provider_id: str,
+    pub r#signals: Option<Vec<ModelTestTelemetryProviderConnectionByIdRequestSignalsItem>> = .None,
+}
+
+pub fn prepare_test_telemetry_provider_connection_by_id(input: TestTelemetryProviderConnectionByIdRequest) -> Request {
+    let path = "/telemetryProvider.testConnectionById"
+    let body = "{"
+    add_member(mut body, "telemetryProviderId", std.json.encode(input.r#telemetry_provider_id))
+    if input.r#signals is .Some(v) { add_member(mut body, "signals", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum TestTelemetryProviderConnectionByIdError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy telemetry_provider.testTelemetryProviderConnectionById (POST /telemetryProvider.testConnectionById)
+pub fn r#test_telemetry_provider_connection_by_id(client: Client, input: TestTelemetryProviderConnectionByIdRequest) -> std.json.Value
+    needs { Transport } fails { TestTelemetryProviderConnectionByIdError } {
+    let req = prepare_test_telemetry_provider_connection_by_id(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /telemetryProvider.update
+pub struct UpdateTelemetryProviderRequest {
+    pub r#name: Option<str> = .None,
+    pub r#provider_type: Option<ModelUpdateTelemetryProviderRequestProviderType> = .None,
+    pub r#signals: Option<Vec<ModelUpdateTelemetryProviderRequestSignalsItem>> = .None,
+    pub r#endpoint: Option<Option<str>> = .None,
+    pub r#api_key: Option<Option<str>> = .None,
+    pub r#api_secret: Option<Option<str>> = .None,
+    pub r#extra_config: Option<Option<Map<str, std.json.Value>>> = .None,
+    pub r#enabled: Option<bool> = .None,
+    pub r#telemetry_provider_id: str,
+}
+
+pub fn prepare_update_telemetry_provider(input: UpdateTelemetryProviderRequest) -> Request {
+    let path = "/telemetryProvider.update"
+    let body = "{"
+    if input.r#name is .Some(v) { add_member(mut body, "name", std.json.encode(v)) }
+    if input.r#provider_type is .Some(v) { add_member(mut body, "providerType", std.json.encode(v)) }
+    if input.r#signals is .Some(v) { add_member(mut body, "signals", std.json.encode(v)) }
+    if input.r#endpoint is .Some(v) { add_member(mut body, "endpoint", std.json.encode(v)) }
+    if input.r#api_key is .Some(v) { add_member(mut body, "apiKey", std.json.encode(v)) }
+    if input.r#api_secret is .Some(v) { add_member(mut body, "apiSecret", std.json.encode(v)) }
+    if input.r#extra_config is .Some(v) { add_member(mut body, "extraConfig", std.json.encode(v)) }
+    if input.r#enabled is .Some(v) { add_member(mut body, "enabled", std.json.encode(v)) }
+    add_member(mut body, "telemetryProviderId", std.json.encode(input.r#telemetry_provider_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateTelemetryProviderError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy telemetry_provider.updateTelemetryProvider (POST /telemetryProvider.update)
+pub fn r#update_telemetry_provider(client: Client, input: UpdateTelemetryProviderRequest) -> std.json.Value
+    needs { Transport } fails { UpdateTelemetryProviderError } {
+    let req = prepare_update_telemetry_provider(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

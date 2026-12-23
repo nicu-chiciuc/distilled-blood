@@ -1,0 +1,342 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace slack.bots
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBotsInfoResponse {
+    pub r#ok: bool,
+    pub r#bots: Option<Vec<ModelBotsInfoResponseBotsItem>> = .None,
+    pub r#bot: Option<ModelBotsInfoResponseBot> = .None,
+}
+
+impl std.Json for ModelBotsInfoResponse {
+    fn absent() -> ModelBotsInfoResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBotsInfoResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBotsInfoResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBotsInfoResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBotsInfoResponse {
+            r#ok: json_required<bool>(bytes, offsets, depth, "ok", start)?,
+            r#bots: json_optional<Vec<ModelBotsInfoResponseBotsItem>>(bytes, offsets, depth, "bots")?,
+            r#bot: json_optional<ModelBotsInfoResponseBot>(bytes, offsets, depth, "bot")?,
+        }
+    }
+    fn to_json(v: ModelBotsInfoResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#ok, "ok", mut out, mut at, mut comma)
+        json_write_some(v.r#bots, "bots", mut out, mut at, mut comma)
+        json_write_some(v.r#bot, "bot", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBotsInfoResponseBotsItem {
+    pub r#updated: i32,
+    pub r#name: Option<str> = .None,
+    pub r#icons: Option<ModelBotsInfoResponseBotsItemIcons> = .None,
+    pub r#deleted: bool,
+    pub r#app_id: Option<str> = .None,
+    pub r#id: str,
+    pub r#is_workflow_bot: Option<bool> = .None,
+    pub r#is_connector_bot: Option<bool> = .None,
+    pub r#is_legacy_workflow_bot: Option<bool> = .None,
+    pub r#user_id: Option<str> = .None,
+}
+
+impl std.Json for ModelBotsInfoResponseBotsItem {
+    fn absent() -> ModelBotsInfoResponseBotsItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBotsInfoResponseBotsItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBotsInfoResponseBotsItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBotsInfoResponseBotsItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBotsInfoResponseBotsItem {
+            r#updated: json_required<i32>(bytes, offsets, depth, "updated", start)?,
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#icons: json_optional<ModelBotsInfoResponseBotsItemIcons>(bytes, offsets, depth, "icons")?,
+            r#deleted: json_required<bool>(bytes, offsets, depth, "deleted", start)?,
+            r#app_id: json_optional<str>(bytes, offsets, depth, "app_id")?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#is_workflow_bot: json_optional<bool>(bytes, offsets, depth, "is_workflow_bot")?,
+            r#is_connector_bot: json_optional<bool>(bytes, offsets, depth, "is_connector_bot")?,
+            r#is_legacy_workflow_bot: json_optional<bool>(bytes, offsets, depth, "is_legacy_workflow_bot")?,
+            r#user_id: json_optional<str>(bytes, offsets, depth, "user_id")?,
+        }
+    }
+    fn to_json(v: ModelBotsInfoResponseBotsItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#updated, "updated", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#icons, "icons", mut out, mut at, mut comma)
+        json_write(v.r#deleted, "deleted", mut out, mut at, mut comma)
+        json_write_some(v.r#app_id, "app_id", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#is_workflow_bot, "is_workflow_bot", mut out, mut at, mut comma)
+        json_write_some(v.r#is_connector_bot, "is_connector_bot", mut out, mut at, mut comma)
+        json_write_some(v.r#is_legacy_workflow_bot, "is_legacy_workflow_bot", mut out, mut at, mut comma)
+        json_write_some(v.r#user_id, "user_id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBotsInfoResponseBotsItemIcons {
+    pub r#emoji: Option<str> = .None,
+    pub r#image_36: Option<str> = .None,
+    pub r#image_48: Option<str> = .None,
+    pub r#image_64: Option<str> = .None,
+    pub r#image_72: Option<str> = .None,
+}
+
+impl std.Json for ModelBotsInfoResponseBotsItemIcons {
+    fn absent() -> ModelBotsInfoResponseBotsItemIcons fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBotsInfoResponseBotsItemIcons", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBotsInfoResponseBotsItemIcons fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBotsInfoResponseBotsItemIcons fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBotsInfoResponseBotsItemIcons {
+            r#emoji: json_optional<str>(bytes, offsets, depth, "emoji")?,
+            r#image_36: json_optional<str>(bytes, offsets, depth, "image_36")?,
+            r#image_48: json_optional<str>(bytes, offsets, depth, "image_48")?,
+            r#image_64: json_optional<str>(bytes, offsets, depth, "image_64")?,
+            r#image_72: json_optional<str>(bytes, offsets, depth, "image_72")?,
+        }
+    }
+    fn to_json(v: ModelBotsInfoResponseBotsItemIcons, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#emoji, "emoji", mut out, mut at, mut comma)
+        json_write_some(v.r#image_36, "image_36", mut out, mut at, mut comma)
+        json_write_some(v.r#image_48, "image_48", mut out, mut at, mut comma)
+        json_write_some(v.r#image_64, "image_64", mut out, mut at, mut comma)
+        json_write_some(v.r#image_72, "image_72", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBotsInfoResponseBot {
+    pub r#updated: i32,
+    pub r#user_id: Option<str> = .None,
+    pub r#name: Option<str> = .None,
+    pub r#icons: Option<ModelBotsInfoResponseBotIcons> = .None,
+    pub r#deleted: bool,
+    pub r#app_id: Option<str> = .None,
+    pub r#id: str,
+    pub r#is_workflow_bot: Option<bool> = .None,
+    pub r#is_connector_bot: Option<bool> = .None,
+    pub r#is_legacy_workflow_bot: Option<bool> = .None,
+}
+
+impl std.Json for ModelBotsInfoResponseBot {
+    fn absent() -> ModelBotsInfoResponseBot fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBotsInfoResponseBot", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBotsInfoResponseBot fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBotsInfoResponseBot fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBotsInfoResponseBot {
+            r#updated: json_required<i32>(bytes, offsets, depth, "updated", start)?,
+            r#user_id: json_optional<str>(bytes, offsets, depth, "user_id")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#icons: json_optional<ModelBotsInfoResponseBotIcons>(bytes, offsets, depth, "icons")?,
+            r#deleted: json_required<bool>(bytes, offsets, depth, "deleted", start)?,
+            r#app_id: json_optional<str>(bytes, offsets, depth, "app_id")?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#is_workflow_bot: json_optional<bool>(bytes, offsets, depth, "is_workflow_bot")?,
+            r#is_connector_bot: json_optional<bool>(bytes, offsets, depth, "is_connector_bot")?,
+            r#is_legacy_workflow_bot: json_optional<bool>(bytes, offsets, depth, "is_legacy_workflow_bot")?,
+        }
+    }
+    fn to_json(v: ModelBotsInfoResponseBot, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#updated, "updated", mut out, mut at, mut comma)
+        json_write_some(v.r#user_id, "user_id", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#icons, "icons", mut out, mut at, mut comma)
+        json_write(v.r#deleted, "deleted", mut out, mut at, mut comma)
+        json_write_some(v.r#app_id, "app_id", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#is_workflow_bot, "is_workflow_bot", mut out, mut at, mut comma)
+        json_write_some(v.r#is_connector_bot, "is_connector_bot", mut out, mut at, mut comma)
+        json_write_some(v.r#is_legacy_workflow_bot, "is_legacy_workflow_bot", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBotsInfoResponseBotIcons {
+    pub r#emoji: Option<str> = .None,
+    pub r#image_36: Option<str> = .None,
+    pub r#image_48: Option<str> = .None,
+    pub r#image_64: Option<str> = .None,
+    pub r#image_72: Option<str> = .None,
+}
+
+impl std.Json for ModelBotsInfoResponseBotIcons {
+    fn absent() -> ModelBotsInfoResponseBotIcons fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBotsInfoResponseBotIcons", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBotsInfoResponseBotIcons fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBotsInfoResponseBotIcons fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBotsInfoResponseBotIcons {
+            r#emoji: json_optional<str>(bytes, offsets, depth, "emoji")?,
+            r#image_36: json_optional<str>(bytes, offsets, depth, "image_36")?,
+            r#image_48: json_optional<str>(bytes, offsets, depth, "image_48")?,
+            r#image_64: json_optional<str>(bytes, offsets, depth, "image_64")?,
+            r#image_72: json_optional<str>(bytes, offsets, depth, "image_72")?,
+        }
+    }
+    fn to_json(v: ModelBotsInfoResponseBotIcons, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#emoji, "emoji", mut out, mut at, mut comma)
+        json_write_some(v.r#image_36, "image_36", mut out, mut at, mut comma)
+        json_write_some(v.r#image_48, "image_48", mut out, mut at, mut comma)
+        json_write_some(v.r#image_64, "image_64", mut out, mut at, mut comma)
+        json_write_some(v.r#image_72, "image_72", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// GET /bots.info
+pub struct BotsInfoRequest {
+    pub r#bot: Option<str> = .None,
+    pub r#team_id: Option<str> = .None,
+}
+
+pub fn prepare_bots_info(input: BotsInfoRequest) -> Request {
+    let path = "/bots.info"
+    if input.r#bot is .Some(v) { append_query_param(mut path, "bot", v) }
+    if input.r#team_id is .Some(v) { append_query_param(mut path, "team_id", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum BotsInfoError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// slack bots.botsInfo (GET /bots.info)
+pub fn r#bots_info(client: Client, input: BotsInfoRequest) -> ModelBotsInfoResponse
+    needs { Transport } fails { BotsInfoError } {
+    let req = prepare_bots_info(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBotsInfoResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

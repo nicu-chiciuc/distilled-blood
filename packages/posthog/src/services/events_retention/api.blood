@@ -1,0 +1,540 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace posthog.events_retention
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEventsDeleted {
+    pub r#retention_months: i32,
+    pub r#events_deleted: i32,
+}
+
+impl std.Json for ModelEventsDeleted {
+    fn absent() -> ModelEventsDeleted fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEventsDeleted", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEventsDeleted fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEventsDeleted fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEventsDeleted {
+            r#retention_months: json_required<i32>(bytes, offsets, depth, "retention_months", start)?,
+            r#events_deleted: json_required<i32>(bytes, offsets, depth, "events_deleted", start)?,
+        }
+    }
+    fn to_json(v: ModelEventsDeleted, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#retention_months, "retention_months", mut out, mut at, mut comma)
+        json_write(v.r#events_deleted, "events_deleted", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEventsRetention2 {
+    pub r#organization_retention_months: Option<i32>,
+    pub r#default_retention_months: i32,
+    pub r#default_is_grandfathered: bool,
+    pub r#retention_months_choices: Vec<i32>,
+    pub r#plan_retention_months: i32,
+    pub r#min_retention_months: i32,
+    pub r#max_retention_months: i32,
+    pub r#next_monthly_cleanup_on: str,
+    pub r#retention_months: Option<i32>,
+    pub r#retained_from: Option<str>,
+    pub r#docs_url: str,
+    pub r#project_retention_months: Option<i32>,
+    pub r#next_deletion_on: Option<str>,
+    pub r#next_deletion_before: Option<str>,
+    pub r#scheduled_pass_on: Option<str>,
+    pub r#first_pass_on: str,
+    pub r#default_period_deletes: bool,
+}
+
+impl std.Json for ModelEventsRetention2 {
+    fn absent() -> ModelEventsRetention2 fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEventsRetention2", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEventsRetention2 fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEventsRetention2 fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEventsRetention2 {
+            r#organization_retention_months: json_required<Option<i32>>(bytes, offsets, depth, "organization_retention_months", start)?,
+            r#default_retention_months: json_required<i32>(bytes, offsets, depth, "default_retention_months", start)?,
+            r#default_is_grandfathered: json_required<bool>(bytes, offsets, depth, "default_is_grandfathered", start)?,
+            r#retention_months_choices: json_required<Vec<i32>>(bytes, offsets, depth, "retention_months_choices", start)?,
+            r#plan_retention_months: json_required<i32>(bytes, offsets, depth, "plan_retention_months", start)?,
+            r#min_retention_months: json_required<i32>(bytes, offsets, depth, "min_retention_months", start)?,
+            r#max_retention_months: json_required<i32>(bytes, offsets, depth, "max_retention_months", start)?,
+            r#next_monthly_cleanup_on: json_required<str>(bytes, offsets, depth, "next_monthly_cleanup_on", start)?,
+            r#retention_months: json_required<Option<i32>>(bytes, offsets, depth, "retention_months", start)?,
+            r#retained_from: json_required<Option<str>>(bytes, offsets, depth, "retained_from", start)?,
+            r#docs_url: json_required<str>(bytes, offsets, depth, "docs_url", start)?,
+            r#project_retention_months: json_required<Option<i32>>(bytes, offsets, depth, "project_retention_months", start)?,
+            r#next_deletion_on: json_required<Option<str>>(bytes, offsets, depth, "next_deletion_on", start)?,
+            r#next_deletion_before: json_required<Option<str>>(bytes, offsets, depth, "next_deletion_before", start)?,
+            r#scheduled_pass_on: json_required<Option<str>>(bytes, offsets, depth, "scheduled_pass_on", start)?,
+            r#first_pass_on: json_required<str>(bytes, offsets, depth, "first_pass_on", start)?,
+            r#default_period_deletes: json_required<bool>(bytes, offsets, depth, "default_period_deletes", start)?,
+        }
+    }
+    fn to_json(v: ModelEventsRetention2, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#organization_retention_months, "organization_retention_months", mut out, mut at, mut comma)
+        json_write(v.r#default_retention_months, "default_retention_months", mut out, mut at, mut comma)
+        json_write(v.r#default_is_grandfathered, "default_is_grandfathered", mut out, mut at, mut comma)
+        json_write(v.r#retention_months_choices, "retention_months_choices", mut out, mut at, mut comma)
+        json_write(v.r#plan_retention_months, "plan_retention_months", mut out, mut at, mut comma)
+        json_write(v.r#min_retention_months, "min_retention_months", mut out, mut at, mut comma)
+        json_write(v.r#max_retention_months, "max_retention_months", mut out, mut at, mut comma)
+        json_write(v.r#next_monthly_cleanup_on, "next_monthly_cleanup_on", mut out, mut at, mut comma)
+        json_write(v.r#retention_months, "retention_months", mut out, mut at, mut comma)
+        json_write(v.r#retained_from, "retained_from", mut out, mut at, mut comma)
+        json_write(v.r#docs_url, "docs_url", mut out, mut at, mut comma)
+        json_write(v.r#project_retention_months, "project_retention_months", mut out, mut at, mut comma)
+        json_write(v.r#next_deletion_on, "next_deletion_on", mut out, mut at, mut comma)
+        json_write(v.r#next_deletion_before, "next_deletion_before", mut out, mut at, mut comma)
+        json_write(v.r#scheduled_pass_on, "scheduled_pass_on", mut out, mut at, mut comma)
+        json_write(v.r#first_pass_on, "first_pass_on", mut out, mut at, mut comma)
+        json_write(v.r#default_period_deletes, "default_period_deletes", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelOrganizationEventsRetention {
+    pub r#organization_retention_months: Option<i32>,
+    pub r#default_retention_months: i32,
+    pub r#default_is_grandfathered: bool,
+    pub r#retention_months_choices: Vec<i32>,
+    pub r#plan_retention_months: i32,
+    pub r#min_retention_months: i32,
+    pub r#max_retention_months: i32,
+    pub r#next_monthly_cleanup_on: str,
+}
+
+impl std.Json for ModelOrganizationEventsRetention {
+    fn absent() -> ModelOrganizationEventsRetention fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelOrganizationEventsRetention", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelOrganizationEventsRetention fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelOrganizationEventsRetention fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelOrganizationEventsRetention {
+            r#organization_retention_months: json_required<Option<i32>>(bytes, offsets, depth, "organization_retention_months", start)?,
+            r#default_retention_months: json_required<i32>(bytes, offsets, depth, "default_retention_months", start)?,
+            r#default_is_grandfathered: json_required<bool>(bytes, offsets, depth, "default_is_grandfathered", start)?,
+            r#retention_months_choices: json_required<Vec<i32>>(bytes, offsets, depth, "retention_months_choices", start)?,
+            r#plan_retention_months: json_required<i32>(bytes, offsets, depth, "plan_retention_months", start)?,
+            r#min_retention_months: json_required<i32>(bytes, offsets, depth, "min_retention_months", start)?,
+            r#max_retention_months: json_required<i32>(bytes, offsets, depth, "max_retention_months", start)?,
+            r#next_monthly_cleanup_on: json_required<str>(bytes, offsets, depth, "next_monthly_cleanup_on", start)?,
+        }
+    }
+    fn to_json(v: ModelOrganizationEventsRetention, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#organization_retention_months, "organization_retention_months", mut out, mut at, mut comma)
+        json_write(v.r#default_retention_months, "default_retention_months", mut out, mut at, mut comma)
+        json_write(v.r#default_is_grandfathered, "default_is_grandfathered", mut out, mut at, mut comma)
+        json_write(v.r#retention_months_choices, "retention_months_choices", mut out, mut at, mut comma)
+        json_write(v.r#plan_retention_months, "plan_retention_months", mut out, mut at, mut comma)
+        json_write(v.r#min_retention_months, "min_retention_months", mut out, mut at, mut comma)
+        json_write(v.r#max_retention_months, "max_retention_months", mut out, mut at, mut comma)
+        json_write(v.r#next_monthly_cleanup_on, "next_monthly_cleanup_on", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelEventsRetentionMonthsEnum {
+    Value1,
+    Value3,
+    Value12,
+    Value24,
+    Value36,
+    Value60,
+    Value84,
+    Unknown(i64),
+}
+
+pub fn ModelEventsRetentionMonthsEnum.wire(value: ModelEventsRetentionMonthsEnum) -> str { std.json.encode(value.number()) }
+pub fn ModelEventsRetentionMonthsEnum.number(value: ModelEventsRetentionMonthsEnum) -> i64 {
+    match value {
+        .Value1 => 1,
+        .Value3 => 3,
+        .Value12 => 12,
+        .Value24 => 24,
+        .Value36 => 36,
+        .Value60 => 60,
+        .Value84 => 84,
+        .Unknown(v) => v,
+    }
+}
+
+impl std.Json for ModelEventsRetentionMonthsEnum {
+    fn to_json(value: ModelEventsRetentionMonthsEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.number(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEventsRetentionMonthsEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelEventsRetentionMonthsEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEventsRetentionMonthsEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEventsRetentionMonthsEnum fails { std.json.Bad } {
+        let value: i64 = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            1 => .Value1,
+            3 => .Value3,
+            12 => .Value12,
+            24 => .Value24,
+            36 => .Value36,
+            60 => .Value60,
+            84 => .Value84,
+            _ => .Unknown(value),
+        }
+    }
+}
+
+/// GET /api/projects/{project_id}/events_retention/deletion_count/
+pub struct EventsRetentionDeletionCountRequest {
+    pub r#project_id: str,
+    pub r#retention_months: i32,
+}
+
+pub fn prepare_events_retention_deletion_count(input: EventsRetentionDeletionCountRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/events_retention/deletion_count/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    append_query_param(mut path, "retention_months", std.json.encode(input.r#retention_months))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum EventsRetentionDeletionCountError { Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog events_retention.eventsRetentionDeletionCount (GET /api/projects/{project_id}/events_retention/deletion_count/)
+pub fn r#events_retention_deletion_count(client: Client, input: EventsRetentionDeletionCountRequest) -> ModelEventsDeleted
+    needs { Transport } fails { EventsRetentionDeletionCountError } {
+    let req = match (try prepare_events_retention_deletion_count(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEventsDeleted>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/events_retention/
+pub struct GetEventsRetentionRequest {
+    pub r#project_id: str,
+}
+
+pub fn prepare_get_events_retention(input: GetEventsRetentionRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/events_retention/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetEventsRetentionError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog events_retention.getEventsRetention (GET /api/projects/{project_id}/events_retention/)
+pub fn r#get_events_retention(client: Client, input: GetEventsRetentionRequest) -> ModelEventsRetention2
+    needs { Transport } fails { GetEventsRetentionError } {
+    let req = match (try prepare_get_events_retention(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEventsRetention2>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/organizations/{organization_id}/events_retention_setting/
+pub struct GetOrganizationEventsRetentionRequest {
+    pub r#organization_id: str,
+}
+
+pub fn prepare_get_organization_events_retention(input: GetOrganizationEventsRetentionRequest) -> Request fails { TransportError } {
+    let path = "/api/organizations/{organization_id}/events_retention_setting/"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organization_id}", escape(input.r#organization_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetOrganizationEventsRetentionError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog events_retention.getOrganizationEventsRetention (GET /api/organizations/{organization_id}/events_retention_setting/)
+pub fn r#get_organization_events_retention(client: Client, input: GetOrganizationEventsRetentionRequest) -> ModelOrganizationEventsRetention
+    needs { Transport } fails { GetOrganizationEventsRetentionError } {
+    let req = match (try prepare_get_organization_events_retention(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelOrganizationEventsRetention>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/organizations/{organization_id}/events_retention_setting/deletion_count/
+pub struct OrganizationEventsRetentionDeletionCountRequest {
+    pub r#organization_id: str,
+    pub r#retention_months: i32,
+}
+
+pub fn prepare_organization_events_retention_deletion_count(input: OrganizationEventsRetentionDeletionCountRequest) -> Request fails { TransportError } {
+    let path = "/api/organizations/{organization_id}/events_retention_setting/deletion_count/"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organization_id}", escape(input.r#organization_id))
+    append_query_param(mut path, "retention_months", std.json.encode(input.r#retention_months))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum OrganizationEventsRetentionDeletionCountError { Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog events_retention.organizationEventsRetentionDeletionCount (GET /api/organizations/{organization_id}/events_retention_setting/deletion_count/)
+pub fn r#organization_events_retention_deletion_count(client: Client, input: OrganizationEventsRetentionDeletionCountRequest) -> ModelEventsDeleted
+    needs { Transport } fails { OrganizationEventsRetentionDeletionCountError } {
+    let req = match (try prepare_organization_events_retention_deletion_count(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEventsDeleted>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/organizations/{organization_id}/events_retention_setting/downgrade_deletion_count/
+pub struct OrganizationEventsRetentionDowngradeDeletionCountRequest {
+    pub r#organization_id: str,
+    pub r#retention_months: i32,
+}
+
+pub fn prepare_organization_events_retention_downgrade_deletion_count(input: OrganizationEventsRetentionDowngradeDeletionCountRequest) -> Request fails { TransportError } {
+    let path = "/api/organizations/{organization_id}/events_retention_setting/downgrade_deletion_count/"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organization_id}", escape(input.r#organization_id))
+    append_query_param(mut path, "retention_months", std.json.encode(input.r#retention_months))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum OrganizationEventsRetentionDowngradeDeletionCountError { Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog events_retention.organizationEventsRetentionDowngradeDeletionCount (GET /api/organizations/{organization_id}/events_retention_setting/downgrade_deletion_count/)
+pub fn r#organization_events_retention_downgrade_deletion_count(client: Client, input: OrganizationEventsRetentionDowngradeDeletionCountRequest) -> ModelEventsDeleted
+    needs { Transport } fails { OrganizationEventsRetentionDowngradeDeletionCountError } {
+    let req = match (try prepare_organization_events_retention_downgrade_deletion_count(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEventsDeleted>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/projects/{project_id}/events_retention/
+pub struct UpdateEventsRetentionRequest {
+    pub r#project_id: str,
+    pub r#retention_months: Option<ModelEventsRetentionMonthsEnum>,
+}
+
+pub fn prepare_update_events_retention(input: UpdateEventsRetentionRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/events_retention/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = "{"
+    add_member(mut body, "retention_months", std.json.encode(input.r#retention_months))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateEventsRetentionError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog events_retention.updateEventsRetention (POST /api/projects/{project_id}/events_retention/)
+pub fn r#update_events_retention(client: Client, input: UpdateEventsRetentionRequest) -> ModelEventsRetention2
+    needs { Transport } fails { UpdateEventsRetentionError } {
+    let req = match (try prepare_update_events_retention(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEventsRetention2>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/organizations/{organization_id}/events_retention_setting/
+pub struct UpdateOrganizationEventsRetentionRequest {
+    pub r#organization_id: str,
+    pub r#retention_months: Option<ModelEventsRetentionMonthsEnum>,
+}
+
+pub fn prepare_update_organization_events_retention(input: UpdateOrganizationEventsRetentionRequest) -> Request fails { TransportError } {
+    let path = "/api/organizations/{organization_id}/events_retention_setting/"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organization_id}", escape(input.r#organization_id))
+    let body = "{"
+    add_member(mut body, "retention_months", std.json.encode(input.r#retention_months))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateOrganizationEventsRetentionError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog events_retention.updateOrganizationEventsRetention (POST /api/organizations/{organization_id}/events_retention_setting/)
+pub fn r#update_organization_events_retention(client: Client, input: UpdateOrganizationEventsRetentionRequest) -> ModelOrganizationEventsRetention
+    needs { Transport } fails { UpdateOrganizationEventsRetentionError } {
+    let req = match (try prepare_update_organization_events_retention(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelOrganizationEventsRetention>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

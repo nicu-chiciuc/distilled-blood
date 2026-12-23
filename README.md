@@ -1,6 +1,52 @@
 # Distilled Blood
 
-Generate a [Blood](https://blood-lang.org/) SDK from a revision of [Distilled](https://github.com/alchemy-run/distilled). Select the operations you need and call them from a Blood app. For example, read a Cloudflare R2 bucket from `main` with a scoped test token.
+Typed [Blood](https://blood-lang.org/) clients generated from [Distilled](https://github.com/alchemy-run/distilled). Install a service with Blood 0.0.19 and Git. Your app sends requests through Blood’s HTTP client. Bun is used to generate the SDKs and run comparison tests.
+
+**[Browse all providers](packages/)** · [Cloudflare](packages/cloudflare/) · [AWS](packages/aws/) · [Convex](packages/convex/) · [Google](packages/google/) · [GitHub](packages/github/) · [Stripe](packages/stripe/)
+
+## Install a service
+
+Each provider lists the Blood namespace and Git path for each service. Services are separate packages so that an application can install just R2, or combine it with Zones. Choose a stable service unless you need an unstable API. Large services may have several parts. Their provider pages list the methods in each part.
+
+Start with the [standalone R2 app](examples/installed/). Copy that directory into an empty folder. Its [package manifest](examples/installed/package.blood) points at the [R2 service](packages/cloudflare/src/services/r2/) via Git and includes the grants for Blood's HTTP and TLS packages. Git needs read access to this repository. Run these commands from the app directory.
+
+```sh
+blood pkg lock
+blood pkg fetch
+blood run
+blood test --engine native
+```
+
+The example prints `media in weur` and `Bucket missing` using in-memory responses. It requires no Cloudflare account. For a read-only test against Cloudflare, set CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID and R2_BUCKET, then run `blood run -- --live`. Use scoped test credentials only.
+
+```blood
+provide { cloudflare.r2.Live } {
+    let bucket = cloudflare.r2.get_bucket(cloudflare.r2.cloudflare(token), .{
+        account_id: account_id, bucket_name: "media"
+    })?
+}
+```
+
+For an existing project copy the dependency and grants from the manifest. In a workspace, put the grants in the workspace manifest. Blood pins the resolved Git commit in the application's lockfile. Commit that lockfile and use `blood pkg update` when you want to move it forward. If you already have R2 installed you can add Zones alongside it.
+
+```sh
+blood pkg add https://github.com/nicu-chiciuc/distilled-blood.git --branch main \
+  --name cloudflare.zones --path packages/cloudflare/src/services/zones \
+  --caps Clock,Fs,Net,Process,Random,Scheduler
+```
+
+**Experimental.** The package catalog records generated operations. [Compiler coverage](COVERAGE.md) measures the underlying bindings. Only a subset have [behavioral tests](#what-the-tests-prove). Blood 0.0.19 labels [TLS and cryptography](https://github.com/anomalyco/blood/blob/v0.0.19/pkg/http/README.md) unaudited and pre-alpha.
+
+## Repository layout
+
+- [Packages](packages/) contains the generated Blood clients, grouped by provider and service. For example, see the [R2 API](packages/cloudflare/src/services/r2/api.blood) and its [runtime](packages/cloudflare/src/services/r2/runtime.blood).
+- [Core](packages/core/) contains the shared Blood sources. Each service includes the runtime modules it needs in its own namespace. Applications use different client types for different services.
+- [Generator](generator/) captures Distilled's models and produces the packages. [Examples](examples/) include standalone applications and local fixture tests.
+- To refresh the checked-in catalog, run `bun run sync --all --check --protocol`, then `bun run packages`. Run `bun run packages --check` to compare the current files against a fresh rendering of that snapshot. For the pinned npm release, use `--release` on both sync and packages. Intermediate models and compiler output stay local.
+
+## Generate a smaller SDK
+
+The rest of this guide uses the optional selection workflow. It builds a local Blood package named `sdk` with only the calls you choose. For example, a package with one R2 operation exposes the following call.
 
 ```blood
 provide { sdk.Live } {
@@ -42,9 +88,9 @@ test "missing bucket" {
 
 Blood handles requests, responses, HTTP and TLS in one process. The generated code has no JavaScript dependency and the default build does not link libcurl. Bun runs the generator and reference tests.
 
-**Experimental.** Blood 0.0.19 labels its [TLS and cryptography](https://github.com/anomalyco/blood/blob/v0.0.19/pkg/http/README.md) unaudited and pre-alpha. Use test credentials only. Select `--curl` for the optional system libcurl adapter if you need system TLS. Request signing still uses Blood cryptography.
+Select `--curl` for the optional system libcurl adapter if you need system TLS. Request signing still uses Blood cryptography.
 
-## First call
+### Build the selected client
 
 Install Bun, Git, curl, tar and a C toolchain for the Blood compiler. The optional curl adapter and its tests also need libcurl development headers. The installer checks the downloaded Blood compiler against pinned hashes on macOS arm64 and Linux arm64 or x86-64. The verified host is macOS arm64.
 
@@ -141,7 +187,7 @@ bun run sync --latest --check --protocol --trust-converters
 - A new converter executes code from upstream. Review the source before passing `--trust-converters`. The built-in development pin is trusted by default. Set DISTILLED_REPO to an existing checkout with the relevant commits to avoid fetching them. A complete run uses several GB. BLOOD_JOBS sets compiler parallelism and defaults to three.
 - The extractor compares module, tier, operation name and method kind to the actual TypeScript exports. A mismatch stops the refresh. Reuse requires matching converter inputs, service trees, mirror and generator fingerprints, plus model checksums. New wire protocols still require an implementation.
 - Each module has a manifest with the original name, Blood function or explicit skip reason, open data and unresolved error matchers. Very large packages split between operations. Each part has the complete dependency graph for its operations. A selected operation always gets its whole graph.
-- Generation stages a revision in isolation. Failed compiler checks leave the previous published directory intact and produce a failure report. Unchecked runs only measure generation. Compiler verdicts are cached by compiler binary and every source input. The generated output is local and ignored by Git.
+- Generation stages a revision in isolation. Failed compiler checks leave the previous published directory intact and produce a failure report. Unchecked runs only measure generation. Compiler verdicts are cached by compiler binary and every source input. The full build stays local until the packages command exports service sources into the tracked catalog.
 - To update the release lock explicitly, append `--accept` to a complete successful latest check. The checked-in GitHub workflow is read-only and opt-in. A manual run or setting TRACK_DISTILLED_RELEASES to true authorizes upstream converter execution on the hosted runner. The workflow uploads reports and never changes the lock or opens a PR.
 
 ## What the types mean
@@ -164,7 +210,7 @@ The report command writes a filterable CSV of skipped operations into each check
 - [AWS JSON](https://smithy.io/2.0/aws/protocols/aws-json-1_1-protocol.html) 1.0 and 1.1 use `POST /` and an operation target header. [REST-JSON](https://smithy.io/2.0/aws/protocols/aws-restjson1-protocol.html) uses each operation’s HTTP bindings. The shared SigV4 signer signs the serialized body, encoded path, sorted query pairs, host and modeled headers. Supply the host, signing region, credentials and stable idempotency tokens. Static host prefixes apply before signing. S3 endpoint resolution and signing, input-dependent AWS host prefixes and custom checksums still block some operations. Tencent Cloud TC3 supports the default service domain.
 - The REST transport buffers uploads and downloads with a 16 MiB response limit. REST streaming, some whole-body multipart mappings, storage XML and some complex error matchers remain unsupported. The first-party client supplies timeout and network policy. The curl adapter has a 30-second timeout and 256 KiB header limit. Neither default follows redirects.
 - GraphQL supports typed root arguments and typed scalar results where specified. Composite roots need a selection string and a caller-supplied result type. The server validates field names. Use a full document for nested variables. No subscriptions, automatic page traversal or complete upstream redaction behavior.
-- The package workflow has been tested with a local Blood workspace dependency. Remote installation and end-to-end compatibility across providers remain unverified.
+- The installation test imports two Cloudflare services by Git path. The full catalog has not been tested end to end.
 
 ## What the tests prove
 

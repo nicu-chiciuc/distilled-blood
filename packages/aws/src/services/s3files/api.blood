@@ -1,0 +1,2395 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace aws.s3files
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTag {
+    pub r#key: str,
+    pub r#value: str,
+}
+
+impl std.Json for ModelTag {
+    fn absent() -> ModelTag fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTag", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTag fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTag fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTag {
+            r#key: json_required<str>(bytes, offsets, depth, "key", start)?,
+            r#value: json_required<str>(bytes, offsets, depth, "value", start)?,
+        }
+    }
+    fn to_json(v: ModelTag, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#key, "key", mut out, mut at, mut comma)
+        json_write(v.r#value, "value", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPosixUser {
+    pub r#uid: i64,
+    pub r#gid: i64,
+    pub r#secondary_gids: Option<Vec<i64>> = .None,
+}
+
+impl std.Json for ModelPosixUser {
+    fn absent() -> ModelPosixUser fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPosixUser", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPosixUser fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPosixUser fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPosixUser {
+            r#uid: json_required<i64>(bytes, offsets, depth, "uid", start)?,
+            r#gid: json_required<i64>(bytes, offsets, depth, "gid", start)?,
+            r#secondary_gids: json_optional<Vec<i64>>(bytes, offsets, depth, "secondaryGids")?,
+        }
+    }
+    fn to_json(v: ModelPosixUser, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#uid, "uid", mut out, mut at, mut comma)
+        json_write(v.r#gid, "gid", mut out, mut at, mut comma)
+        json_write_some(v.r#secondary_gids, "secondaryGids", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelRootDirectory {
+    pub r#path: Option<str> = .None,
+    pub r#creation_permissions: Option<ModelCreationPermissions> = .None,
+}
+
+impl std.Json for ModelRootDirectory {
+    fn absent() -> ModelRootDirectory fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRootDirectory", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRootDirectory fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRootDirectory fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelRootDirectory {
+            r#path: json_optional<str>(bytes, offsets, depth, "path")?,
+            r#creation_permissions: json_optional<ModelCreationPermissions>(bytes, offsets, depth, "creationPermissions")?,
+        }
+    }
+    fn to_json(v: ModelRootDirectory, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#path, "path", mut out, mut at, mut comma)
+        json_write_some(v.r#creation_permissions, "creationPermissions", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCreationPermissions {
+    pub r#owner_uid: i64,
+    pub r#owner_gid: i64,
+    pub r#permissions: str,
+}
+
+impl std.Json for ModelCreationPermissions {
+    fn absent() -> ModelCreationPermissions fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreationPermissions", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreationPermissions fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreationPermissions fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreationPermissions {
+            r#owner_uid: json_required<i64>(bytes, offsets, depth, "ownerUid", start)?,
+            r#owner_gid: json_required<i64>(bytes, offsets, depth, "ownerGid", start)?,
+            r#permissions: json_required<str>(bytes, offsets, depth, "permissions", start)?,
+        }
+    }
+    fn to_json(v: ModelCreationPermissions, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#owner_uid, "ownerUid", mut out, mut at, mut comma)
+        json_write(v.r#owner_gid, "ownerGid", mut out, mut at, mut comma)
+        json_write(v.r#permissions, "permissions", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCreateAccessPointResponse {
+    pub r#access_point_arn: str,
+    pub r#access_point_id: str,
+    pub r#client_token: str,
+    pub r#file_system_id: str,
+    pub r#status: ModelLifeCycleState,
+    pub r#owner_id: str,
+    pub r#posix_user: Option<ModelPosixUser> = .None,
+    pub r#root_directory: Option<ModelRootDirectory> = .None,
+    pub r#tags: Option<Vec<ModelTag>> = .None,
+    pub r#name: Option<str> = .None,
+}
+
+impl std.Json for ModelCreateAccessPointResponse {
+    fn absent() -> ModelCreateAccessPointResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateAccessPointResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateAccessPointResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateAccessPointResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateAccessPointResponse {
+            r#access_point_arn: json_required<str>(bytes, offsets, depth, "accessPointArn", start)?,
+            r#access_point_id: json_required<str>(bytes, offsets, depth, "accessPointId", start)?,
+            r#client_token: json_required<str>(bytes, offsets, depth, "clientToken", start)?,
+            r#file_system_id: json_required<str>(bytes, offsets, depth, "fileSystemId", start)?,
+            r#status: json_required<ModelLifeCycleState>(bytes, offsets, depth, "status", start)?,
+            r#owner_id: json_required<str>(bytes, offsets, depth, "ownerId", start)?,
+            r#posix_user: json_optional<ModelPosixUser>(bytes, offsets, depth, "posixUser")?,
+            r#root_directory: json_optional<ModelRootDirectory>(bytes, offsets, depth, "rootDirectory")?,
+            r#tags: json_optional<Vec<ModelTag>>(bytes, offsets, depth, "tags")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+        }
+    }
+    fn to_json(v: ModelCreateAccessPointResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#access_point_arn, "accessPointArn", mut out, mut at, mut comma)
+        json_write(v.r#access_point_id, "accessPointId", mut out, mut at, mut comma)
+        json_write(v.r#client_token, "clientToken", mut out, mut at, mut comma)
+        json_write(v.r#file_system_id, "fileSystemId", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#owner_id, "ownerId", mut out, mut at, mut comma)
+        json_write_some(v.r#posix_user, "posixUser", mut out, mut at, mut comma)
+        json_write_some(v.r#root_directory, "rootDirectory", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "tags", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelLifeCycleState {
+    Available,
+    Creating,
+    Deleting,
+    Deleted,
+    Error,
+    Updating,
+    Misconfigured,
+    Unknown(str),
+}
+
+pub fn ModelLifeCycleState.wire(value: ModelLifeCycleState) -> str {
+    match value {
+        .Available => "available",
+        .Creating => "creating",
+        .Deleting => "deleting",
+        .Deleted => "deleted",
+        .Error => "error",
+        .Updating => "updating",
+        .Misconfigured => "misconfigured",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelLifeCycleState {
+    fn to_json(value: ModelLifeCycleState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelLifeCycleState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelLifeCycleState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelLifeCycleState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelLifeCycleState fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "available" => .Available,
+            "creating" => .Creating,
+            "deleting" => .Deleting,
+            "deleted" => .Deleted,
+            "error" => .Error,
+            "updating" => .Updating,
+            "misconfigured" => .Misconfigured,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCreateFileSystemResponse {
+    pub r#creation_time: Option<AwsTimestamp> = .None,
+    pub r#file_system_arn: Option<str> = .None,
+    pub r#file_system_id: Option<str> = .None,
+    pub r#bucket: Option<str> = .None,
+    pub r#prefix: Option<str> = .None,
+    pub r#client_token: Option<str> = .None,
+    pub r#kms_key_id: Option<str> = .None,
+    pub r#status: Option<ModelLifeCycleState> = .None,
+    pub r#status_message: Option<str> = .None,
+    pub r#role_arn: Option<str> = .None,
+    pub r#owner_id: Option<str> = .None,
+    pub r#tags: Option<Vec<ModelTag>> = .None,
+    pub r#name: Option<str> = .None,
+}
+
+impl std.Json for ModelCreateFileSystemResponse {
+    fn absent() -> ModelCreateFileSystemResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateFileSystemResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateFileSystemResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateFileSystemResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateFileSystemResponse {
+            r#creation_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "creationTime")?,
+            r#file_system_arn: json_optional<str>(bytes, offsets, depth, "fileSystemArn")?,
+            r#file_system_id: json_optional<str>(bytes, offsets, depth, "fileSystemId")?,
+            r#bucket: json_optional<str>(bytes, offsets, depth, "bucket")?,
+            r#prefix: json_optional<str>(bytes, offsets, depth, "prefix")?,
+            r#client_token: json_optional<str>(bytes, offsets, depth, "clientToken")?,
+            r#kms_key_id: json_optional<str>(bytes, offsets, depth, "kmsKeyId")?,
+            r#status: json_optional<ModelLifeCycleState>(bytes, offsets, depth, "status")?,
+            r#status_message: json_optional<str>(bytes, offsets, depth, "statusMessage")?,
+            r#role_arn: json_optional<str>(bytes, offsets, depth, "roleArn")?,
+            r#owner_id: json_optional<str>(bytes, offsets, depth, "ownerId")?,
+            r#tags: json_optional<Vec<ModelTag>>(bytes, offsets, depth, "tags")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+        }
+    }
+    fn to_json(v: ModelCreateFileSystemResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#creation_time, "creationTime", mut out, mut at, mut comma)
+        json_write_some(v.r#file_system_arn, "fileSystemArn", mut out, mut at, mut comma)
+        json_write_some(v.r#file_system_id, "fileSystemId", mut out, mut at, mut comma)
+        json_write_some(v.r#bucket, "bucket", mut out, mut at, mut comma)
+        json_write_some(v.r#prefix, "prefix", mut out, mut at, mut comma)
+        json_write_some(v.r#client_token, "clientToken", mut out, mut at, mut comma)
+        json_write_some(v.r#kms_key_id, "kmsKeyId", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#status_message, "statusMessage", mut out, mut at, mut comma)
+        json_write_some(v.r#role_arn, "roleArn", mut out, mut at, mut comma)
+        json_write_some(v.r#owner_id, "ownerId", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "tags", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelNetworkOrigin {
+    AwsNetwork,
+    ExternalNetwork,
+    Unknown(str),
+}
+
+pub fn ModelNetworkOrigin.wire(value: ModelNetworkOrigin) -> str {
+    match value {
+        .AwsNetwork => "AWS_NETWORK",
+        .ExternalNetwork => "EXTERNAL_NETWORK",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelNetworkOrigin {
+    fn to_json(value: ModelNetworkOrigin, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNetworkOrigin fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelNetworkOrigin fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNetworkOrigin", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNetworkOrigin fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "AWS_NETWORK" => .AwsNetwork,
+            "EXTERNAL_NETWORK" => .ExternalNetwork,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCreateMountSessionResponse {
+    pub r#file_system_id: Option<str> = .None,
+    pub r#preferred_availability_zone_id: Option<str> = .None,
+    pub r#endpoints: Option<Vec<ModelMountSessionEndpoint>> = .None,
+}
+
+impl std.Json for ModelCreateMountSessionResponse {
+    fn absent() -> ModelCreateMountSessionResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateMountSessionResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateMountSessionResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateMountSessionResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateMountSessionResponse {
+            r#file_system_id: json_optional<str>(bytes, offsets, depth, "fileSystemId")?,
+            r#preferred_availability_zone_id: json_optional<str>(bytes, offsets, depth, "preferredAvailabilityZoneId")?,
+            r#endpoints: json_optional<Vec<ModelMountSessionEndpoint>>(bytes, offsets, depth, "endpoints")?,
+        }
+    }
+    fn to_json(v: ModelCreateMountSessionResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#file_system_id, "fileSystemId", mut out, mut at, mut comma)
+        json_write_some(v.r#preferred_availability_zone_id, "preferredAvailabilityZoneId", mut out, mut at, mut comma)
+        json_write_some(v.r#endpoints, "endpoints", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMountSessionEndpoint {
+    pub r#availability_zone_id: Option<str> = .None,
+    pub r#ipv4_address: Option<str> = .None,
+    pub r#ipv6_address: Option<str> = .None,
+    pub r#port: Option<i32> = .None,
+    pub r#mount_token: Option<str> = .None,
+    pub r#issued_at: Option<AwsTimestamp> = .None,
+}
+
+impl std.Json for ModelMountSessionEndpoint {
+    fn absent() -> ModelMountSessionEndpoint fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMountSessionEndpoint", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMountSessionEndpoint fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMountSessionEndpoint fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMountSessionEndpoint {
+            r#availability_zone_id: json_optional<str>(bytes, offsets, depth, "availabilityZoneId")?,
+            r#ipv4_address: json_optional<str>(bytes, offsets, depth, "ipv4Address")?,
+            r#ipv6_address: json_optional<str>(bytes, offsets, depth, "ipv6Address")?,
+            r#port: json_optional<i32>(bytes, offsets, depth, "port")?,
+            r#mount_token: json_optional<str>(bytes, offsets, depth, "mountToken")?,
+            r#issued_at: json_optional<AwsTimestamp>(bytes, offsets, depth, "issuedAt")?,
+        }
+    }
+    fn to_json(v: ModelMountSessionEndpoint, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#availability_zone_id, "availabilityZoneId", mut out, mut at, mut comma)
+        json_write_some(v.r#ipv4_address, "ipv4Address", mut out, mut at, mut comma)
+        json_write_some(v.r#ipv6_address, "ipv6Address", mut out, mut at, mut comma)
+        json_write_some(v.r#port, "port", mut out, mut at, mut comma)
+        json_write_some(v.r#mount_token, "mountToken", mut out, mut at, mut comma)
+        json_write_some(v.r#issued_at, "issuedAt", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelIpAddressType {
+    Ipv4Only,
+    Ipv6Only,
+    DualStack,
+    Unknown(str),
+}
+
+pub fn ModelIpAddressType.wire(value: ModelIpAddressType) -> str {
+    match value {
+        .Ipv4Only => "IPV4_ONLY",
+        .Ipv6Only => "IPV6_ONLY",
+        .DualStack => "DUAL_STACK",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelIpAddressType {
+    fn to_json(value: ModelIpAddressType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelIpAddressType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelIpAddressType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelIpAddressType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelIpAddressType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "IPV4_ONLY" => .Ipv4Only,
+            "IPV6_ONLY" => .Ipv6Only,
+            "DUAL_STACK" => .DualStack,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCreateMountTargetResponse {
+    pub r#availability_zone_id: Option<str> = .None,
+    pub r#owner_id: str,
+    pub r#mount_target_id: str,
+    pub r#file_system_id: Option<str> = .None,
+    pub r#subnet_id: str,
+    pub r#ipv4_address: Option<str> = .None,
+    pub r#ipv6_address: Option<str> = .None,
+    pub r#network_interface_id: Option<str> = .None,
+    pub r#vpc_id: Option<str> = .None,
+    pub r#security_groups: Option<Vec<str>> = .None,
+    pub r#status: Option<ModelLifeCycleState> = .None,
+    pub r#status_message: Option<str> = .None,
+}
+
+impl std.Json for ModelCreateMountTargetResponse {
+    fn absent() -> ModelCreateMountTargetResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateMountTargetResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateMountTargetResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateMountTargetResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateMountTargetResponse {
+            r#availability_zone_id: json_optional<str>(bytes, offsets, depth, "availabilityZoneId")?,
+            r#owner_id: json_required<str>(bytes, offsets, depth, "ownerId", start)?,
+            r#mount_target_id: json_required<str>(bytes, offsets, depth, "mountTargetId", start)?,
+            r#file_system_id: json_optional<str>(bytes, offsets, depth, "fileSystemId")?,
+            r#subnet_id: json_required<str>(bytes, offsets, depth, "subnetId", start)?,
+            r#ipv4_address: json_optional<str>(bytes, offsets, depth, "ipv4Address")?,
+            r#ipv6_address: json_optional<str>(bytes, offsets, depth, "ipv6Address")?,
+            r#network_interface_id: json_optional<str>(bytes, offsets, depth, "networkInterfaceId")?,
+            r#vpc_id: json_optional<str>(bytes, offsets, depth, "vpcId")?,
+            r#security_groups: json_optional<Vec<str>>(bytes, offsets, depth, "securityGroups")?,
+            r#status: json_optional<ModelLifeCycleState>(bytes, offsets, depth, "status")?,
+            r#status_message: json_optional<str>(bytes, offsets, depth, "statusMessage")?,
+        }
+    }
+    fn to_json(v: ModelCreateMountTargetResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#availability_zone_id, "availabilityZoneId", mut out, mut at, mut comma)
+        json_write(v.r#owner_id, "ownerId", mut out, mut at, mut comma)
+        json_write(v.r#mount_target_id, "mountTargetId", mut out, mut at, mut comma)
+        json_write_some(v.r#file_system_id, "fileSystemId", mut out, mut at, mut comma)
+        json_write(v.r#subnet_id, "subnetId", mut out, mut at, mut comma)
+        json_write_some(v.r#ipv4_address, "ipv4Address", mut out, mut at, mut comma)
+        json_write_some(v.r#ipv6_address, "ipv6Address", mut out, mut at, mut comma)
+        json_write_some(v.r#network_interface_id, "networkInterfaceId", mut out, mut at, mut comma)
+        json_write_some(v.r#vpc_id, "vpcId", mut out, mut at, mut comma)
+        json_write_some(v.r#security_groups, "securityGroups", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#status_message, "statusMessage", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteAccessPointResponse {
+}
+
+impl std.Json for ModelDeleteAccessPointResponse {
+    fn absent() -> ModelDeleteAccessPointResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteAccessPointResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteAccessPointResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteAccessPointResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteAccessPointResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteAccessPointResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteFileSystemResponse {
+}
+
+impl std.Json for ModelDeleteFileSystemResponse {
+    fn absent() -> ModelDeleteFileSystemResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteFileSystemResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteFileSystemResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteFileSystemResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteFileSystemResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteFileSystemResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteFileSystemPolicyResponse {
+}
+
+impl std.Json for ModelDeleteFileSystemPolicyResponse {
+    fn absent() -> ModelDeleteFileSystemPolicyResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteFileSystemPolicyResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteFileSystemPolicyResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteFileSystemPolicyResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteFileSystemPolicyResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteFileSystemPolicyResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteMountTargetResponse {
+}
+
+impl std.Json for ModelDeleteMountTargetResponse {
+    fn absent() -> ModelDeleteMountTargetResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteMountTargetResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteMountTargetResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteMountTargetResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteMountTargetResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteMountTargetResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetAccessPointResponse {
+    pub r#access_point_arn: str,
+    pub r#access_point_id: str,
+    pub r#client_token: str,
+    pub r#file_system_id: str,
+    pub r#status: ModelLifeCycleState,
+    pub r#owner_id: str,
+    pub r#posix_user: Option<ModelPosixUser> = .None,
+    pub r#root_directory: Option<ModelRootDirectory> = .None,
+    pub r#tags: Option<Vec<ModelTag>> = .None,
+    pub r#name: Option<str> = .None,
+}
+
+impl std.Json for ModelGetAccessPointResponse {
+    fn absent() -> ModelGetAccessPointResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetAccessPointResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetAccessPointResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetAccessPointResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetAccessPointResponse {
+            r#access_point_arn: json_required<str>(bytes, offsets, depth, "accessPointArn", start)?,
+            r#access_point_id: json_required<str>(bytes, offsets, depth, "accessPointId", start)?,
+            r#client_token: json_required<str>(bytes, offsets, depth, "clientToken", start)?,
+            r#file_system_id: json_required<str>(bytes, offsets, depth, "fileSystemId", start)?,
+            r#status: json_required<ModelLifeCycleState>(bytes, offsets, depth, "status", start)?,
+            r#owner_id: json_required<str>(bytes, offsets, depth, "ownerId", start)?,
+            r#posix_user: json_optional<ModelPosixUser>(bytes, offsets, depth, "posixUser")?,
+            r#root_directory: json_optional<ModelRootDirectory>(bytes, offsets, depth, "rootDirectory")?,
+            r#tags: json_optional<Vec<ModelTag>>(bytes, offsets, depth, "tags")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+        }
+    }
+    fn to_json(v: ModelGetAccessPointResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#access_point_arn, "accessPointArn", mut out, mut at, mut comma)
+        json_write(v.r#access_point_id, "accessPointId", mut out, mut at, mut comma)
+        json_write(v.r#client_token, "clientToken", mut out, mut at, mut comma)
+        json_write(v.r#file_system_id, "fileSystemId", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#owner_id, "ownerId", mut out, mut at, mut comma)
+        json_write_some(v.r#posix_user, "posixUser", mut out, mut at, mut comma)
+        json_write_some(v.r#root_directory, "rootDirectory", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "tags", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetFileSystemResponse {
+    pub r#creation_time: Option<AwsTimestamp> = .None,
+    pub r#file_system_arn: Option<str> = .None,
+    pub r#file_system_id: Option<str> = .None,
+    pub r#bucket: Option<str> = .None,
+    pub r#prefix: Option<str> = .None,
+    pub r#client_token: Option<str> = .None,
+    pub r#kms_key_id: Option<str> = .None,
+    pub r#status: Option<ModelLifeCycleState> = .None,
+    pub r#status_message: Option<str> = .None,
+    pub r#role_arn: Option<str> = .None,
+    pub r#owner_id: Option<str> = .None,
+    pub r#tags: Option<Vec<ModelTag>> = .None,
+    pub r#name: Option<str> = .None,
+}
+
+impl std.Json for ModelGetFileSystemResponse {
+    fn absent() -> ModelGetFileSystemResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetFileSystemResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetFileSystemResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetFileSystemResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetFileSystemResponse {
+            r#creation_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "creationTime")?,
+            r#file_system_arn: json_optional<str>(bytes, offsets, depth, "fileSystemArn")?,
+            r#file_system_id: json_optional<str>(bytes, offsets, depth, "fileSystemId")?,
+            r#bucket: json_optional<str>(bytes, offsets, depth, "bucket")?,
+            r#prefix: json_optional<str>(bytes, offsets, depth, "prefix")?,
+            r#client_token: json_optional<str>(bytes, offsets, depth, "clientToken")?,
+            r#kms_key_id: json_optional<str>(bytes, offsets, depth, "kmsKeyId")?,
+            r#status: json_optional<ModelLifeCycleState>(bytes, offsets, depth, "status")?,
+            r#status_message: json_optional<str>(bytes, offsets, depth, "statusMessage")?,
+            r#role_arn: json_optional<str>(bytes, offsets, depth, "roleArn")?,
+            r#owner_id: json_optional<str>(bytes, offsets, depth, "ownerId")?,
+            r#tags: json_optional<Vec<ModelTag>>(bytes, offsets, depth, "tags")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+        }
+    }
+    fn to_json(v: ModelGetFileSystemResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#creation_time, "creationTime", mut out, mut at, mut comma)
+        json_write_some(v.r#file_system_arn, "fileSystemArn", mut out, mut at, mut comma)
+        json_write_some(v.r#file_system_id, "fileSystemId", mut out, mut at, mut comma)
+        json_write_some(v.r#bucket, "bucket", mut out, mut at, mut comma)
+        json_write_some(v.r#prefix, "prefix", mut out, mut at, mut comma)
+        json_write_some(v.r#client_token, "clientToken", mut out, mut at, mut comma)
+        json_write_some(v.r#kms_key_id, "kmsKeyId", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#status_message, "statusMessage", mut out, mut at, mut comma)
+        json_write_some(v.r#role_arn, "roleArn", mut out, mut at, mut comma)
+        json_write_some(v.r#owner_id, "ownerId", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "tags", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetFileSystemPolicyResponse {
+    pub r#file_system_id: str,
+    pub r#policy: str,
+}
+
+impl std.Json for ModelGetFileSystemPolicyResponse {
+    fn absent() -> ModelGetFileSystemPolicyResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetFileSystemPolicyResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetFileSystemPolicyResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetFileSystemPolicyResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetFileSystemPolicyResponse {
+            r#file_system_id: json_required<str>(bytes, offsets, depth, "fileSystemId", start)?,
+            r#policy: json_required<str>(bytes, offsets, depth, "policy", start)?,
+        }
+    }
+    fn to_json(v: ModelGetFileSystemPolicyResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#file_system_id, "fileSystemId", mut out, mut at, mut comma)
+        json_write(v.r#policy, "policy", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetMountTargetResponse {
+    pub r#availability_zone_id: Option<str> = .None,
+    pub r#owner_id: str,
+    pub r#mount_target_id: str,
+    pub r#file_system_id: Option<str> = .None,
+    pub r#subnet_id: str,
+    pub r#ipv4_address: Option<str> = .None,
+    pub r#ipv6_address: Option<str> = .None,
+    pub r#network_interface_id: Option<str> = .None,
+    pub r#vpc_id: Option<str> = .None,
+    pub r#security_groups: Option<Vec<str>> = .None,
+    pub r#status: Option<ModelLifeCycleState> = .None,
+    pub r#status_message: Option<str> = .None,
+}
+
+impl std.Json for ModelGetMountTargetResponse {
+    fn absent() -> ModelGetMountTargetResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetMountTargetResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetMountTargetResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetMountTargetResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetMountTargetResponse {
+            r#availability_zone_id: json_optional<str>(bytes, offsets, depth, "availabilityZoneId")?,
+            r#owner_id: json_required<str>(bytes, offsets, depth, "ownerId", start)?,
+            r#mount_target_id: json_required<str>(bytes, offsets, depth, "mountTargetId", start)?,
+            r#file_system_id: json_optional<str>(bytes, offsets, depth, "fileSystemId")?,
+            r#subnet_id: json_required<str>(bytes, offsets, depth, "subnetId", start)?,
+            r#ipv4_address: json_optional<str>(bytes, offsets, depth, "ipv4Address")?,
+            r#ipv6_address: json_optional<str>(bytes, offsets, depth, "ipv6Address")?,
+            r#network_interface_id: json_optional<str>(bytes, offsets, depth, "networkInterfaceId")?,
+            r#vpc_id: json_optional<str>(bytes, offsets, depth, "vpcId")?,
+            r#security_groups: json_optional<Vec<str>>(bytes, offsets, depth, "securityGroups")?,
+            r#status: json_optional<ModelLifeCycleState>(bytes, offsets, depth, "status")?,
+            r#status_message: json_optional<str>(bytes, offsets, depth, "statusMessage")?,
+        }
+    }
+    fn to_json(v: ModelGetMountTargetResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#availability_zone_id, "availabilityZoneId", mut out, mut at, mut comma)
+        json_write(v.r#owner_id, "ownerId", mut out, mut at, mut comma)
+        json_write(v.r#mount_target_id, "mountTargetId", mut out, mut at, mut comma)
+        json_write_some(v.r#file_system_id, "fileSystemId", mut out, mut at, mut comma)
+        json_write(v.r#subnet_id, "subnetId", mut out, mut at, mut comma)
+        json_write_some(v.r#ipv4_address, "ipv4Address", mut out, mut at, mut comma)
+        json_write_some(v.r#ipv6_address, "ipv6Address", mut out, mut at, mut comma)
+        json_write_some(v.r#network_interface_id, "networkInterfaceId", mut out, mut at, mut comma)
+        json_write_some(v.r#vpc_id, "vpcId", mut out, mut at, mut comma)
+        json_write_some(v.r#security_groups, "securityGroups", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#status_message, "statusMessage", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetSynchronizationConfigurationResponse {
+    pub r#latest_version_number: Option<i32> = .None,
+    pub r#import_data_rules: Vec<ModelImportDataRule>,
+    pub r#expiration_data_rules: Vec<ModelExpirationDataRule>,
+}
+
+impl std.Json for ModelGetSynchronizationConfigurationResponse {
+    fn absent() -> ModelGetSynchronizationConfigurationResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetSynchronizationConfigurationResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetSynchronizationConfigurationResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetSynchronizationConfigurationResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetSynchronizationConfigurationResponse {
+            r#latest_version_number: json_optional<i32>(bytes, offsets, depth, "latestVersionNumber")?,
+            r#import_data_rules: json_required<Vec<ModelImportDataRule>>(bytes, offsets, depth, "importDataRules", start)?,
+            r#expiration_data_rules: json_required<Vec<ModelExpirationDataRule>>(bytes, offsets, depth, "expirationDataRules", start)?,
+        }
+    }
+    fn to_json(v: ModelGetSynchronizationConfigurationResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#latest_version_number, "latestVersionNumber", mut out, mut at, mut comma)
+        json_write(v.r#import_data_rules, "importDataRules", mut out, mut at, mut comma)
+        json_write(v.r#expiration_data_rules, "expirationDataRules", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelImportDataRule {
+    pub r#prefix: str,
+    pub r#trigger: ModelImportTrigger,
+    pub r#size_less_than: i64,
+}
+
+impl std.Json for ModelImportDataRule {
+    fn absent() -> ModelImportDataRule fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelImportDataRule", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelImportDataRule fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelImportDataRule fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelImportDataRule {
+            r#prefix: json_required<str>(bytes, offsets, depth, "prefix", start)?,
+            r#trigger: json_required<ModelImportTrigger>(bytes, offsets, depth, "trigger", start)?,
+            r#size_less_than: json_required<i64>(bytes, offsets, depth, "sizeLessThan", start)?,
+        }
+    }
+    fn to_json(v: ModelImportDataRule, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#prefix, "prefix", mut out, mut at, mut comma)
+        json_write(v.r#trigger, "trigger", mut out, mut at, mut comma)
+        json_write(v.r#size_less_than, "sizeLessThan", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelImportTrigger {
+    OnDirectoryFirstAccess,
+    OnFileAccess,
+    Unknown(str),
+}
+
+pub fn ModelImportTrigger.wire(value: ModelImportTrigger) -> str {
+    match value {
+        .OnDirectoryFirstAccess => "ON_DIRECTORY_FIRST_ACCESS",
+        .OnFileAccess => "ON_FILE_ACCESS",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelImportTrigger {
+    fn to_json(value: ModelImportTrigger, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelImportTrigger fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelImportTrigger fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelImportTrigger", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelImportTrigger fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "ON_DIRECTORY_FIRST_ACCESS" => .OnDirectoryFirstAccess,
+            "ON_FILE_ACCESS" => .OnFileAccess,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelExpirationDataRule {
+    pub r#days_after_last_access: i32,
+}
+
+impl std.Json for ModelExpirationDataRule {
+    fn absent() -> ModelExpirationDataRule fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelExpirationDataRule", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelExpirationDataRule fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelExpirationDataRule fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelExpirationDataRule {
+            r#days_after_last_access: json_required<i32>(bytes, offsets, depth, "daysAfterLastAccess", start)?,
+        }
+    }
+    fn to_json(v: ModelExpirationDataRule, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#days_after_last_access, "daysAfterLastAccess", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListAccessPointsResponse {
+    pub r#next_token: Option<str> = .None,
+    pub r#access_points: Vec<ModelListAccessPointsDescription>,
+}
+
+impl std.Json for ModelListAccessPointsResponse {
+    fn absent() -> ModelListAccessPointsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListAccessPointsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListAccessPointsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListAccessPointsResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListAccessPointsResponse {
+            r#next_token: json_optional<str>(bytes, offsets, depth, "nextToken")?,
+            r#access_points: json_required<Vec<ModelListAccessPointsDescription>>(bytes, offsets, depth, "accessPoints", start)?,
+        }
+    }
+    fn to_json(v: ModelListAccessPointsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#next_token, "nextToken", mut out, mut at, mut comma)
+        json_write(v.r#access_points, "accessPoints", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListAccessPointsDescription {
+    pub r#access_point_arn: str,
+    pub r#access_point_id: str,
+    pub r#file_system_id: str,
+    pub r#status: ModelLifeCycleState,
+    pub r#owner_id: str,
+    pub r#posix_user: Option<ModelPosixUser> = .None,
+    pub r#root_directory: Option<ModelRootDirectory> = .None,
+    pub r#name: Option<str> = .None,
+}
+
+impl std.Json for ModelListAccessPointsDescription {
+    fn absent() -> ModelListAccessPointsDescription fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListAccessPointsDescription", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListAccessPointsDescription fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListAccessPointsDescription fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListAccessPointsDescription {
+            r#access_point_arn: json_required<str>(bytes, offsets, depth, "accessPointArn", start)?,
+            r#access_point_id: json_required<str>(bytes, offsets, depth, "accessPointId", start)?,
+            r#file_system_id: json_required<str>(bytes, offsets, depth, "fileSystemId", start)?,
+            r#status: json_required<ModelLifeCycleState>(bytes, offsets, depth, "status", start)?,
+            r#owner_id: json_required<str>(bytes, offsets, depth, "ownerId", start)?,
+            r#posix_user: json_optional<ModelPosixUser>(bytes, offsets, depth, "posixUser")?,
+            r#root_directory: json_optional<ModelRootDirectory>(bytes, offsets, depth, "rootDirectory")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+        }
+    }
+    fn to_json(v: ModelListAccessPointsDescription, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#access_point_arn, "accessPointArn", mut out, mut at, mut comma)
+        json_write(v.r#access_point_id, "accessPointId", mut out, mut at, mut comma)
+        json_write(v.r#file_system_id, "fileSystemId", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#owner_id, "ownerId", mut out, mut at, mut comma)
+        json_write_some(v.r#posix_user, "posixUser", mut out, mut at, mut comma)
+        json_write_some(v.r#root_directory, "rootDirectory", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListFileSystemsResponse {
+    pub r#next_token: Option<str> = .None,
+    pub r#file_systems: Vec<ModelListFileSystemsDescription>,
+}
+
+impl std.Json for ModelListFileSystemsResponse {
+    fn absent() -> ModelListFileSystemsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListFileSystemsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListFileSystemsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListFileSystemsResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListFileSystemsResponse {
+            r#next_token: json_optional<str>(bytes, offsets, depth, "nextToken")?,
+            r#file_systems: json_required<Vec<ModelListFileSystemsDescription>>(bytes, offsets, depth, "fileSystems", start)?,
+        }
+    }
+    fn to_json(v: ModelListFileSystemsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#next_token, "nextToken", mut out, mut at, mut comma)
+        json_write(v.r#file_systems, "fileSystems", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListFileSystemsDescription {
+    pub r#creation_time: AwsTimestamp,
+    pub r#file_system_arn: str,
+    pub r#file_system_id: str,
+    pub r#name: Option<str> = .None,
+    pub r#bucket: str,
+    pub r#status: ModelLifeCycleState,
+    pub r#status_message: Option<str> = .None,
+    pub r#role_arn: str,
+    pub r#owner_id: str,
+}
+
+impl std.Json for ModelListFileSystemsDescription {
+    fn absent() -> ModelListFileSystemsDescription fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListFileSystemsDescription", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListFileSystemsDescription fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListFileSystemsDescription fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListFileSystemsDescription {
+            r#creation_time: json_required<AwsTimestamp>(bytes, offsets, depth, "creationTime", start)?,
+            r#file_system_arn: json_required<str>(bytes, offsets, depth, "fileSystemArn", start)?,
+            r#file_system_id: json_required<str>(bytes, offsets, depth, "fileSystemId", start)?,
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#bucket: json_required<str>(bytes, offsets, depth, "bucket", start)?,
+            r#status: json_required<ModelLifeCycleState>(bytes, offsets, depth, "status", start)?,
+            r#status_message: json_optional<str>(bytes, offsets, depth, "statusMessage")?,
+            r#role_arn: json_required<str>(bytes, offsets, depth, "roleArn", start)?,
+            r#owner_id: json_required<str>(bytes, offsets, depth, "ownerId", start)?,
+        }
+    }
+    fn to_json(v: ModelListFileSystemsDescription, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#creation_time, "creationTime", mut out, mut at, mut comma)
+        json_write(v.r#file_system_arn, "fileSystemArn", mut out, mut at, mut comma)
+        json_write(v.r#file_system_id, "fileSystemId", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#bucket, "bucket", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#status_message, "statusMessage", mut out, mut at, mut comma)
+        json_write(v.r#role_arn, "roleArn", mut out, mut at, mut comma)
+        json_write(v.r#owner_id, "ownerId", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListMountTargetsResponse {
+    pub r#next_token: Option<str> = .None,
+    pub r#mount_targets: Vec<ModelListMountTargetsDescription>,
+}
+
+impl std.Json for ModelListMountTargetsResponse {
+    fn absent() -> ModelListMountTargetsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListMountTargetsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListMountTargetsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListMountTargetsResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListMountTargetsResponse {
+            r#next_token: json_optional<str>(bytes, offsets, depth, "nextToken")?,
+            r#mount_targets: json_required<Vec<ModelListMountTargetsDescription>>(bytes, offsets, depth, "mountTargets", start)?,
+        }
+    }
+    fn to_json(v: ModelListMountTargetsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#next_token, "nextToken", mut out, mut at, mut comma)
+        json_write(v.r#mount_targets, "mountTargets", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListMountTargetsDescription {
+    pub r#availability_zone_id: Option<str> = .None,
+    pub r#file_system_id: Option<str> = .None,
+    pub r#ipv4_address: Option<str> = .None,
+    pub r#ipv6_address: Option<str> = .None,
+    pub r#status: Option<ModelLifeCycleState> = .None,
+    pub r#status_message: Option<str> = .None,
+    pub r#mount_target_id: str,
+    pub r#network_interface_id: Option<str> = .None,
+    pub r#owner_id: str,
+    pub r#subnet_id: str,
+    pub r#vpc_id: Option<str> = .None,
+}
+
+impl std.Json for ModelListMountTargetsDescription {
+    fn absent() -> ModelListMountTargetsDescription fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListMountTargetsDescription", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListMountTargetsDescription fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListMountTargetsDescription fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListMountTargetsDescription {
+            r#availability_zone_id: json_optional<str>(bytes, offsets, depth, "availabilityZoneId")?,
+            r#file_system_id: json_optional<str>(bytes, offsets, depth, "fileSystemId")?,
+            r#ipv4_address: json_optional<str>(bytes, offsets, depth, "ipv4Address")?,
+            r#ipv6_address: json_optional<str>(bytes, offsets, depth, "ipv6Address")?,
+            r#status: json_optional<ModelLifeCycleState>(bytes, offsets, depth, "status")?,
+            r#status_message: json_optional<str>(bytes, offsets, depth, "statusMessage")?,
+            r#mount_target_id: json_required<str>(bytes, offsets, depth, "mountTargetId", start)?,
+            r#network_interface_id: json_optional<str>(bytes, offsets, depth, "networkInterfaceId")?,
+            r#owner_id: json_required<str>(bytes, offsets, depth, "ownerId", start)?,
+            r#subnet_id: json_required<str>(bytes, offsets, depth, "subnetId", start)?,
+            r#vpc_id: json_optional<str>(bytes, offsets, depth, "vpcId")?,
+        }
+    }
+    fn to_json(v: ModelListMountTargetsDescription, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#availability_zone_id, "availabilityZoneId", mut out, mut at, mut comma)
+        json_write_some(v.r#file_system_id, "fileSystemId", mut out, mut at, mut comma)
+        json_write_some(v.r#ipv4_address, "ipv4Address", mut out, mut at, mut comma)
+        json_write_some(v.r#ipv6_address, "ipv6Address", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#status_message, "statusMessage", mut out, mut at, mut comma)
+        json_write(v.r#mount_target_id, "mountTargetId", mut out, mut at, mut comma)
+        json_write_some(v.r#network_interface_id, "networkInterfaceId", mut out, mut at, mut comma)
+        json_write(v.r#owner_id, "ownerId", mut out, mut at, mut comma)
+        json_write(v.r#subnet_id, "subnetId", mut out, mut at, mut comma)
+        json_write_some(v.r#vpc_id, "vpcId", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListTagsForResourceResponse {
+    pub r#tags: Option<Vec<ModelTag>> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+impl std.Json for ModelListTagsForResourceResponse {
+    fn absent() -> ModelListTagsForResourceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListTagsForResourceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListTagsForResourceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListTagsForResourceResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListTagsForResourceResponse {
+            r#tags: json_optional<Vec<ModelTag>>(bytes, offsets, depth, "tags")?,
+            r#next_token: json_optional<str>(bytes, offsets, depth, "nextToken")?,
+        }
+    }
+    fn to_json(v: ModelListTagsForResourceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#tags, "tags", mut out, mut at, mut comma)
+        json_write_some(v.r#next_token, "nextToken", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPutFileSystemPolicyResponse {
+}
+
+impl std.Json for ModelPutFileSystemPolicyResponse {
+    fn absent() -> ModelPutFileSystemPolicyResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPutFileSystemPolicyResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPutFileSystemPolicyResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPutFileSystemPolicyResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelPutFileSystemPolicyResponse {
+        }
+    }
+    fn to_json(v: ModelPutFileSystemPolicyResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPutSynchronizationConfigurationResponse {
+}
+
+impl std.Json for ModelPutSynchronizationConfigurationResponse {
+    fn absent() -> ModelPutSynchronizationConfigurationResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPutSynchronizationConfigurationResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPutSynchronizationConfigurationResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPutSynchronizationConfigurationResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelPutSynchronizationConfigurationResponse {
+        }
+    }
+    fn to_json(v: ModelPutSynchronizationConfigurationResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTagResourceResponse {
+}
+
+impl std.Json for ModelTagResourceResponse {
+    fn absent() -> ModelTagResourceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTagResourceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTagResourceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTagResourceResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelTagResourceResponse {
+        }
+    }
+    fn to_json(v: ModelTagResourceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUntagResourceResponse {
+}
+
+impl std.Json for ModelUntagResourceResponse {
+    fn absent() -> ModelUntagResourceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUntagResourceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUntagResourceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUntagResourceResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelUntagResourceResponse {
+        }
+    }
+    fn to_json(v: ModelUntagResourceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateMountTargetResponse {
+    pub r#availability_zone_id: Option<str> = .None,
+    pub r#owner_id: str,
+    pub r#mount_target_id: str,
+    pub r#file_system_id: Option<str> = .None,
+    pub r#subnet_id: str,
+    pub r#ipv4_address: Option<str> = .None,
+    pub r#ipv6_address: Option<str> = .None,
+    pub r#network_interface_id: Option<str> = .None,
+    pub r#vpc_id: Option<str> = .None,
+    pub r#security_groups: Option<Vec<str>> = .None,
+    pub r#status: Option<ModelLifeCycleState> = .None,
+    pub r#status_message: Option<str> = .None,
+}
+
+impl std.Json for ModelUpdateMountTargetResponse {
+    fn absent() -> ModelUpdateMountTargetResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateMountTargetResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateMountTargetResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateMountTargetResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateMountTargetResponse {
+            r#availability_zone_id: json_optional<str>(bytes, offsets, depth, "availabilityZoneId")?,
+            r#owner_id: json_required<str>(bytes, offsets, depth, "ownerId", start)?,
+            r#mount_target_id: json_required<str>(bytes, offsets, depth, "mountTargetId", start)?,
+            r#file_system_id: json_optional<str>(bytes, offsets, depth, "fileSystemId")?,
+            r#subnet_id: json_required<str>(bytes, offsets, depth, "subnetId", start)?,
+            r#ipv4_address: json_optional<str>(bytes, offsets, depth, "ipv4Address")?,
+            r#ipv6_address: json_optional<str>(bytes, offsets, depth, "ipv6Address")?,
+            r#network_interface_id: json_optional<str>(bytes, offsets, depth, "networkInterfaceId")?,
+            r#vpc_id: json_optional<str>(bytes, offsets, depth, "vpcId")?,
+            r#security_groups: json_optional<Vec<str>>(bytes, offsets, depth, "securityGroups")?,
+            r#status: json_optional<ModelLifeCycleState>(bytes, offsets, depth, "status")?,
+            r#status_message: json_optional<str>(bytes, offsets, depth, "statusMessage")?,
+        }
+    }
+    fn to_json(v: ModelUpdateMountTargetResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#availability_zone_id, "availabilityZoneId", mut out, mut at, mut comma)
+        json_write(v.r#owner_id, "ownerId", mut out, mut at, mut comma)
+        json_write(v.r#mount_target_id, "mountTargetId", mut out, mut at, mut comma)
+        json_write_some(v.r#file_system_id, "fileSystemId", mut out, mut at, mut comma)
+        json_write(v.r#subnet_id, "subnetId", mut out, mut at, mut comma)
+        json_write_some(v.r#ipv4_address, "ipv4Address", mut out, mut at, mut comma)
+        json_write_some(v.r#ipv6_address, "ipv6Address", mut out, mut at, mut comma)
+        json_write_some(v.r#network_interface_id, "networkInterfaceId", mut out, mut at, mut comma)
+        json_write_some(v.r#vpc_id, "vpcId", mut out, mut at, mut comma)
+        json_write_some(v.r#security_groups, "securityGroups", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#status_message, "statusMessage", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// PUT /access-points
+pub struct CreateAccessPointRequest {
+    pub r#client_token: str,
+    pub r#tags: Option<Vec<ModelTag>> = .None,
+    pub r#file_system_id: str,
+    pub r#posix_user: Option<ModelPosixUser> = .None,
+    pub r#root_directory: Option<ModelRootDirectory> = .None,
+}
+
+pub fn prepare_create_access_point(input: CreateAccessPointRequest) -> Request {
+    let path = "/access-points"
+    let body = "{"
+    add_member(mut body, "clientToken", std.json.encode(input.r#client_token))
+    if input.r#tags is .Some(v) { add_member(mut body, "tags", std.json.encode(v)) }
+    add_member(mut body, "fileSystemId", std.json.encode(input.r#file_system_id))
+    if input.r#posix_user is .Some(v) { add_member(mut body, "posixUser", std.json.encode(v)) }
+    if input.r#root_directory is .Some(v) { add_member(mut body, "rootDirectory", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateAccessPointError { ConflictException, InternalServerException, ResourceNotFoundException, ServiceQuotaExceededException, ValidationException, ThrottlingException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3files.createAccessPoint (PUT /access-points)
+pub fn r#create_access_point(client: AwsClient, input: CreateAccessPointRequest) -> ModelCreateAccessPointResponse
+    needs { Transport, std.sys.Clock } fails { CreateAccessPointError } {
+    let req = prepare_create_access_point(input)
+    let res = match (try aws_rest_send(client, "s3files", "PUT", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCreateAccessPointResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /file-systems
+pub struct CreateFileSystemRequest {
+    pub r#bucket: str,
+    pub r#prefix: Option<str> = .None,
+    pub r#client_token: str,
+    pub r#kms_key_id: Option<str> = .None,
+    pub r#role_arn: str,
+    pub r#tags: Option<Vec<ModelTag>> = .None,
+    pub r#accept_bucket_warning: Option<bool> = .None,
+}
+
+pub fn prepare_create_file_system(input: CreateFileSystemRequest) -> Request {
+    let path = "/file-systems"
+    let body = "{"
+    add_member(mut body, "bucket", std.json.encode(input.r#bucket))
+    if input.r#prefix is .Some(v) { add_member(mut body, "prefix", std.json.encode(v)) }
+    add_member(mut body, "clientToken", std.json.encode(input.r#client_token))
+    if input.r#kms_key_id is .Some(v) { add_member(mut body, "kmsKeyId", std.json.encode(v)) }
+    add_member(mut body, "roleArn", std.json.encode(input.r#role_arn))
+    if input.r#tags is .Some(v) { add_member(mut body, "tags", std.json.encode(v)) }
+    if input.r#accept_bucket_warning is .Some(v) { add_member(mut body, "acceptBucketWarning", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateFileSystemError { ConflictException, InternalServerException, ResourceNotFoundException, ServiceQuotaExceededException, ValidationException, ThrottlingException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3files.createFileSystem (PUT /file-systems)
+pub fn r#create_file_system(client: AwsClient, input: CreateFileSystemRequest) -> ModelCreateFileSystemResponse
+    needs { Transport, std.sys.Clock } fails { CreateFileSystemError } {
+    let req = prepare_create_file_system(input)
+    let res = match (try aws_rest_send(client, "s3files", "PUT", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCreateFileSystemResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /file-systems/{fileSystemId}/mount-sessions
+pub struct CreateMountSessionRequest {
+    pub r#file_system_id: str,
+    pub r#preferred_availability_zone_id: Option<str> = .None,
+    pub r#network_origin: Option<ModelNetworkOrigin> = .None,
+}
+
+pub fn prepare_create_mount_session(input: CreateMountSessionRequest) -> Request fails { TransportError } {
+    let path = "/file-systems/{fileSystemId}/mount-sessions"
+    if input.r#file_system_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{fileSystemId}", escape(input.r#file_system_id))
+    let body = "{"
+    if input.r#preferred_availability_zone_id is .Some(v) { add_member(mut body, "preferredAvailabilityZoneId", std.json.encode(v)) }
+    if input.r#network_origin is .Some(v) { add_member(mut body, "networkOrigin", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateMountSessionError { ConflictException, InternalServerException, ResourceNotFoundException, ValidationException, ThrottlingException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3files.createMountSession (POST /file-systems/{fileSystemId}/mount-sessions)
+pub fn r#create_mount_session(client: AwsClient, input: CreateMountSessionRequest) -> ModelCreateMountSessionResponse
+    needs { Transport, std.sys.Clock } fails { CreateMountSessionError } {
+    let req = match (try prepare_create_mount_session(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "s3files", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCreateMountSessionResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /mount-targets
+pub struct CreateMountTargetRequest {
+    pub r#file_system_id: str,
+    pub r#subnet_id: str,
+    pub r#ipv4_address: Option<str> = .None,
+    pub r#ipv6_address: Option<str> = .None,
+    pub r#ip_address_type: Option<ModelIpAddressType> = .None,
+    pub r#security_groups: Option<Vec<str>> = .None,
+}
+
+pub fn prepare_create_mount_target(input: CreateMountTargetRequest) -> Request {
+    let path = "/mount-targets"
+    let body = "{"
+    add_member(mut body, "fileSystemId", std.json.encode(input.r#file_system_id))
+    add_member(mut body, "subnetId", std.json.encode(input.r#subnet_id))
+    if input.r#ipv4_address is .Some(v) { add_member(mut body, "ipv4Address", std.json.encode(v)) }
+    if input.r#ipv6_address is .Some(v) { add_member(mut body, "ipv6Address", std.json.encode(v)) }
+    if input.r#ip_address_type is .Some(v) { add_member(mut body, "ipAddressType", std.json.encode(v)) }
+    if input.r#security_groups is .Some(v) { add_member(mut body, "securityGroups", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateMountTargetError { ConflictException, InternalServerException, ResourceNotFoundException, ServiceQuotaExceededException, ValidationException, ThrottlingException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3files.createMountTarget (PUT /mount-targets)
+pub fn r#create_mount_target(client: AwsClient, input: CreateMountTargetRequest) -> ModelCreateMountTargetResponse
+    needs { Transport, std.sys.Clock } fails { CreateMountTargetError } {
+    let req = prepare_create_mount_target(input)
+    let res = match (try aws_rest_send(client, "s3files", "PUT", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCreateMountTargetResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /access-points/{accessPointId}
+pub struct DeleteAccessPointRequest {
+    pub r#access_point_id: str,
+}
+
+pub fn prepare_delete_access_point(input: DeleteAccessPointRequest) -> Request fails { TransportError } {
+    let path = "/access-points/{accessPointId}"
+    if input.r#access_point_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{accessPointId}", escape(input.r#access_point_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteAccessPointError { ConflictException, InternalServerException, ResourceNotFoundException, ValidationException, ThrottlingException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3files.deleteAccessPoint (DELETE /access-points/{accessPointId})
+pub fn r#delete_access_point(client: AwsClient, input: DeleteAccessPointRequest) -> ModelDeleteAccessPointResponse
+    needs { Transport, std.sys.Clock } fails { DeleteAccessPointError } {
+    let req = match (try prepare_delete_access_point(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "s3files", "DELETE", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteAccessPointResponse>("{}")? } else { std.json.decode<ModelDeleteAccessPointResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /file-systems/{fileSystemId}
+pub struct DeleteFileSystemRequest {
+    pub r#file_system_id: str,
+    pub r#force_delete: Option<bool> = .None,
+}
+
+pub fn prepare_delete_file_system(input: DeleteFileSystemRequest) -> Request fails { TransportError } {
+    let path = "/file-systems/{fileSystemId}"
+    if input.r#file_system_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{fileSystemId}", escape(input.r#file_system_id))
+    if input.r#force_delete is .Some(v) { append_query_param(mut path, "forceDelete", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteFileSystemError { ConflictException, InternalServerException, ResourceNotFoundException, ValidationException, ThrottlingException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3files.deleteFileSystem (DELETE /file-systems/{fileSystemId})
+pub fn r#delete_file_system(client: AwsClient, input: DeleteFileSystemRequest) -> ModelDeleteFileSystemResponse
+    needs { Transport, std.sys.Clock } fails { DeleteFileSystemError } {
+    let req = match (try prepare_delete_file_system(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "s3files", "DELETE", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteFileSystemResponse>("{}")? } else { std.json.decode<ModelDeleteFileSystemResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /file-systems/{fileSystemId}/policy
+pub struct DeleteFileSystemPolicyRequest {
+    pub r#file_system_id: str,
+}
+
+pub fn prepare_delete_file_system_policy(input: DeleteFileSystemPolicyRequest) -> Request fails { TransportError } {
+    let path = "/file-systems/{fileSystemId}/policy"
+    if input.r#file_system_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{fileSystemId}", escape(input.r#file_system_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteFileSystemPolicyError { InternalServerException, ResourceNotFoundException, ValidationException, ThrottlingException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3files.deleteFileSystemPolicy (DELETE /file-systems/{fileSystemId}/policy)
+pub fn r#delete_file_system_policy(client: AwsClient, input: DeleteFileSystemPolicyRequest) -> ModelDeleteFileSystemPolicyResponse
+    needs { Transport, std.sys.Clock } fails { DeleteFileSystemPolicyError } {
+    let req = match (try prepare_delete_file_system_policy(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "s3files", "DELETE", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteFileSystemPolicyResponse>("{}")? } else { std.json.decode<ModelDeleteFileSystemPolicyResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /mount-targets/{mountTargetId}
+pub struct DeleteMountTargetRequest {
+    pub r#mount_target_id: str,
+}
+
+pub fn prepare_delete_mount_target(input: DeleteMountTargetRequest) -> Request fails { TransportError } {
+    let path = "/mount-targets/{mountTargetId}"
+    if input.r#mount_target_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{mountTargetId}", escape(input.r#mount_target_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteMountTargetError { ConflictException, InternalServerException, ResourceNotFoundException, ValidationException, ThrottlingException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3files.deleteMountTarget (DELETE /mount-targets/{mountTargetId})
+pub fn r#delete_mount_target(client: AwsClient, input: DeleteMountTargetRequest) -> ModelDeleteMountTargetResponse
+    needs { Transport, std.sys.Clock } fails { DeleteMountTargetError } {
+    let req = match (try prepare_delete_mount_target(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "s3files", "DELETE", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteMountTargetResponse>("{}")? } else { std.json.decode<ModelDeleteMountTargetResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /access-points/{accessPointId}
+pub struct GetAccessPointRequest {
+    pub r#access_point_id: str,
+}
+
+pub fn prepare_get_access_point(input: GetAccessPointRequest) -> Request fails { TransportError } {
+    let path = "/access-points/{accessPointId}"
+    if input.r#access_point_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{accessPointId}", escape(input.r#access_point_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetAccessPointError { InternalServerException, ResourceNotFoundException, ValidationException, ThrottlingException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3files.getAccessPoint (GET /access-points/{accessPointId})
+pub fn r#get_access_point(client: AwsClient, input: GetAccessPointRequest) -> ModelGetAccessPointResponse
+    needs { Transport, std.sys.Clock } fails { GetAccessPointError } {
+    let req = match (try prepare_get_access_point(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "s3files", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetAccessPointResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /file-systems/{fileSystemId}
+pub struct GetFileSystemRequest {
+    pub r#file_system_id: str,
+}
+
+pub fn prepare_get_file_system(input: GetFileSystemRequest) -> Request fails { TransportError } {
+    let path = "/file-systems/{fileSystemId}"
+    if input.r#file_system_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{fileSystemId}", escape(input.r#file_system_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetFileSystemError { InternalServerException, ResourceNotFoundException, ValidationException, ThrottlingException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3files.getFileSystem (GET /file-systems/{fileSystemId})
+pub fn r#get_file_system(client: AwsClient, input: GetFileSystemRequest) -> ModelGetFileSystemResponse
+    needs { Transport, std.sys.Clock } fails { GetFileSystemError } {
+    let req = match (try prepare_get_file_system(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "s3files", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetFileSystemResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /file-systems/{fileSystemId}/policy
+pub struct GetFileSystemPolicyRequest {
+    pub r#file_system_id: str,
+}
+
+pub fn prepare_get_file_system_policy(input: GetFileSystemPolicyRequest) -> Request fails { TransportError } {
+    let path = "/file-systems/{fileSystemId}/policy"
+    if input.r#file_system_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{fileSystemId}", escape(input.r#file_system_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetFileSystemPolicyError { InternalServerException, ResourceNotFoundException, ValidationException, ThrottlingException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3files.getFileSystemPolicy (GET /file-systems/{fileSystemId}/policy)
+pub fn r#get_file_system_policy(client: AwsClient, input: GetFileSystemPolicyRequest) -> ModelGetFileSystemPolicyResponse
+    needs { Transport, std.sys.Clock } fails { GetFileSystemPolicyError } {
+    let req = match (try prepare_get_file_system_policy(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "s3files", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetFileSystemPolicyResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /mount-targets/{mountTargetId}
+pub struct GetMountTargetRequest {
+    pub r#mount_target_id: str,
+}
+
+pub fn prepare_get_mount_target(input: GetMountTargetRequest) -> Request fails { TransportError } {
+    let path = "/mount-targets/{mountTargetId}"
+    if input.r#mount_target_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{mountTargetId}", escape(input.r#mount_target_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetMountTargetError { InternalServerException, ResourceNotFoundException, ValidationException, ThrottlingException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3files.getMountTarget (GET /mount-targets/{mountTargetId})
+pub fn r#get_mount_target(client: AwsClient, input: GetMountTargetRequest) -> ModelGetMountTargetResponse
+    needs { Transport, std.sys.Clock } fails { GetMountTargetError } {
+    let req = match (try prepare_get_mount_target(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "s3files", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetMountTargetResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /file-systems/{fileSystemId}/synchronization-configuration
+pub struct GetSynchronizationConfigurationRequest {
+    pub r#file_system_id: str,
+}
+
+pub fn prepare_get_synchronization_configuration(input: GetSynchronizationConfigurationRequest) -> Request fails { TransportError } {
+    let path = "/file-systems/{fileSystemId}/synchronization-configuration"
+    if input.r#file_system_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{fileSystemId}", escape(input.r#file_system_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetSynchronizationConfigurationError { InternalServerException, ResourceNotFoundException, ValidationException, ThrottlingException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3files.getSynchronizationConfiguration (GET /file-systems/{fileSystemId}/synchronization-configuration)
+pub fn r#get_synchronization_configuration(client: AwsClient, input: GetSynchronizationConfigurationRequest) -> ModelGetSynchronizationConfigurationResponse
+    needs { Transport, std.sys.Clock } fails { GetSynchronizationConfigurationError } {
+    let req = match (try prepare_get_synchronization_configuration(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "s3files", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetSynchronizationConfigurationResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /access-points
+pub struct ListAccessPointsRequest {
+    pub r#file_system_id: str,
+    pub r#max_results: Option<i32> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+pub fn prepare_list_access_points(input: ListAccessPointsRequest) -> Request {
+    let path = "/access-points"
+    append_query_param(mut path, "fileSystemId", input.r#file_system_id)
+    if input.r#max_results is .Some(v) { append_query_param(mut path, "maxResults", std.json.encode(v)) }
+    if input.r#next_token is .Some(v) { append_query_param(mut path, "nextToken", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListAccessPointsError { InternalServerException, ResourceNotFoundException, ValidationException, ThrottlingException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3files.listAccessPoints (GET /access-points)
+pub fn r#list_access_points(client: AwsClient, input: ListAccessPointsRequest) -> ModelListAccessPointsResponse
+    needs { Transport, std.sys.Clock } fails { ListAccessPointsError } {
+    let req = prepare_list_access_points(input)
+    let res = match (try aws_rest_send(client, "s3files", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListAccessPointsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /file-systems
+pub struct ListFileSystemsRequest {
+    pub r#bucket: Option<str> = .None,
+    pub r#max_results: Option<i32> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+pub fn prepare_list_file_systems(input: ListFileSystemsRequest) -> Request {
+    let path = "/file-systems"
+    if input.r#bucket is .Some(v) { append_query_param(mut path, "bucket", v) }
+    if input.r#max_results is .Some(v) { append_query_param(mut path, "maxResults", std.json.encode(v)) }
+    if input.r#next_token is .Some(v) { append_query_param(mut path, "nextToken", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListFileSystemsError { InternalServerException, ValidationException, ThrottlingException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3files.listFileSystems (GET /file-systems)
+pub fn r#list_file_systems(client: AwsClient, input: ListFileSystemsRequest) -> ModelListFileSystemsResponse
+    needs { Transport, std.sys.Clock } fails { ListFileSystemsError } {
+    let req = prepare_list_file_systems(input)
+    let res = match (try aws_rest_send(client, "s3files", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListFileSystemsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /mount-targets
+pub struct ListMountTargetsRequest {
+    pub r#file_system_id: Option<str> = .None,
+    pub r#access_point_id: Option<str> = .None,
+    pub r#max_results: Option<i32> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+pub fn prepare_list_mount_targets(input: ListMountTargetsRequest) -> Request {
+    let path = "/mount-targets"
+    if input.r#file_system_id is .Some(v) { append_query_param(mut path, "fileSystemId", v) }
+    if input.r#access_point_id is .Some(v) { append_query_param(mut path, "accessPointId", v) }
+    if input.r#max_results is .Some(v) { append_query_param(mut path, "maxResults", std.json.encode(v)) }
+    if input.r#next_token is .Some(v) { append_query_param(mut path, "nextToken", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListMountTargetsError { InternalServerException, ResourceNotFoundException, ValidationException, ThrottlingException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3files.listMountTargets (GET /mount-targets)
+pub fn r#list_mount_targets(client: AwsClient, input: ListMountTargetsRequest) -> ModelListMountTargetsResponse
+    needs { Transport, std.sys.Clock } fails { ListMountTargetsError } {
+    let req = prepare_list_mount_targets(input)
+    let res = match (try aws_rest_send(client, "s3files", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListMountTargetsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /resource-tags/{resourceId}
+pub struct ListTagsForResourceRequest {
+    pub r#resource_id: str,
+    pub r#max_results: Option<i32> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+pub fn prepare_list_tags_for_resource(input: ListTagsForResourceRequest) -> Request fails { TransportError } {
+    let path = "/resource-tags/{resourceId}"
+    if input.r#resource_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{resourceId}", escape(input.r#resource_id))
+    if input.r#max_results is .Some(v) { append_query_param(mut path, "MaxResults", std.json.encode(v)) }
+    if input.r#next_token is .Some(v) { append_query_param(mut path, "NextToken", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListTagsForResourceError { InternalServerException, ResourceNotFoundException, ValidationException, ThrottlingException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3files.listTagsForResource (GET /resource-tags/{resourceId})
+pub fn r#list_tags_for_resource(client: AwsClient, input: ListTagsForResourceRequest) -> ModelListTagsForResourceResponse
+    needs { Transport, std.sys.Clock } fails { ListTagsForResourceError } {
+    let req = match (try prepare_list_tags_for_resource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "s3files", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListTagsForResourceResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /file-systems/{fileSystemId}/policy
+pub struct PutFileSystemPolicyRequest {
+    pub r#file_system_id: str,
+    pub r#policy: str,
+}
+
+pub fn prepare_put_file_system_policy(input: PutFileSystemPolicyRequest) -> Request fails { TransportError } {
+    let path = "/file-systems/{fileSystemId}/policy"
+    if input.r#file_system_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{fileSystemId}", escape(input.r#file_system_id))
+    let body = "{"
+    add_member(mut body, "policy", std.json.encode(input.r#policy))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PutFileSystemPolicyError { InternalServerException, ResourceNotFoundException, ValidationException, ThrottlingException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3files.putFileSystemPolicy (PUT /file-systems/{fileSystemId}/policy)
+pub fn r#put_file_system_policy(client: AwsClient, input: PutFileSystemPolicyRequest) -> ModelPutFileSystemPolicyResponse
+    needs { Transport, std.sys.Clock } fails { PutFileSystemPolicyError } {
+    let req = match (try prepare_put_file_system_policy(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "s3files", "PUT", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelPutFileSystemPolicyResponse>("{}")? } else { std.json.decode<ModelPutFileSystemPolicyResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /file-systems/{fileSystemId}/synchronization-configuration
+pub struct PutSynchronizationConfigurationRequest {
+    pub r#file_system_id: str,
+    pub r#latest_version_number: Option<i32> = .None,
+    pub r#import_data_rules: Vec<ModelImportDataRule>,
+    pub r#expiration_data_rules: Vec<ModelExpirationDataRule>,
+}
+
+pub fn prepare_put_synchronization_configuration(input: PutSynchronizationConfigurationRequest) -> Request fails { TransportError } {
+    let path = "/file-systems/{fileSystemId}/synchronization-configuration"
+    if input.r#file_system_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{fileSystemId}", escape(input.r#file_system_id))
+    let body = "{"
+    if input.r#latest_version_number is .Some(v) { add_member(mut body, "latestVersionNumber", std.json.encode(v)) }
+    add_member(mut body, "importDataRules", std.json.encode(input.r#import_data_rules))
+    add_member(mut body, "expirationDataRules", std.json.encode(input.r#expiration_data_rules))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PutSynchronizationConfigurationError { ConflictException, InternalServerException, ResourceNotFoundException, ValidationException, ThrottlingException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3files.putSynchronizationConfiguration (PUT /file-systems/{fileSystemId}/synchronization-configuration)
+pub fn r#put_synchronization_configuration(client: AwsClient, input: PutSynchronizationConfigurationRequest) -> ModelPutSynchronizationConfigurationResponse
+    needs { Transport, std.sys.Clock } fails { PutSynchronizationConfigurationError } {
+    let req = match (try prepare_put_synchronization_configuration(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "s3files", "PUT", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelPutSynchronizationConfigurationResponse>("{}")? } else { std.json.decode<ModelPutSynchronizationConfigurationResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /resource-tags/{resourceId}
+pub struct TagResourceRequest {
+    pub r#resource_id: str,
+    pub r#tags: Vec<ModelTag>,
+}
+
+pub fn prepare_tag_resource(input: TagResourceRequest) -> Request fails { TransportError } {
+    let path = "/resource-tags/{resourceId}"
+    if input.r#resource_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{resourceId}", escape(input.r#resource_id))
+    let body = "{"
+    add_member(mut body, "tags", std.json.encode(input.r#tags))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum TagResourceError { InternalServerException, ResourceNotFoundException, ValidationException, ThrottlingException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3files.tagResource (POST /resource-tags/{resourceId})
+pub fn r#tag_resource(client: AwsClient, input: TagResourceRequest) -> ModelTagResourceResponse
+    needs { Transport, std.sys.Clock } fails { TagResourceError } {
+    let req = match (try prepare_tag_resource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "s3files", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelTagResourceResponse>("{}")? } else { std.json.decode<ModelTagResourceResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /resource-tags/{resourceId}
+pub struct UntagResourceRequest {
+    pub r#resource_id: str,
+    pub r#tag_keys: Vec<str>,
+}
+
+pub fn prepare_untag_resource(input: UntagResourceRequest) -> Request fails { TransportError } {
+    let path = "/resource-tags/{resourceId}"
+    if input.r#resource_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{resourceId}", escape(input.r#resource_id))
+    for item in input.r#tag_keys { append_query_param(mut path, "tagKeys", item) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UntagResourceError { InternalServerException, ResourceNotFoundException, ValidationException, ThrottlingException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3files.untagResource (DELETE /resource-tags/{resourceId})
+pub fn r#untag_resource(client: AwsClient, input: UntagResourceRequest) -> ModelUntagResourceResponse
+    needs { Transport, std.sys.Clock } fails { UntagResourceError } {
+    let req = match (try prepare_untag_resource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "s3files", "DELETE", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelUntagResourceResponse>("{}")? } else { std.json.decode<ModelUntagResourceResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /mount-targets/{mountTargetId}
+pub struct UpdateMountTargetRequest {
+    pub r#mount_target_id: str,
+    pub r#security_groups: Vec<str>,
+}
+
+pub fn prepare_update_mount_target(input: UpdateMountTargetRequest) -> Request fails { TransportError } {
+    let path = "/mount-targets/{mountTargetId}"
+    if input.r#mount_target_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{mountTargetId}", escape(input.r#mount_target_id))
+    let body = "{"
+    add_member(mut body, "securityGroups", std.json.encode(input.r#security_groups))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateMountTargetError { InternalServerException, ResourceNotFoundException, ValidationException, ThrottlingException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3files.updateMountTarget (PUT /mount-targets/{mountTargetId})
+pub fn r#update_mount_target(client: AwsClient, input: UpdateMountTargetRequest) -> ModelUpdateMountTargetResponse
+    needs { Transport, std.sys.Clock } fails { UpdateMountTargetError } {
+    let req = match (try prepare_update_mount_target(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "s3files", "PUT", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelUpdateMountTargetResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

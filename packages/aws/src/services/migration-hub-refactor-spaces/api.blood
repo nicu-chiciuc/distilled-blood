@@ -1,0 +1,3527 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace aws.migration_hub_refactor_spaces
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelProxyType {
+    ApiGateway,
+    Unknown(str),
+}
+
+pub fn ModelProxyType.wire(value: ModelProxyType) -> str {
+    match value {
+        .ApiGateway => "API_GATEWAY",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelProxyType {
+    fn to_json(value: ModelProxyType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelProxyType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelProxyType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelProxyType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelProxyType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "API_GATEWAY" => .ApiGateway,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelApiGatewayProxyInput {
+    pub r#endpoint_type: Option<ModelApiGatewayEndpointType> = .None,
+    pub r#stage_name: Option<str> = .None,
+}
+
+impl std.Json for ModelApiGatewayProxyInput {
+    fn absent() -> ModelApiGatewayProxyInput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApiGatewayProxyInput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApiGatewayProxyInput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApiGatewayProxyInput fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelApiGatewayProxyInput {
+            r#endpoint_type: json_optional<ModelApiGatewayEndpointType>(bytes, offsets, depth, "EndpointType")?,
+            r#stage_name: json_optional<str>(bytes, offsets, depth, "StageName")?,
+        }
+    }
+    fn to_json(v: ModelApiGatewayProxyInput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#endpoint_type, "EndpointType", mut out, mut at, mut comma)
+        json_write_some(v.r#stage_name, "StageName", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelApiGatewayEndpointType {
+    Regional,
+    Private,
+    Unknown(str),
+}
+
+pub fn ModelApiGatewayEndpointType.wire(value: ModelApiGatewayEndpointType) -> str {
+    match value {
+        .Regional => "REGIONAL",
+        .Private => "PRIVATE",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelApiGatewayEndpointType {
+    fn to_json(value: ModelApiGatewayEndpointType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApiGatewayEndpointType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelApiGatewayEndpointType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApiGatewayEndpointType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApiGatewayEndpointType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "REGIONAL" => .Regional,
+            "PRIVATE" => .Private,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCreateApplicationResponse {
+    pub r#name: Option<str> = .None,
+    pub r#arn: Option<str> = .None,
+    pub r#owner_account_id: Option<str> = .None,
+    pub r#created_by_account_id: Option<str> = .None,
+    pub r#application_id: Option<str> = .None,
+    pub r#environment_id: Option<str> = .None,
+    pub r#vpc_id: Option<str> = .None,
+    pub r#proxy_type: Option<ModelProxyType> = .None,
+    pub r#api_gateway_proxy: Option<ModelApiGatewayProxyInput> = .None,
+    pub r#state: Option<ModelApplicationState> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+    pub r#last_updated_time: Option<AwsTimestamp> = .None,
+    pub r#created_time: Option<AwsTimestamp> = .None,
+}
+
+impl std.Json for ModelCreateApplicationResponse {
+    fn absent() -> ModelCreateApplicationResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateApplicationResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateApplicationResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateApplicationResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateApplicationResponse {
+            r#name: json_optional<str>(bytes, offsets, depth, "Name")?,
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+            r#owner_account_id: json_optional<str>(bytes, offsets, depth, "OwnerAccountId")?,
+            r#created_by_account_id: json_optional<str>(bytes, offsets, depth, "CreatedByAccountId")?,
+            r#application_id: json_optional<str>(bytes, offsets, depth, "ApplicationId")?,
+            r#environment_id: json_optional<str>(bytes, offsets, depth, "EnvironmentId")?,
+            r#vpc_id: json_optional<str>(bytes, offsets, depth, "VpcId")?,
+            r#proxy_type: json_optional<ModelProxyType>(bytes, offsets, depth, "ProxyType")?,
+            r#api_gateway_proxy: json_optional<ModelApiGatewayProxyInput>(bytes, offsets, depth, "ApiGatewayProxy")?,
+            r#state: json_optional<ModelApplicationState>(bytes, offsets, depth, "State")?,
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "Tags")?,
+            r#last_updated_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "LastUpdatedTime")?,
+            r#created_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "CreatedTime")?,
+        }
+    }
+    fn to_json(v: ModelCreateApplicationResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#name, "Name", mut out, mut at, mut comma)
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write_some(v.r#owner_account_id, "OwnerAccountId", mut out, mut at, mut comma)
+        json_write_some(v.r#created_by_account_id, "CreatedByAccountId", mut out, mut at, mut comma)
+        json_write_some(v.r#application_id, "ApplicationId", mut out, mut at, mut comma)
+        json_write_some(v.r#environment_id, "EnvironmentId", mut out, mut at, mut comma)
+        json_write_some(v.r#vpc_id, "VpcId", mut out, mut at, mut comma)
+        json_write_some(v.r#proxy_type, "ProxyType", mut out, mut at, mut comma)
+        json_write_some(v.r#api_gateway_proxy, "ApiGatewayProxy", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "State", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "Tags", mut out, mut at, mut comma)
+        json_write_some(v.r#last_updated_time, "LastUpdatedTime", mut out, mut at, mut comma)
+        json_write_some(v.r#created_time, "CreatedTime", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelApplicationState {
+    Creating,
+    Active,
+    Deleting,
+    Failed,
+    Updating,
+    Unknown(str),
+}
+
+pub fn ModelApplicationState.wire(value: ModelApplicationState) -> str {
+    match value {
+        .Creating => "CREATING",
+        .Active => "ACTIVE",
+        .Deleting => "DELETING",
+        .Failed => "FAILED",
+        .Updating => "UPDATING",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelApplicationState {
+    fn to_json(value: ModelApplicationState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApplicationState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelApplicationState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApplicationState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApplicationState fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "CREATING" => .Creating,
+            "ACTIVE" => .Active,
+            "DELETING" => .Deleting,
+            "FAILED" => .Failed,
+            "UPDATING" => .Updating,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelNetworkFabricType {
+    TransitGateway,
+    None,
+    Unknown(str),
+}
+
+pub fn ModelNetworkFabricType.wire(value: ModelNetworkFabricType) -> str {
+    match value {
+        .TransitGateway => "TRANSIT_GATEWAY",
+        .None => "NONE",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelNetworkFabricType {
+    fn to_json(value: ModelNetworkFabricType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNetworkFabricType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelNetworkFabricType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNetworkFabricType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNetworkFabricType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "TRANSIT_GATEWAY" => .TransitGateway,
+            "NONE" => .None,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCreateEnvironmentResponse {
+    pub r#name: Option<str> = .None,
+    pub r#arn: Option<str> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#environment_id: Option<str> = .None,
+    pub r#network_fabric_type: Option<ModelNetworkFabricType> = .None,
+    pub r#owner_account_id: Option<str> = .None,
+    pub r#state: Option<ModelEnvironmentState> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+    pub r#last_updated_time: Option<AwsTimestamp> = .None,
+    pub r#created_time: Option<AwsTimestamp> = .None,
+}
+
+impl std.Json for ModelCreateEnvironmentResponse {
+    fn absent() -> ModelCreateEnvironmentResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateEnvironmentResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateEnvironmentResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateEnvironmentResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateEnvironmentResponse {
+            r#name: json_optional<str>(bytes, offsets, depth, "Name")?,
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+            r#description: json_optional<str>(bytes, offsets, depth, "Description")?,
+            r#environment_id: json_optional<str>(bytes, offsets, depth, "EnvironmentId")?,
+            r#network_fabric_type: json_optional<ModelNetworkFabricType>(bytes, offsets, depth, "NetworkFabricType")?,
+            r#owner_account_id: json_optional<str>(bytes, offsets, depth, "OwnerAccountId")?,
+            r#state: json_optional<ModelEnvironmentState>(bytes, offsets, depth, "State")?,
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "Tags")?,
+            r#last_updated_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "LastUpdatedTime")?,
+            r#created_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "CreatedTime")?,
+        }
+    }
+    fn to_json(v: ModelCreateEnvironmentResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#name, "Name", mut out, mut at, mut comma)
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "Description", mut out, mut at, mut comma)
+        json_write_some(v.r#environment_id, "EnvironmentId", mut out, mut at, mut comma)
+        json_write_some(v.r#network_fabric_type, "NetworkFabricType", mut out, mut at, mut comma)
+        json_write_some(v.r#owner_account_id, "OwnerAccountId", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "State", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "Tags", mut out, mut at, mut comma)
+        json_write_some(v.r#last_updated_time, "LastUpdatedTime", mut out, mut at, mut comma)
+        json_write_some(v.r#created_time, "CreatedTime", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelEnvironmentState {
+    Creating,
+    Active,
+    Deleting,
+    Failed,
+    Unknown(str),
+}
+
+pub fn ModelEnvironmentState.wire(value: ModelEnvironmentState) -> str {
+    match value {
+        .Creating => "CREATING",
+        .Active => "ACTIVE",
+        .Deleting => "DELETING",
+        .Failed => "FAILED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelEnvironmentState {
+    fn to_json(value: ModelEnvironmentState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvironmentState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelEnvironmentState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvironmentState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvironmentState fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "CREATING" => .Creating,
+            "ACTIVE" => .Active,
+            "DELETING" => .Deleting,
+            "FAILED" => .Failed,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelRouteType {
+    Default,
+    UriPath,
+    Unknown(str),
+}
+
+pub fn ModelRouteType.wire(value: ModelRouteType) -> str {
+    match value {
+        .Default => "DEFAULT",
+        .UriPath => "URI_PATH",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelRouteType {
+    fn to_json(value: ModelRouteType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRouteType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelRouteType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRouteType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRouteType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "DEFAULT" => .Default,
+            "URI_PATH" => .UriPath,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelDefaultRouteInput {
+    pub r#activation_state: Option<ModelRouteActivationState> = .None,
+}
+
+impl std.Json for ModelDefaultRouteInput {
+    fn absent() -> ModelDefaultRouteInput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDefaultRouteInput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDefaultRouteInput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDefaultRouteInput fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDefaultRouteInput {
+            r#activation_state: json_optional<ModelRouteActivationState>(bytes, offsets, depth, "ActivationState")?,
+        }
+    }
+    fn to_json(v: ModelDefaultRouteInput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#activation_state, "ActivationState", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelRouteActivationState {
+    Active,
+    Inactive,
+    Unknown(str),
+}
+
+pub fn ModelRouteActivationState.wire(value: ModelRouteActivationState) -> str {
+    match value {
+        .Active => "ACTIVE",
+        .Inactive => "INACTIVE",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelRouteActivationState {
+    fn to_json(value: ModelRouteActivationState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRouteActivationState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelRouteActivationState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRouteActivationState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRouteActivationState fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "ACTIVE" => .Active,
+            "INACTIVE" => .Inactive,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelUriPathRouteInput {
+    pub r#source_path: str,
+    pub r#activation_state: ModelRouteActivationState,
+    pub r#methods: Option<Vec<ModelHttpMethod>> = .None,
+    pub r#include_child_paths: Option<bool> = .None,
+    pub r#append_source_path: Option<bool> = .None,
+}
+
+impl std.Json for ModelUriPathRouteInput {
+    fn absent() -> ModelUriPathRouteInput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUriPathRouteInput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUriPathRouteInput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUriPathRouteInput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUriPathRouteInput {
+            r#source_path: json_required<str>(bytes, offsets, depth, "SourcePath", start)?,
+            r#activation_state: json_required<ModelRouteActivationState>(bytes, offsets, depth, "ActivationState", start)?,
+            r#methods: json_optional<Vec<ModelHttpMethod>>(bytes, offsets, depth, "Methods")?,
+            r#include_child_paths: json_optional<bool>(bytes, offsets, depth, "IncludeChildPaths")?,
+            r#append_source_path: json_optional<bool>(bytes, offsets, depth, "AppendSourcePath")?,
+        }
+    }
+    fn to_json(v: ModelUriPathRouteInput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#source_path, "SourcePath", mut out, mut at, mut comma)
+        json_write(v.r#activation_state, "ActivationState", mut out, mut at, mut comma)
+        json_write_some(v.r#methods, "Methods", mut out, mut at, mut comma)
+        json_write_some(v.r#include_child_paths, "IncludeChildPaths", mut out, mut at, mut comma)
+        json_write_some(v.r#append_source_path, "AppendSourcePath", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelHttpMethod {
+    Delete,
+    Get,
+    Head,
+    Options,
+    Patch,
+    Post,
+    Put,
+    Unknown(str),
+}
+
+pub fn ModelHttpMethod.wire(value: ModelHttpMethod) -> str {
+    match value {
+        .Delete => "DELETE",
+        .Get => "GET",
+        .Head => "HEAD",
+        .Options => "OPTIONS",
+        .Patch => "PATCH",
+        .Post => "POST",
+        .Put => "PUT",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelHttpMethod {
+    fn to_json(value: ModelHttpMethod, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelHttpMethod fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelHttpMethod fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelHttpMethod", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelHttpMethod fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "DELETE" => .Delete,
+            "GET" => .Get,
+            "HEAD" => .Head,
+            "OPTIONS" => .Options,
+            "PATCH" => .Patch,
+            "POST" => .Post,
+            "PUT" => .Put,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCreateRouteResponse {
+    pub r#route_id: Option<str> = .None,
+    pub r#arn: Option<str> = .None,
+    pub r#owner_account_id: Option<str> = .None,
+    pub r#created_by_account_id: Option<str> = .None,
+    pub r#route_type: Option<ModelRouteType> = .None,
+    pub r#service_id: Option<str> = .None,
+    pub r#application_id: Option<str> = .None,
+    pub r#uri_path_route: Option<ModelUriPathRouteInput> = .None,
+    pub r#state: Option<ModelRouteState> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+    pub r#last_updated_time: Option<AwsTimestamp> = .None,
+    pub r#created_time: Option<AwsTimestamp> = .None,
+}
+
+impl std.Json for ModelCreateRouteResponse {
+    fn absent() -> ModelCreateRouteResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateRouteResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateRouteResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateRouteResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateRouteResponse {
+            r#route_id: json_optional<str>(bytes, offsets, depth, "RouteId")?,
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+            r#owner_account_id: json_optional<str>(bytes, offsets, depth, "OwnerAccountId")?,
+            r#created_by_account_id: json_optional<str>(bytes, offsets, depth, "CreatedByAccountId")?,
+            r#route_type: json_optional<ModelRouteType>(bytes, offsets, depth, "RouteType")?,
+            r#service_id: json_optional<str>(bytes, offsets, depth, "ServiceId")?,
+            r#application_id: json_optional<str>(bytes, offsets, depth, "ApplicationId")?,
+            r#uri_path_route: json_optional<ModelUriPathRouteInput>(bytes, offsets, depth, "UriPathRoute")?,
+            r#state: json_optional<ModelRouteState>(bytes, offsets, depth, "State")?,
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "Tags")?,
+            r#last_updated_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "LastUpdatedTime")?,
+            r#created_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "CreatedTime")?,
+        }
+    }
+    fn to_json(v: ModelCreateRouteResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#route_id, "RouteId", mut out, mut at, mut comma)
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write_some(v.r#owner_account_id, "OwnerAccountId", mut out, mut at, mut comma)
+        json_write_some(v.r#created_by_account_id, "CreatedByAccountId", mut out, mut at, mut comma)
+        json_write_some(v.r#route_type, "RouteType", mut out, mut at, mut comma)
+        json_write_some(v.r#service_id, "ServiceId", mut out, mut at, mut comma)
+        json_write_some(v.r#application_id, "ApplicationId", mut out, mut at, mut comma)
+        json_write_some(v.r#uri_path_route, "UriPathRoute", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "State", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "Tags", mut out, mut at, mut comma)
+        json_write_some(v.r#last_updated_time, "LastUpdatedTime", mut out, mut at, mut comma)
+        json_write_some(v.r#created_time, "CreatedTime", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelRouteState {
+    Creating,
+    Active,
+    Deleting,
+    Failed,
+    Updating,
+    Inactive,
+    Unknown(str),
+}
+
+pub fn ModelRouteState.wire(value: ModelRouteState) -> str {
+    match value {
+        .Creating => "CREATING",
+        .Active => "ACTIVE",
+        .Deleting => "DELETING",
+        .Failed => "FAILED",
+        .Updating => "UPDATING",
+        .Inactive => "INACTIVE",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelRouteState {
+    fn to_json(value: ModelRouteState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRouteState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelRouteState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRouteState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRouteState fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "CREATING" => .Creating,
+            "ACTIVE" => .Active,
+            "DELETING" => .Deleting,
+            "FAILED" => .Failed,
+            "UPDATING" => .Updating,
+            "INACTIVE" => .Inactive,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelServiceEndpointType {
+    Lambda,
+    Url,
+    Unknown(str),
+}
+
+pub fn ModelServiceEndpointType.wire(value: ModelServiceEndpointType) -> str {
+    match value {
+        .Lambda => "LAMBDA",
+        .Url => "URL",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelServiceEndpointType {
+    fn to_json(value: ModelServiceEndpointType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelServiceEndpointType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelServiceEndpointType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelServiceEndpointType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelServiceEndpointType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "LAMBDA" => .Lambda,
+            "URL" => .Url,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelUrlEndpointInput {
+    pub r#url: str,
+    pub r#health_url: Option<str> = .None,
+}
+
+impl std.Json for ModelUrlEndpointInput {
+    fn absent() -> ModelUrlEndpointInput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUrlEndpointInput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUrlEndpointInput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUrlEndpointInput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUrlEndpointInput {
+            r#url: json_required<str>(bytes, offsets, depth, "Url", start)?,
+            r#health_url: json_optional<str>(bytes, offsets, depth, "HealthUrl")?,
+        }
+    }
+    fn to_json(v: ModelUrlEndpointInput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#url, "Url", mut out, mut at, mut comma)
+        json_write_some(v.r#health_url, "HealthUrl", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelLambdaEndpointInput {
+    pub r#arn: str,
+}
+
+impl std.Json for ModelLambdaEndpointInput {
+    fn absent() -> ModelLambdaEndpointInput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelLambdaEndpointInput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelLambdaEndpointInput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelLambdaEndpointInput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelLambdaEndpointInput {
+            r#arn: json_required<str>(bytes, offsets, depth, "Arn", start)?,
+        }
+    }
+    fn to_json(v: ModelLambdaEndpointInput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#arn, "Arn", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCreateServiceResponse {
+    pub r#service_id: Option<str> = .None,
+    pub r#name: Option<str> = .None,
+    pub r#arn: Option<str> = .None,
+    pub r#owner_account_id: Option<str> = .None,
+    pub r#created_by_account_id: Option<str> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#environment_id: Option<str> = .None,
+    pub r#application_id: Option<str> = .None,
+    pub r#vpc_id: Option<str> = .None,
+    pub r#endpoint_type: Option<ModelServiceEndpointType> = .None,
+    pub r#url_endpoint: Option<ModelUrlEndpointInput> = .None,
+    pub r#lambda_endpoint: Option<ModelLambdaEndpointInput> = .None,
+    pub r#state: Option<ModelServiceState> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+    pub r#last_updated_time: Option<AwsTimestamp> = .None,
+    pub r#created_time: Option<AwsTimestamp> = .None,
+}
+
+impl std.Json for ModelCreateServiceResponse {
+    fn absent() -> ModelCreateServiceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateServiceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateServiceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateServiceResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateServiceResponse {
+            r#service_id: json_optional<str>(bytes, offsets, depth, "ServiceId")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "Name")?,
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+            r#owner_account_id: json_optional<str>(bytes, offsets, depth, "OwnerAccountId")?,
+            r#created_by_account_id: json_optional<str>(bytes, offsets, depth, "CreatedByAccountId")?,
+            r#description: json_optional<str>(bytes, offsets, depth, "Description")?,
+            r#environment_id: json_optional<str>(bytes, offsets, depth, "EnvironmentId")?,
+            r#application_id: json_optional<str>(bytes, offsets, depth, "ApplicationId")?,
+            r#vpc_id: json_optional<str>(bytes, offsets, depth, "VpcId")?,
+            r#endpoint_type: json_optional<ModelServiceEndpointType>(bytes, offsets, depth, "EndpointType")?,
+            r#url_endpoint: json_optional<ModelUrlEndpointInput>(bytes, offsets, depth, "UrlEndpoint")?,
+            r#lambda_endpoint: json_optional<ModelLambdaEndpointInput>(bytes, offsets, depth, "LambdaEndpoint")?,
+            r#state: json_optional<ModelServiceState>(bytes, offsets, depth, "State")?,
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "Tags")?,
+            r#last_updated_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "LastUpdatedTime")?,
+            r#created_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "CreatedTime")?,
+        }
+    }
+    fn to_json(v: ModelCreateServiceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#service_id, "ServiceId", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "Name", mut out, mut at, mut comma)
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write_some(v.r#owner_account_id, "OwnerAccountId", mut out, mut at, mut comma)
+        json_write_some(v.r#created_by_account_id, "CreatedByAccountId", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "Description", mut out, mut at, mut comma)
+        json_write_some(v.r#environment_id, "EnvironmentId", mut out, mut at, mut comma)
+        json_write_some(v.r#application_id, "ApplicationId", mut out, mut at, mut comma)
+        json_write_some(v.r#vpc_id, "VpcId", mut out, mut at, mut comma)
+        json_write_some(v.r#endpoint_type, "EndpointType", mut out, mut at, mut comma)
+        json_write_some(v.r#url_endpoint, "UrlEndpoint", mut out, mut at, mut comma)
+        json_write_some(v.r#lambda_endpoint, "LambdaEndpoint", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "State", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "Tags", mut out, mut at, mut comma)
+        json_write_some(v.r#last_updated_time, "LastUpdatedTime", mut out, mut at, mut comma)
+        json_write_some(v.r#created_time, "CreatedTime", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelServiceState {
+    Creating,
+    Active,
+    Deleting,
+    Failed,
+    Unknown(str),
+}
+
+pub fn ModelServiceState.wire(value: ModelServiceState) -> str {
+    match value {
+        .Creating => "CREATING",
+        .Active => "ACTIVE",
+        .Deleting => "DELETING",
+        .Failed => "FAILED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelServiceState {
+    fn to_json(value: ModelServiceState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelServiceState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelServiceState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelServiceState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelServiceState fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "CREATING" => .Creating,
+            "ACTIVE" => .Active,
+            "DELETING" => .Deleting,
+            "FAILED" => .Failed,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelDeleteApplicationResponse {
+    pub r#name: Option<str> = .None,
+    pub r#arn: Option<str> = .None,
+    pub r#application_id: Option<str> = .None,
+    pub r#environment_id: Option<str> = .None,
+    pub r#state: Option<ModelApplicationState> = .None,
+    pub r#last_updated_time: Option<AwsTimestamp> = .None,
+}
+
+impl std.Json for ModelDeleteApplicationResponse {
+    fn absent() -> ModelDeleteApplicationResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteApplicationResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteApplicationResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteApplicationResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteApplicationResponse {
+            r#name: json_optional<str>(bytes, offsets, depth, "Name")?,
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+            r#application_id: json_optional<str>(bytes, offsets, depth, "ApplicationId")?,
+            r#environment_id: json_optional<str>(bytes, offsets, depth, "EnvironmentId")?,
+            r#state: json_optional<ModelApplicationState>(bytes, offsets, depth, "State")?,
+            r#last_updated_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "LastUpdatedTime")?,
+        }
+    }
+    fn to_json(v: ModelDeleteApplicationResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#name, "Name", mut out, mut at, mut comma)
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write_some(v.r#application_id, "ApplicationId", mut out, mut at, mut comma)
+        json_write_some(v.r#environment_id, "EnvironmentId", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "State", mut out, mut at, mut comma)
+        json_write_some(v.r#last_updated_time, "LastUpdatedTime", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteEnvironmentResponse {
+    pub r#name: Option<str> = .None,
+    pub r#arn: Option<str> = .None,
+    pub r#environment_id: Option<str> = .None,
+    pub r#state: Option<ModelEnvironmentState> = .None,
+    pub r#last_updated_time: Option<AwsTimestamp> = .None,
+}
+
+impl std.Json for ModelDeleteEnvironmentResponse {
+    fn absent() -> ModelDeleteEnvironmentResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteEnvironmentResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteEnvironmentResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteEnvironmentResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteEnvironmentResponse {
+            r#name: json_optional<str>(bytes, offsets, depth, "Name")?,
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+            r#environment_id: json_optional<str>(bytes, offsets, depth, "EnvironmentId")?,
+            r#state: json_optional<ModelEnvironmentState>(bytes, offsets, depth, "State")?,
+            r#last_updated_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "LastUpdatedTime")?,
+        }
+    }
+    fn to_json(v: ModelDeleteEnvironmentResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#name, "Name", mut out, mut at, mut comma)
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write_some(v.r#environment_id, "EnvironmentId", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "State", mut out, mut at, mut comma)
+        json_write_some(v.r#last_updated_time, "LastUpdatedTime", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteResourcePolicyResponse {
+}
+
+impl std.Json for ModelDeleteResourcePolicyResponse {
+    fn absent() -> ModelDeleteResourcePolicyResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteResourcePolicyResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteResourcePolicyResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteResourcePolicyResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteResourcePolicyResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteResourcePolicyResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteRouteResponse {
+    pub r#route_id: Option<str> = .None,
+    pub r#arn: Option<str> = .None,
+    pub r#service_id: Option<str> = .None,
+    pub r#application_id: Option<str> = .None,
+    pub r#state: Option<ModelRouteState> = .None,
+    pub r#last_updated_time: Option<AwsTimestamp> = .None,
+}
+
+impl std.Json for ModelDeleteRouteResponse {
+    fn absent() -> ModelDeleteRouteResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteRouteResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteRouteResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteRouteResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteRouteResponse {
+            r#route_id: json_optional<str>(bytes, offsets, depth, "RouteId")?,
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+            r#service_id: json_optional<str>(bytes, offsets, depth, "ServiceId")?,
+            r#application_id: json_optional<str>(bytes, offsets, depth, "ApplicationId")?,
+            r#state: json_optional<ModelRouteState>(bytes, offsets, depth, "State")?,
+            r#last_updated_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "LastUpdatedTime")?,
+        }
+    }
+    fn to_json(v: ModelDeleteRouteResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#route_id, "RouteId", mut out, mut at, mut comma)
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write_some(v.r#service_id, "ServiceId", mut out, mut at, mut comma)
+        json_write_some(v.r#application_id, "ApplicationId", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "State", mut out, mut at, mut comma)
+        json_write_some(v.r#last_updated_time, "LastUpdatedTime", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteServiceResponse {
+    pub r#service_id: Option<str> = .None,
+    pub r#name: Option<str> = .None,
+    pub r#arn: Option<str> = .None,
+    pub r#environment_id: Option<str> = .None,
+    pub r#application_id: Option<str> = .None,
+    pub r#state: Option<ModelServiceState> = .None,
+    pub r#last_updated_time: Option<AwsTimestamp> = .None,
+}
+
+impl std.Json for ModelDeleteServiceResponse {
+    fn absent() -> ModelDeleteServiceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteServiceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteServiceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteServiceResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteServiceResponse {
+            r#service_id: json_optional<str>(bytes, offsets, depth, "ServiceId")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "Name")?,
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+            r#environment_id: json_optional<str>(bytes, offsets, depth, "EnvironmentId")?,
+            r#application_id: json_optional<str>(bytes, offsets, depth, "ApplicationId")?,
+            r#state: json_optional<ModelServiceState>(bytes, offsets, depth, "State")?,
+            r#last_updated_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "LastUpdatedTime")?,
+        }
+    }
+    fn to_json(v: ModelDeleteServiceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#service_id, "ServiceId", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "Name", mut out, mut at, mut comma)
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write_some(v.r#environment_id, "EnvironmentId", mut out, mut at, mut comma)
+        json_write_some(v.r#application_id, "ApplicationId", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "State", mut out, mut at, mut comma)
+        json_write_some(v.r#last_updated_time, "LastUpdatedTime", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetApplicationResponse {
+    pub r#name: Option<str> = .None,
+    pub r#arn: Option<str> = .None,
+    pub r#owner_account_id: Option<str> = .None,
+    pub r#created_by_account_id: Option<str> = .None,
+    pub r#application_id: Option<str> = .None,
+    pub r#environment_id: Option<str> = .None,
+    pub r#vpc_id: Option<str> = .None,
+    pub r#proxy_type: Option<ModelProxyType> = .None,
+    pub r#api_gateway_proxy: Option<ModelApiGatewayProxyConfig> = .None,
+    pub r#state: Option<ModelApplicationState> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+    pub r#error: Option<ModelErrorResponse> = .None,
+    pub r#last_updated_time: Option<AwsTimestamp> = .None,
+    pub r#created_time: Option<AwsTimestamp> = .None,
+}
+
+impl std.Json for ModelGetApplicationResponse {
+    fn absent() -> ModelGetApplicationResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetApplicationResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetApplicationResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetApplicationResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetApplicationResponse {
+            r#name: json_optional<str>(bytes, offsets, depth, "Name")?,
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+            r#owner_account_id: json_optional<str>(bytes, offsets, depth, "OwnerAccountId")?,
+            r#created_by_account_id: json_optional<str>(bytes, offsets, depth, "CreatedByAccountId")?,
+            r#application_id: json_optional<str>(bytes, offsets, depth, "ApplicationId")?,
+            r#environment_id: json_optional<str>(bytes, offsets, depth, "EnvironmentId")?,
+            r#vpc_id: json_optional<str>(bytes, offsets, depth, "VpcId")?,
+            r#proxy_type: json_optional<ModelProxyType>(bytes, offsets, depth, "ProxyType")?,
+            r#api_gateway_proxy: json_optional<ModelApiGatewayProxyConfig>(bytes, offsets, depth, "ApiGatewayProxy")?,
+            r#state: json_optional<ModelApplicationState>(bytes, offsets, depth, "State")?,
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "Tags")?,
+            r#error: json_optional<ModelErrorResponse>(bytes, offsets, depth, "Error")?,
+            r#last_updated_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "LastUpdatedTime")?,
+            r#created_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "CreatedTime")?,
+        }
+    }
+    fn to_json(v: ModelGetApplicationResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#name, "Name", mut out, mut at, mut comma)
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write_some(v.r#owner_account_id, "OwnerAccountId", mut out, mut at, mut comma)
+        json_write_some(v.r#created_by_account_id, "CreatedByAccountId", mut out, mut at, mut comma)
+        json_write_some(v.r#application_id, "ApplicationId", mut out, mut at, mut comma)
+        json_write_some(v.r#environment_id, "EnvironmentId", mut out, mut at, mut comma)
+        json_write_some(v.r#vpc_id, "VpcId", mut out, mut at, mut comma)
+        json_write_some(v.r#proxy_type, "ProxyType", mut out, mut at, mut comma)
+        json_write_some(v.r#api_gateway_proxy, "ApiGatewayProxy", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "State", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "Tags", mut out, mut at, mut comma)
+        json_write_some(v.r#error, "Error", mut out, mut at, mut comma)
+        json_write_some(v.r#last_updated_time, "LastUpdatedTime", mut out, mut at, mut comma)
+        json_write_some(v.r#created_time, "CreatedTime", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelApiGatewayProxyConfig {
+    pub r#proxy_url: Option<str> = .None,
+    pub r#api_gateway_id: Option<str> = .None,
+    pub r#vpc_link_id: Option<str> = .None,
+    pub r#nlb_arn: Option<str> = .None,
+    pub r#nlb_name: Option<str> = .None,
+    pub r#endpoint_type: Option<ModelApiGatewayEndpointType> = .None,
+    pub r#stage_name: Option<str> = .None,
+}
+
+impl std.Json for ModelApiGatewayProxyConfig {
+    fn absent() -> ModelApiGatewayProxyConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApiGatewayProxyConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApiGatewayProxyConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApiGatewayProxyConfig fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelApiGatewayProxyConfig {
+            r#proxy_url: json_optional<str>(bytes, offsets, depth, "ProxyUrl")?,
+            r#api_gateway_id: json_optional<str>(bytes, offsets, depth, "ApiGatewayId")?,
+            r#vpc_link_id: json_optional<str>(bytes, offsets, depth, "VpcLinkId")?,
+            r#nlb_arn: json_optional<str>(bytes, offsets, depth, "NlbArn")?,
+            r#nlb_name: json_optional<str>(bytes, offsets, depth, "NlbName")?,
+            r#endpoint_type: json_optional<ModelApiGatewayEndpointType>(bytes, offsets, depth, "EndpointType")?,
+            r#stage_name: json_optional<str>(bytes, offsets, depth, "StageName")?,
+        }
+    }
+    fn to_json(v: ModelApiGatewayProxyConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#proxy_url, "ProxyUrl", mut out, mut at, mut comma)
+        json_write_some(v.r#api_gateway_id, "ApiGatewayId", mut out, mut at, mut comma)
+        json_write_some(v.r#vpc_link_id, "VpcLinkId", mut out, mut at, mut comma)
+        json_write_some(v.r#nlb_arn, "NlbArn", mut out, mut at, mut comma)
+        json_write_some(v.r#nlb_name, "NlbName", mut out, mut at, mut comma)
+        json_write_some(v.r#endpoint_type, "EndpointType", mut out, mut at, mut comma)
+        json_write_some(v.r#stage_name, "StageName", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelErrorResponse {
+    pub r#code: Option<ModelErrorCode> = .None,
+    pub r#message: Option<str> = .None,
+    pub r#account_id: Option<str> = .None,
+    pub r#resource_identifier: Option<str> = .None,
+    pub r#resource_type: Option<ModelErrorResourceType> = .None,
+    pub r#additional_details: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelErrorResponse {
+    fn absent() -> ModelErrorResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelErrorResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelErrorResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelErrorResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelErrorResponse {
+            r#code: json_optional<ModelErrorCode>(bytes, offsets, depth, "Code")?,
+            r#message: json_optional<str>(bytes, offsets, depth, "Message")?,
+            r#account_id: json_optional<str>(bytes, offsets, depth, "AccountId")?,
+            r#resource_identifier: json_optional<str>(bytes, offsets, depth, "ResourceIdentifier")?,
+            r#resource_type: json_optional<ModelErrorResourceType>(bytes, offsets, depth, "ResourceType")?,
+            r#additional_details: json_optional<Map<str, str>>(bytes, offsets, depth, "AdditionalDetails")?,
+        }
+    }
+    fn to_json(v: ModelErrorResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#code, "Code", mut out, mut at, mut comma)
+        json_write_some(v.r#message, "Message", mut out, mut at, mut comma)
+        json_write_some(v.r#account_id, "AccountId", mut out, mut at, mut comma)
+        json_write_some(v.r#resource_identifier, "ResourceIdentifier", mut out, mut at, mut comma)
+        json_write_some(v.r#resource_type, "ResourceType", mut out, mut at, mut comma)
+        json_write_some(v.r#additional_details, "AdditionalDetails", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelErrorCode {
+    InvalidResourceState,
+    ResourceLimitExceeded,
+    ResourceCreationFailure,
+    ResourceUpdateFailure,
+    ServiceEndpointHealthCheckFailure,
+    ResourceDeletionFailure,
+    ResourceRetrievalFailure,
+    ResourceInUse,
+    ResourceNotFound,
+    StateTransitionFailure,
+    RequestLimitExceeded,
+    NotAuthorized,
+    Unknown(str),
+}
+
+pub fn ModelErrorCode.wire(value: ModelErrorCode) -> str {
+    match value {
+        .InvalidResourceState => "INVALID_RESOURCE_STATE",
+        .ResourceLimitExceeded => "RESOURCE_LIMIT_EXCEEDED",
+        .ResourceCreationFailure => "RESOURCE_CREATION_FAILURE",
+        .ResourceUpdateFailure => "RESOURCE_UPDATE_FAILURE",
+        .ServiceEndpointHealthCheckFailure => "SERVICE_ENDPOINT_HEALTH_CHECK_FAILURE",
+        .ResourceDeletionFailure => "RESOURCE_DELETION_FAILURE",
+        .ResourceRetrievalFailure => "RESOURCE_RETRIEVAL_FAILURE",
+        .ResourceInUse => "RESOURCE_IN_USE",
+        .ResourceNotFound => "RESOURCE_NOT_FOUND",
+        .StateTransitionFailure => "STATE_TRANSITION_FAILURE",
+        .RequestLimitExceeded => "REQUEST_LIMIT_EXCEEDED",
+        .NotAuthorized => "NOT_AUTHORIZED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelErrorCode {
+    fn to_json(value: ModelErrorCode, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelErrorCode fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelErrorCode fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelErrorCode", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelErrorCode fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "INVALID_RESOURCE_STATE" => .InvalidResourceState,
+            "RESOURCE_LIMIT_EXCEEDED" => .ResourceLimitExceeded,
+            "RESOURCE_CREATION_FAILURE" => .ResourceCreationFailure,
+            "RESOURCE_UPDATE_FAILURE" => .ResourceUpdateFailure,
+            "SERVICE_ENDPOINT_HEALTH_CHECK_FAILURE" => .ServiceEndpointHealthCheckFailure,
+            "RESOURCE_DELETION_FAILURE" => .ResourceDeletionFailure,
+            "RESOURCE_RETRIEVAL_FAILURE" => .ResourceRetrievalFailure,
+            "RESOURCE_IN_USE" => .ResourceInUse,
+            "RESOURCE_NOT_FOUND" => .ResourceNotFound,
+            "STATE_TRANSITION_FAILURE" => .StateTransitionFailure,
+            "REQUEST_LIMIT_EXCEEDED" => .RequestLimitExceeded,
+            "NOT_AUTHORIZED" => .NotAuthorized,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelErrorResourceType {
+    Environment,
+    Application,
+    Route,
+    Service,
+    TransitGateway,
+    TransitGatewayAttachment,
+    ApiGateway,
+    Nlb,
+    TargetGroup,
+    LoadBalancerListener,
+    VpcLink,
+    Lambda,
+    Vpc,
+    Subnet,
+    RouteTable,
+    SecurityGroup,
+    VpcEndpointServiceConfiguration,
+    ResourceShare,
+    IamRole,
+    Unknown(str),
+}
+
+pub fn ModelErrorResourceType.wire(value: ModelErrorResourceType) -> str {
+    match value {
+        .Environment => "ENVIRONMENT",
+        .Application => "APPLICATION",
+        .Route => "ROUTE",
+        .Service => "SERVICE",
+        .TransitGateway => "TRANSIT_GATEWAY",
+        .TransitGatewayAttachment => "TRANSIT_GATEWAY_ATTACHMENT",
+        .ApiGateway => "API_GATEWAY",
+        .Nlb => "NLB",
+        .TargetGroup => "TARGET_GROUP",
+        .LoadBalancerListener => "LOAD_BALANCER_LISTENER",
+        .VpcLink => "VPC_LINK",
+        .Lambda => "LAMBDA",
+        .Vpc => "VPC",
+        .Subnet => "SUBNET",
+        .RouteTable => "ROUTE_TABLE",
+        .SecurityGroup => "SECURITY_GROUP",
+        .VpcEndpointServiceConfiguration => "VPC_ENDPOINT_SERVICE_CONFIGURATION",
+        .ResourceShare => "RESOURCE_SHARE",
+        .IamRole => "IAM_ROLE",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelErrorResourceType {
+    fn to_json(value: ModelErrorResourceType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelErrorResourceType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelErrorResourceType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelErrorResourceType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelErrorResourceType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "ENVIRONMENT" => .Environment,
+            "APPLICATION" => .Application,
+            "ROUTE" => .Route,
+            "SERVICE" => .Service,
+            "TRANSIT_GATEWAY" => .TransitGateway,
+            "TRANSIT_GATEWAY_ATTACHMENT" => .TransitGatewayAttachment,
+            "API_GATEWAY" => .ApiGateway,
+            "NLB" => .Nlb,
+            "TARGET_GROUP" => .TargetGroup,
+            "LOAD_BALANCER_LISTENER" => .LoadBalancerListener,
+            "VPC_LINK" => .VpcLink,
+            "LAMBDA" => .Lambda,
+            "VPC" => .Vpc,
+            "SUBNET" => .Subnet,
+            "ROUTE_TABLE" => .RouteTable,
+            "SECURITY_GROUP" => .SecurityGroup,
+            "VPC_ENDPOINT_SERVICE_CONFIGURATION" => .VpcEndpointServiceConfiguration,
+            "RESOURCE_SHARE" => .ResourceShare,
+            "IAM_ROLE" => .IamRole,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelGetEnvironmentResponse {
+    pub r#name: Option<str> = .None,
+    pub r#arn: Option<str> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#environment_id: Option<str> = .None,
+    pub r#network_fabric_type: Option<ModelNetworkFabricType> = .None,
+    pub r#owner_account_id: Option<str> = .None,
+    pub r#transit_gateway_id: Option<str> = .None,
+    pub r#state: Option<ModelEnvironmentState> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+    pub r#error: Option<ModelErrorResponse> = .None,
+    pub r#last_updated_time: Option<AwsTimestamp> = .None,
+    pub r#created_time: Option<AwsTimestamp> = .None,
+}
+
+impl std.Json for ModelGetEnvironmentResponse {
+    fn absent() -> ModelGetEnvironmentResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetEnvironmentResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetEnvironmentResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetEnvironmentResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetEnvironmentResponse {
+            r#name: json_optional<str>(bytes, offsets, depth, "Name")?,
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+            r#description: json_optional<str>(bytes, offsets, depth, "Description")?,
+            r#environment_id: json_optional<str>(bytes, offsets, depth, "EnvironmentId")?,
+            r#network_fabric_type: json_optional<ModelNetworkFabricType>(bytes, offsets, depth, "NetworkFabricType")?,
+            r#owner_account_id: json_optional<str>(bytes, offsets, depth, "OwnerAccountId")?,
+            r#transit_gateway_id: json_optional<str>(bytes, offsets, depth, "TransitGatewayId")?,
+            r#state: json_optional<ModelEnvironmentState>(bytes, offsets, depth, "State")?,
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "Tags")?,
+            r#error: json_optional<ModelErrorResponse>(bytes, offsets, depth, "Error")?,
+            r#last_updated_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "LastUpdatedTime")?,
+            r#created_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "CreatedTime")?,
+        }
+    }
+    fn to_json(v: ModelGetEnvironmentResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#name, "Name", mut out, mut at, mut comma)
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "Description", mut out, mut at, mut comma)
+        json_write_some(v.r#environment_id, "EnvironmentId", mut out, mut at, mut comma)
+        json_write_some(v.r#network_fabric_type, "NetworkFabricType", mut out, mut at, mut comma)
+        json_write_some(v.r#owner_account_id, "OwnerAccountId", mut out, mut at, mut comma)
+        json_write_some(v.r#transit_gateway_id, "TransitGatewayId", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "State", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "Tags", mut out, mut at, mut comma)
+        json_write_some(v.r#error, "Error", mut out, mut at, mut comma)
+        json_write_some(v.r#last_updated_time, "LastUpdatedTime", mut out, mut at, mut comma)
+        json_write_some(v.r#created_time, "CreatedTime", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetResourcePolicyResponse {
+    pub r#policy: Option<str> = .None,
+}
+
+impl std.Json for ModelGetResourcePolicyResponse {
+    fn absent() -> ModelGetResourcePolicyResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetResourcePolicyResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetResourcePolicyResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetResourcePolicyResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetResourcePolicyResponse {
+            r#policy: json_optional<str>(bytes, offsets, depth, "Policy")?,
+        }
+    }
+    fn to_json(v: ModelGetResourcePolicyResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#policy, "Policy", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetRouteResponse {
+    pub r#route_id: Option<str> = .None,
+    pub r#arn: Option<str> = .None,
+    pub r#owner_account_id: Option<str> = .None,
+    pub r#created_by_account_id: Option<str> = .None,
+    pub r#route_type: Option<ModelRouteType> = .None,
+    pub r#service_id: Option<str> = .None,
+    pub r#application_id: Option<str> = .None,
+    pub r#environment_id: Option<str> = .None,
+    pub r#source_path: Option<str> = .None,
+    pub r#methods: Option<Vec<ModelHttpMethod>> = .None,
+    pub r#include_child_paths: Option<bool> = .None,
+    pub r#path_resource_to_id: Option<Map<str, str>> = .None,
+    pub r#state: Option<ModelRouteState> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+    pub r#error: Option<ModelErrorResponse> = .None,
+    pub r#last_updated_time: Option<AwsTimestamp> = .None,
+    pub r#created_time: Option<AwsTimestamp> = .None,
+    pub r#append_source_path: Option<bool> = .None,
+}
+
+impl std.Json for ModelGetRouteResponse {
+    fn absent() -> ModelGetRouteResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetRouteResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetRouteResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetRouteResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetRouteResponse {
+            r#route_id: json_optional<str>(bytes, offsets, depth, "RouteId")?,
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+            r#owner_account_id: json_optional<str>(bytes, offsets, depth, "OwnerAccountId")?,
+            r#created_by_account_id: json_optional<str>(bytes, offsets, depth, "CreatedByAccountId")?,
+            r#route_type: json_optional<ModelRouteType>(bytes, offsets, depth, "RouteType")?,
+            r#service_id: json_optional<str>(bytes, offsets, depth, "ServiceId")?,
+            r#application_id: json_optional<str>(bytes, offsets, depth, "ApplicationId")?,
+            r#environment_id: json_optional<str>(bytes, offsets, depth, "EnvironmentId")?,
+            r#source_path: json_optional<str>(bytes, offsets, depth, "SourcePath")?,
+            r#methods: json_optional<Vec<ModelHttpMethod>>(bytes, offsets, depth, "Methods")?,
+            r#include_child_paths: json_optional<bool>(bytes, offsets, depth, "IncludeChildPaths")?,
+            r#path_resource_to_id: json_optional<Map<str, str>>(bytes, offsets, depth, "PathResourceToId")?,
+            r#state: json_optional<ModelRouteState>(bytes, offsets, depth, "State")?,
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "Tags")?,
+            r#error: json_optional<ModelErrorResponse>(bytes, offsets, depth, "Error")?,
+            r#last_updated_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "LastUpdatedTime")?,
+            r#created_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "CreatedTime")?,
+            r#append_source_path: json_optional<bool>(bytes, offsets, depth, "AppendSourcePath")?,
+        }
+    }
+    fn to_json(v: ModelGetRouteResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#route_id, "RouteId", mut out, mut at, mut comma)
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write_some(v.r#owner_account_id, "OwnerAccountId", mut out, mut at, mut comma)
+        json_write_some(v.r#created_by_account_id, "CreatedByAccountId", mut out, mut at, mut comma)
+        json_write_some(v.r#route_type, "RouteType", mut out, mut at, mut comma)
+        json_write_some(v.r#service_id, "ServiceId", mut out, mut at, mut comma)
+        json_write_some(v.r#application_id, "ApplicationId", mut out, mut at, mut comma)
+        json_write_some(v.r#environment_id, "EnvironmentId", mut out, mut at, mut comma)
+        json_write_some(v.r#source_path, "SourcePath", mut out, mut at, mut comma)
+        json_write_some(v.r#methods, "Methods", mut out, mut at, mut comma)
+        json_write_some(v.r#include_child_paths, "IncludeChildPaths", mut out, mut at, mut comma)
+        json_write_some(v.r#path_resource_to_id, "PathResourceToId", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "State", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "Tags", mut out, mut at, mut comma)
+        json_write_some(v.r#error, "Error", mut out, mut at, mut comma)
+        json_write_some(v.r#last_updated_time, "LastUpdatedTime", mut out, mut at, mut comma)
+        json_write_some(v.r#created_time, "CreatedTime", mut out, mut at, mut comma)
+        json_write_some(v.r#append_source_path, "AppendSourcePath", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetServiceResponse {
+    pub r#service_id: Option<str> = .None,
+    pub r#name: Option<str> = .None,
+    pub r#arn: Option<str> = .None,
+    pub r#owner_account_id: Option<str> = .None,
+    pub r#created_by_account_id: Option<str> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#environment_id: Option<str> = .None,
+    pub r#application_id: Option<str> = .None,
+    pub r#vpc_id: Option<str> = .None,
+    pub r#endpoint_type: Option<ModelServiceEndpointType> = .None,
+    pub r#url_endpoint: Option<ModelUrlEndpointConfig> = .None,
+    pub r#lambda_endpoint: Option<ModelLambdaEndpointConfig> = .None,
+    pub r#state: Option<ModelServiceState> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+    pub r#error: Option<ModelErrorResponse> = .None,
+    pub r#last_updated_time: Option<AwsTimestamp> = .None,
+    pub r#created_time: Option<AwsTimestamp> = .None,
+}
+
+impl std.Json for ModelGetServiceResponse {
+    fn absent() -> ModelGetServiceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetServiceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetServiceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetServiceResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetServiceResponse {
+            r#service_id: json_optional<str>(bytes, offsets, depth, "ServiceId")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "Name")?,
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+            r#owner_account_id: json_optional<str>(bytes, offsets, depth, "OwnerAccountId")?,
+            r#created_by_account_id: json_optional<str>(bytes, offsets, depth, "CreatedByAccountId")?,
+            r#description: json_optional<str>(bytes, offsets, depth, "Description")?,
+            r#environment_id: json_optional<str>(bytes, offsets, depth, "EnvironmentId")?,
+            r#application_id: json_optional<str>(bytes, offsets, depth, "ApplicationId")?,
+            r#vpc_id: json_optional<str>(bytes, offsets, depth, "VpcId")?,
+            r#endpoint_type: json_optional<ModelServiceEndpointType>(bytes, offsets, depth, "EndpointType")?,
+            r#url_endpoint: json_optional<ModelUrlEndpointConfig>(bytes, offsets, depth, "UrlEndpoint")?,
+            r#lambda_endpoint: json_optional<ModelLambdaEndpointConfig>(bytes, offsets, depth, "LambdaEndpoint")?,
+            r#state: json_optional<ModelServiceState>(bytes, offsets, depth, "State")?,
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "Tags")?,
+            r#error: json_optional<ModelErrorResponse>(bytes, offsets, depth, "Error")?,
+            r#last_updated_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "LastUpdatedTime")?,
+            r#created_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "CreatedTime")?,
+        }
+    }
+    fn to_json(v: ModelGetServiceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#service_id, "ServiceId", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "Name", mut out, mut at, mut comma)
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write_some(v.r#owner_account_id, "OwnerAccountId", mut out, mut at, mut comma)
+        json_write_some(v.r#created_by_account_id, "CreatedByAccountId", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "Description", mut out, mut at, mut comma)
+        json_write_some(v.r#environment_id, "EnvironmentId", mut out, mut at, mut comma)
+        json_write_some(v.r#application_id, "ApplicationId", mut out, mut at, mut comma)
+        json_write_some(v.r#vpc_id, "VpcId", mut out, mut at, mut comma)
+        json_write_some(v.r#endpoint_type, "EndpointType", mut out, mut at, mut comma)
+        json_write_some(v.r#url_endpoint, "UrlEndpoint", mut out, mut at, mut comma)
+        json_write_some(v.r#lambda_endpoint, "LambdaEndpoint", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "State", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "Tags", mut out, mut at, mut comma)
+        json_write_some(v.r#error, "Error", mut out, mut at, mut comma)
+        json_write_some(v.r#last_updated_time, "LastUpdatedTime", mut out, mut at, mut comma)
+        json_write_some(v.r#created_time, "CreatedTime", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUrlEndpointConfig {
+    pub r#url: Option<str> = .None,
+    pub r#health_url: Option<str> = .None,
+}
+
+impl std.Json for ModelUrlEndpointConfig {
+    fn absent() -> ModelUrlEndpointConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUrlEndpointConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUrlEndpointConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUrlEndpointConfig fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUrlEndpointConfig {
+            r#url: json_optional<str>(bytes, offsets, depth, "Url")?,
+            r#health_url: json_optional<str>(bytes, offsets, depth, "HealthUrl")?,
+        }
+    }
+    fn to_json(v: ModelUrlEndpointConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#url, "Url", mut out, mut at, mut comma)
+        json_write_some(v.r#health_url, "HealthUrl", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelLambdaEndpointConfig {
+    pub r#arn: Option<str> = .None,
+}
+
+impl std.Json for ModelLambdaEndpointConfig {
+    fn absent() -> ModelLambdaEndpointConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelLambdaEndpointConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelLambdaEndpointConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelLambdaEndpointConfig fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelLambdaEndpointConfig {
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+        }
+    }
+    fn to_json(v: ModelLambdaEndpointConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListApplicationsResponse {
+    pub r#application_summary_list: Option<Vec<ModelApplicationSummary>> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+impl std.Json for ModelListApplicationsResponse {
+    fn absent() -> ModelListApplicationsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListApplicationsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListApplicationsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListApplicationsResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListApplicationsResponse {
+            r#application_summary_list: json_optional<Vec<ModelApplicationSummary>>(bytes, offsets, depth, "ApplicationSummaryList")?,
+            r#next_token: json_optional<str>(bytes, offsets, depth, "NextToken")?,
+        }
+    }
+    fn to_json(v: ModelListApplicationsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#application_summary_list, "ApplicationSummaryList", mut out, mut at, mut comma)
+        json_write_some(v.r#next_token, "NextToken", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelApplicationSummary {
+    pub r#name: Option<str> = .None,
+    pub r#arn: Option<str> = .None,
+    pub r#owner_account_id: Option<str> = .None,
+    pub r#created_by_account_id: Option<str> = .None,
+    pub r#application_id: Option<str> = .None,
+    pub r#environment_id: Option<str> = .None,
+    pub r#vpc_id: Option<str> = .None,
+    pub r#proxy_type: Option<ModelProxyType> = .None,
+    pub r#api_gateway_proxy: Option<ModelApiGatewayProxySummary> = .None,
+    pub r#state: Option<ModelApplicationState> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+    pub r#error: Option<ModelErrorResponse> = .None,
+    pub r#last_updated_time: Option<AwsTimestamp> = .None,
+    pub r#created_time: Option<AwsTimestamp> = .None,
+}
+
+impl std.Json for ModelApplicationSummary {
+    fn absent() -> ModelApplicationSummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApplicationSummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApplicationSummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApplicationSummary fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelApplicationSummary {
+            r#name: json_optional<str>(bytes, offsets, depth, "Name")?,
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+            r#owner_account_id: json_optional<str>(bytes, offsets, depth, "OwnerAccountId")?,
+            r#created_by_account_id: json_optional<str>(bytes, offsets, depth, "CreatedByAccountId")?,
+            r#application_id: json_optional<str>(bytes, offsets, depth, "ApplicationId")?,
+            r#environment_id: json_optional<str>(bytes, offsets, depth, "EnvironmentId")?,
+            r#vpc_id: json_optional<str>(bytes, offsets, depth, "VpcId")?,
+            r#proxy_type: json_optional<ModelProxyType>(bytes, offsets, depth, "ProxyType")?,
+            r#api_gateway_proxy: json_optional<ModelApiGatewayProxySummary>(bytes, offsets, depth, "ApiGatewayProxy")?,
+            r#state: json_optional<ModelApplicationState>(bytes, offsets, depth, "State")?,
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "Tags")?,
+            r#error: json_optional<ModelErrorResponse>(bytes, offsets, depth, "Error")?,
+            r#last_updated_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "LastUpdatedTime")?,
+            r#created_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "CreatedTime")?,
+        }
+    }
+    fn to_json(v: ModelApplicationSummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#name, "Name", mut out, mut at, mut comma)
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write_some(v.r#owner_account_id, "OwnerAccountId", mut out, mut at, mut comma)
+        json_write_some(v.r#created_by_account_id, "CreatedByAccountId", mut out, mut at, mut comma)
+        json_write_some(v.r#application_id, "ApplicationId", mut out, mut at, mut comma)
+        json_write_some(v.r#environment_id, "EnvironmentId", mut out, mut at, mut comma)
+        json_write_some(v.r#vpc_id, "VpcId", mut out, mut at, mut comma)
+        json_write_some(v.r#proxy_type, "ProxyType", mut out, mut at, mut comma)
+        json_write_some(v.r#api_gateway_proxy, "ApiGatewayProxy", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "State", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "Tags", mut out, mut at, mut comma)
+        json_write_some(v.r#error, "Error", mut out, mut at, mut comma)
+        json_write_some(v.r#last_updated_time, "LastUpdatedTime", mut out, mut at, mut comma)
+        json_write_some(v.r#created_time, "CreatedTime", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelApiGatewayProxySummary {
+    pub r#proxy_url: Option<str> = .None,
+    pub r#api_gateway_id: Option<str> = .None,
+    pub r#vpc_link_id: Option<str> = .None,
+    pub r#nlb_arn: Option<str> = .None,
+    pub r#nlb_name: Option<str> = .None,
+    pub r#endpoint_type: Option<ModelApiGatewayEndpointType> = .None,
+    pub r#stage_name: Option<str> = .None,
+}
+
+impl std.Json for ModelApiGatewayProxySummary {
+    fn absent() -> ModelApiGatewayProxySummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApiGatewayProxySummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApiGatewayProxySummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApiGatewayProxySummary fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelApiGatewayProxySummary {
+            r#proxy_url: json_optional<str>(bytes, offsets, depth, "ProxyUrl")?,
+            r#api_gateway_id: json_optional<str>(bytes, offsets, depth, "ApiGatewayId")?,
+            r#vpc_link_id: json_optional<str>(bytes, offsets, depth, "VpcLinkId")?,
+            r#nlb_arn: json_optional<str>(bytes, offsets, depth, "NlbArn")?,
+            r#nlb_name: json_optional<str>(bytes, offsets, depth, "NlbName")?,
+            r#endpoint_type: json_optional<ModelApiGatewayEndpointType>(bytes, offsets, depth, "EndpointType")?,
+            r#stage_name: json_optional<str>(bytes, offsets, depth, "StageName")?,
+        }
+    }
+    fn to_json(v: ModelApiGatewayProxySummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#proxy_url, "ProxyUrl", mut out, mut at, mut comma)
+        json_write_some(v.r#api_gateway_id, "ApiGatewayId", mut out, mut at, mut comma)
+        json_write_some(v.r#vpc_link_id, "VpcLinkId", mut out, mut at, mut comma)
+        json_write_some(v.r#nlb_arn, "NlbArn", mut out, mut at, mut comma)
+        json_write_some(v.r#nlb_name, "NlbName", mut out, mut at, mut comma)
+        json_write_some(v.r#endpoint_type, "EndpointType", mut out, mut at, mut comma)
+        json_write_some(v.r#stage_name, "StageName", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListEnvironmentsResponse {
+    pub r#environment_summary_list: Option<Vec<ModelEnvironmentSummary>> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+impl std.Json for ModelListEnvironmentsResponse {
+    fn absent() -> ModelListEnvironmentsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListEnvironmentsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListEnvironmentsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListEnvironmentsResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListEnvironmentsResponse {
+            r#environment_summary_list: json_optional<Vec<ModelEnvironmentSummary>>(bytes, offsets, depth, "EnvironmentSummaryList")?,
+            r#next_token: json_optional<str>(bytes, offsets, depth, "NextToken")?,
+        }
+    }
+    fn to_json(v: ModelListEnvironmentsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#environment_summary_list, "EnvironmentSummaryList", mut out, mut at, mut comma)
+        json_write_some(v.r#next_token, "NextToken", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEnvironmentSummary {
+    pub r#name: Option<str> = .None,
+    pub r#arn: Option<str> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#environment_id: Option<str> = .None,
+    pub r#network_fabric_type: Option<ModelNetworkFabricType> = .None,
+    pub r#owner_account_id: Option<str> = .None,
+    pub r#transit_gateway_id: Option<str> = .None,
+    pub r#state: Option<ModelEnvironmentState> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+    pub r#error: Option<ModelErrorResponse> = .None,
+    pub r#last_updated_time: Option<AwsTimestamp> = .None,
+    pub r#created_time: Option<AwsTimestamp> = .None,
+}
+
+impl std.Json for ModelEnvironmentSummary {
+    fn absent() -> ModelEnvironmentSummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvironmentSummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvironmentSummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvironmentSummary fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEnvironmentSummary {
+            r#name: json_optional<str>(bytes, offsets, depth, "Name")?,
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+            r#description: json_optional<str>(bytes, offsets, depth, "Description")?,
+            r#environment_id: json_optional<str>(bytes, offsets, depth, "EnvironmentId")?,
+            r#network_fabric_type: json_optional<ModelNetworkFabricType>(bytes, offsets, depth, "NetworkFabricType")?,
+            r#owner_account_id: json_optional<str>(bytes, offsets, depth, "OwnerAccountId")?,
+            r#transit_gateway_id: json_optional<str>(bytes, offsets, depth, "TransitGatewayId")?,
+            r#state: json_optional<ModelEnvironmentState>(bytes, offsets, depth, "State")?,
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "Tags")?,
+            r#error: json_optional<ModelErrorResponse>(bytes, offsets, depth, "Error")?,
+            r#last_updated_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "LastUpdatedTime")?,
+            r#created_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "CreatedTime")?,
+        }
+    }
+    fn to_json(v: ModelEnvironmentSummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#name, "Name", mut out, mut at, mut comma)
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "Description", mut out, mut at, mut comma)
+        json_write_some(v.r#environment_id, "EnvironmentId", mut out, mut at, mut comma)
+        json_write_some(v.r#network_fabric_type, "NetworkFabricType", mut out, mut at, mut comma)
+        json_write_some(v.r#owner_account_id, "OwnerAccountId", mut out, mut at, mut comma)
+        json_write_some(v.r#transit_gateway_id, "TransitGatewayId", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "State", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "Tags", mut out, mut at, mut comma)
+        json_write_some(v.r#error, "Error", mut out, mut at, mut comma)
+        json_write_some(v.r#last_updated_time, "LastUpdatedTime", mut out, mut at, mut comma)
+        json_write_some(v.r#created_time, "CreatedTime", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListEnvironmentVpcsResponse {
+    pub r#environment_vpc_list: Option<Vec<ModelEnvironmentVpc>> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+impl std.Json for ModelListEnvironmentVpcsResponse {
+    fn absent() -> ModelListEnvironmentVpcsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListEnvironmentVpcsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListEnvironmentVpcsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListEnvironmentVpcsResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListEnvironmentVpcsResponse {
+            r#environment_vpc_list: json_optional<Vec<ModelEnvironmentVpc>>(bytes, offsets, depth, "EnvironmentVpcList")?,
+            r#next_token: json_optional<str>(bytes, offsets, depth, "NextToken")?,
+        }
+    }
+    fn to_json(v: ModelListEnvironmentVpcsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#environment_vpc_list, "EnvironmentVpcList", mut out, mut at, mut comma)
+        json_write_some(v.r#next_token, "NextToken", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEnvironmentVpc {
+    pub r#environment_id: Option<str> = .None,
+    pub r#vpc_id: Option<str> = .None,
+    pub r#account_id: Option<str> = .None,
+    pub r#cidr_blocks: Option<Vec<str>> = .None,
+    pub r#vpc_name: Option<str> = .None,
+    pub r#last_updated_time: Option<AwsTimestamp> = .None,
+    pub r#created_time: Option<AwsTimestamp> = .None,
+}
+
+impl std.Json for ModelEnvironmentVpc {
+    fn absent() -> ModelEnvironmentVpc fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvironmentVpc", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvironmentVpc fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvironmentVpc fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEnvironmentVpc {
+            r#environment_id: json_optional<str>(bytes, offsets, depth, "EnvironmentId")?,
+            r#vpc_id: json_optional<str>(bytes, offsets, depth, "VpcId")?,
+            r#account_id: json_optional<str>(bytes, offsets, depth, "AccountId")?,
+            r#cidr_blocks: json_optional<Vec<str>>(bytes, offsets, depth, "CidrBlocks")?,
+            r#vpc_name: json_optional<str>(bytes, offsets, depth, "VpcName")?,
+            r#last_updated_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "LastUpdatedTime")?,
+            r#created_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "CreatedTime")?,
+        }
+    }
+    fn to_json(v: ModelEnvironmentVpc, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#environment_id, "EnvironmentId", mut out, mut at, mut comma)
+        json_write_some(v.r#vpc_id, "VpcId", mut out, mut at, mut comma)
+        json_write_some(v.r#account_id, "AccountId", mut out, mut at, mut comma)
+        json_write_some(v.r#cidr_blocks, "CidrBlocks", mut out, mut at, mut comma)
+        json_write_some(v.r#vpc_name, "VpcName", mut out, mut at, mut comma)
+        json_write_some(v.r#last_updated_time, "LastUpdatedTime", mut out, mut at, mut comma)
+        json_write_some(v.r#created_time, "CreatedTime", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListRoutesResponse {
+    pub r#route_summary_list: Option<Vec<ModelRouteSummary>> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+impl std.Json for ModelListRoutesResponse {
+    fn absent() -> ModelListRoutesResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListRoutesResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListRoutesResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListRoutesResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListRoutesResponse {
+            r#route_summary_list: json_optional<Vec<ModelRouteSummary>>(bytes, offsets, depth, "RouteSummaryList")?,
+            r#next_token: json_optional<str>(bytes, offsets, depth, "NextToken")?,
+        }
+    }
+    fn to_json(v: ModelListRoutesResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#route_summary_list, "RouteSummaryList", mut out, mut at, mut comma)
+        json_write_some(v.r#next_token, "NextToken", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelRouteSummary {
+    pub r#route_id: Option<str> = .None,
+    pub r#arn: Option<str> = .None,
+    pub r#owner_account_id: Option<str> = .None,
+    pub r#created_by_account_id: Option<str> = .None,
+    pub r#route_type: Option<ModelRouteType> = .None,
+    pub r#service_id: Option<str> = .None,
+    pub r#application_id: Option<str> = .None,
+    pub r#environment_id: Option<str> = .None,
+    pub r#source_path: Option<str> = .None,
+    pub r#methods: Option<Vec<ModelHttpMethod>> = .None,
+    pub r#include_child_paths: Option<bool> = .None,
+    pub r#path_resource_to_id: Option<Map<str, str>> = .None,
+    pub r#state: Option<ModelRouteState> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+    pub r#error: Option<ModelErrorResponse> = .None,
+    pub r#last_updated_time: Option<AwsTimestamp> = .None,
+    pub r#created_time: Option<AwsTimestamp> = .None,
+    pub r#append_source_path: Option<bool> = .None,
+}
+
+impl std.Json for ModelRouteSummary {
+    fn absent() -> ModelRouteSummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRouteSummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRouteSummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRouteSummary fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelRouteSummary {
+            r#route_id: json_optional<str>(bytes, offsets, depth, "RouteId")?,
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+            r#owner_account_id: json_optional<str>(bytes, offsets, depth, "OwnerAccountId")?,
+            r#created_by_account_id: json_optional<str>(bytes, offsets, depth, "CreatedByAccountId")?,
+            r#route_type: json_optional<ModelRouteType>(bytes, offsets, depth, "RouteType")?,
+            r#service_id: json_optional<str>(bytes, offsets, depth, "ServiceId")?,
+            r#application_id: json_optional<str>(bytes, offsets, depth, "ApplicationId")?,
+            r#environment_id: json_optional<str>(bytes, offsets, depth, "EnvironmentId")?,
+            r#source_path: json_optional<str>(bytes, offsets, depth, "SourcePath")?,
+            r#methods: json_optional<Vec<ModelHttpMethod>>(bytes, offsets, depth, "Methods")?,
+            r#include_child_paths: json_optional<bool>(bytes, offsets, depth, "IncludeChildPaths")?,
+            r#path_resource_to_id: json_optional<Map<str, str>>(bytes, offsets, depth, "PathResourceToId")?,
+            r#state: json_optional<ModelRouteState>(bytes, offsets, depth, "State")?,
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "Tags")?,
+            r#error: json_optional<ModelErrorResponse>(bytes, offsets, depth, "Error")?,
+            r#last_updated_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "LastUpdatedTime")?,
+            r#created_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "CreatedTime")?,
+            r#append_source_path: json_optional<bool>(bytes, offsets, depth, "AppendSourcePath")?,
+        }
+    }
+    fn to_json(v: ModelRouteSummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#route_id, "RouteId", mut out, mut at, mut comma)
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write_some(v.r#owner_account_id, "OwnerAccountId", mut out, mut at, mut comma)
+        json_write_some(v.r#created_by_account_id, "CreatedByAccountId", mut out, mut at, mut comma)
+        json_write_some(v.r#route_type, "RouteType", mut out, mut at, mut comma)
+        json_write_some(v.r#service_id, "ServiceId", mut out, mut at, mut comma)
+        json_write_some(v.r#application_id, "ApplicationId", mut out, mut at, mut comma)
+        json_write_some(v.r#environment_id, "EnvironmentId", mut out, mut at, mut comma)
+        json_write_some(v.r#source_path, "SourcePath", mut out, mut at, mut comma)
+        json_write_some(v.r#methods, "Methods", mut out, mut at, mut comma)
+        json_write_some(v.r#include_child_paths, "IncludeChildPaths", mut out, mut at, mut comma)
+        json_write_some(v.r#path_resource_to_id, "PathResourceToId", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "State", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "Tags", mut out, mut at, mut comma)
+        json_write_some(v.r#error, "Error", mut out, mut at, mut comma)
+        json_write_some(v.r#last_updated_time, "LastUpdatedTime", mut out, mut at, mut comma)
+        json_write_some(v.r#created_time, "CreatedTime", mut out, mut at, mut comma)
+        json_write_some(v.r#append_source_path, "AppendSourcePath", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListServicesResponse {
+    pub r#service_summary_list: Option<Vec<ModelServiceSummary>> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+impl std.Json for ModelListServicesResponse {
+    fn absent() -> ModelListServicesResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListServicesResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListServicesResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListServicesResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListServicesResponse {
+            r#service_summary_list: json_optional<Vec<ModelServiceSummary>>(bytes, offsets, depth, "ServiceSummaryList")?,
+            r#next_token: json_optional<str>(bytes, offsets, depth, "NextToken")?,
+        }
+    }
+    fn to_json(v: ModelListServicesResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#service_summary_list, "ServiceSummaryList", mut out, mut at, mut comma)
+        json_write_some(v.r#next_token, "NextToken", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelServiceSummary {
+    pub r#service_id: Option<str> = .None,
+    pub r#name: Option<str> = .None,
+    pub r#arn: Option<str> = .None,
+    pub r#owner_account_id: Option<str> = .None,
+    pub r#created_by_account_id: Option<str> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#environment_id: Option<str> = .None,
+    pub r#application_id: Option<str> = .None,
+    pub r#vpc_id: Option<str> = .None,
+    pub r#endpoint_type: Option<ModelServiceEndpointType> = .None,
+    pub r#url_endpoint: Option<ModelUrlEndpointSummary> = .None,
+    pub r#lambda_endpoint: Option<ModelLambdaEndpointSummary> = .None,
+    pub r#state: Option<ModelServiceState> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+    pub r#error: Option<ModelErrorResponse> = .None,
+    pub r#last_updated_time: Option<AwsTimestamp> = .None,
+    pub r#created_time: Option<AwsTimestamp> = .None,
+}
+
+impl std.Json for ModelServiceSummary {
+    fn absent() -> ModelServiceSummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelServiceSummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelServiceSummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelServiceSummary fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelServiceSummary {
+            r#service_id: json_optional<str>(bytes, offsets, depth, "ServiceId")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "Name")?,
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+            r#owner_account_id: json_optional<str>(bytes, offsets, depth, "OwnerAccountId")?,
+            r#created_by_account_id: json_optional<str>(bytes, offsets, depth, "CreatedByAccountId")?,
+            r#description: json_optional<str>(bytes, offsets, depth, "Description")?,
+            r#environment_id: json_optional<str>(bytes, offsets, depth, "EnvironmentId")?,
+            r#application_id: json_optional<str>(bytes, offsets, depth, "ApplicationId")?,
+            r#vpc_id: json_optional<str>(bytes, offsets, depth, "VpcId")?,
+            r#endpoint_type: json_optional<ModelServiceEndpointType>(bytes, offsets, depth, "EndpointType")?,
+            r#url_endpoint: json_optional<ModelUrlEndpointSummary>(bytes, offsets, depth, "UrlEndpoint")?,
+            r#lambda_endpoint: json_optional<ModelLambdaEndpointSummary>(bytes, offsets, depth, "LambdaEndpoint")?,
+            r#state: json_optional<ModelServiceState>(bytes, offsets, depth, "State")?,
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "Tags")?,
+            r#error: json_optional<ModelErrorResponse>(bytes, offsets, depth, "Error")?,
+            r#last_updated_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "LastUpdatedTime")?,
+            r#created_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "CreatedTime")?,
+        }
+    }
+    fn to_json(v: ModelServiceSummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#service_id, "ServiceId", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "Name", mut out, mut at, mut comma)
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write_some(v.r#owner_account_id, "OwnerAccountId", mut out, mut at, mut comma)
+        json_write_some(v.r#created_by_account_id, "CreatedByAccountId", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "Description", mut out, mut at, mut comma)
+        json_write_some(v.r#environment_id, "EnvironmentId", mut out, mut at, mut comma)
+        json_write_some(v.r#application_id, "ApplicationId", mut out, mut at, mut comma)
+        json_write_some(v.r#vpc_id, "VpcId", mut out, mut at, mut comma)
+        json_write_some(v.r#endpoint_type, "EndpointType", mut out, mut at, mut comma)
+        json_write_some(v.r#url_endpoint, "UrlEndpoint", mut out, mut at, mut comma)
+        json_write_some(v.r#lambda_endpoint, "LambdaEndpoint", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "State", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "Tags", mut out, mut at, mut comma)
+        json_write_some(v.r#error, "Error", mut out, mut at, mut comma)
+        json_write_some(v.r#last_updated_time, "LastUpdatedTime", mut out, mut at, mut comma)
+        json_write_some(v.r#created_time, "CreatedTime", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUrlEndpointSummary {
+    pub r#url: Option<str> = .None,
+    pub r#health_url: Option<str> = .None,
+}
+
+impl std.Json for ModelUrlEndpointSummary {
+    fn absent() -> ModelUrlEndpointSummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUrlEndpointSummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUrlEndpointSummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUrlEndpointSummary fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUrlEndpointSummary {
+            r#url: json_optional<str>(bytes, offsets, depth, "Url")?,
+            r#health_url: json_optional<str>(bytes, offsets, depth, "HealthUrl")?,
+        }
+    }
+    fn to_json(v: ModelUrlEndpointSummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#url, "Url", mut out, mut at, mut comma)
+        json_write_some(v.r#health_url, "HealthUrl", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelLambdaEndpointSummary {
+    pub r#arn: Option<str> = .None,
+}
+
+impl std.Json for ModelLambdaEndpointSummary {
+    fn absent() -> ModelLambdaEndpointSummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelLambdaEndpointSummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelLambdaEndpointSummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelLambdaEndpointSummary fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelLambdaEndpointSummary {
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+        }
+    }
+    fn to_json(v: ModelLambdaEndpointSummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListTagsForResourceResponse {
+    pub r#tags: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelListTagsForResourceResponse {
+    fn absent() -> ModelListTagsForResourceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListTagsForResourceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListTagsForResourceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListTagsForResourceResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListTagsForResourceResponse {
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "Tags")?,
+        }
+    }
+    fn to_json(v: ModelListTagsForResourceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#tags, "Tags", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPutResourcePolicyResponse {
+}
+
+impl std.Json for ModelPutResourcePolicyResponse {
+    fn absent() -> ModelPutResourcePolicyResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPutResourcePolicyResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPutResourcePolicyResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPutResourcePolicyResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelPutResourcePolicyResponse {
+        }
+    }
+    fn to_json(v: ModelPutResourcePolicyResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTagResourceResponse {
+}
+
+impl std.Json for ModelTagResourceResponse {
+    fn absent() -> ModelTagResourceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTagResourceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTagResourceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTagResourceResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelTagResourceResponse {
+        }
+    }
+    fn to_json(v: ModelTagResourceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUntagResourceResponse {
+}
+
+impl std.Json for ModelUntagResourceResponse {
+    fn absent() -> ModelUntagResourceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUntagResourceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUntagResourceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUntagResourceResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelUntagResourceResponse {
+        }
+    }
+    fn to_json(v: ModelUntagResourceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateRouteResponse {
+    pub r#route_id: Option<str> = .None,
+    pub r#arn: Option<str> = .None,
+    pub r#service_id: Option<str> = .None,
+    pub r#application_id: Option<str> = .None,
+    pub r#state: Option<ModelRouteState> = .None,
+    pub r#last_updated_time: Option<AwsTimestamp> = .None,
+}
+
+impl std.Json for ModelUpdateRouteResponse {
+    fn absent() -> ModelUpdateRouteResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateRouteResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateRouteResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateRouteResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateRouteResponse {
+            r#route_id: json_optional<str>(bytes, offsets, depth, "RouteId")?,
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+            r#service_id: json_optional<str>(bytes, offsets, depth, "ServiceId")?,
+            r#application_id: json_optional<str>(bytes, offsets, depth, "ApplicationId")?,
+            r#state: json_optional<ModelRouteState>(bytes, offsets, depth, "State")?,
+            r#last_updated_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "LastUpdatedTime")?,
+        }
+    }
+    fn to_json(v: ModelUpdateRouteResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#route_id, "RouteId", mut out, mut at, mut comma)
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write_some(v.r#service_id, "ServiceId", mut out, mut at, mut comma)
+        json_write_some(v.r#application_id, "ApplicationId", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "State", mut out, mut at, mut comma)
+        json_write_some(v.r#last_updated_time, "LastUpdatedTime", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /environments/{EnvironmentIdentifier}/applications
+pub struct CreateApplicationRequest {
+    pub r#name: str,
+    pub r#environment_identifier: str,
+    pub r#vpc_id: str,
+    pub r#proxy_type: ModelProxyType,
+    pub r#api_gateway_proxy: Option<ModelApiGatewayProxyInput> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+    pub r#client_token: str,
+}
+
+pub fn prepare_create_application(input: CreateApplicationRequest) -> Request fails { TransportError } {
+    let path = "/environments/{EnvironmentIdentifier}/applications"
+    if input.r#environment_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{EnvironmentIdentifier}", escape(input.r#environment_identifier))
+    let body = "{"
+    add_member(mut body, "Name", std.json.encode(input.r#name))
+    add_member(mut body, "VpcId", std.json.encode(input.r#vpc_id))
+    add_member(mut body, "ProxyType", std.json.encode(input.r#proxy_type))
+    if input.r#api_gateway_proxy is .Some(v) { add_member(mut body, "ApiGatewayProxy", std.json.encode(v)) }
+    if input.r#tags is .Some(v) { add_member(mut body, "Tags", std.json.encode(v)) }
+    add_member(mut body, "ClientToken", std.json.encode(input.r#client_token))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateApplicationError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ServiceQuotaExceededException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws migration-hub-refactor-spaces.createApplication (POST /environments/{EnvironmentIdentifier}/applications)
+pub fn r#create_application(client: AwsClient, input: CreateApplicationRequest) -> ModelCreateApplicationResponse
+    needs { Transport, std.sys.Clock } fails { CreateApplicationError } {
+    let req = match (try prepare_create_application(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "refactor-spaces", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCreateApplicationResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /environments
+pub struct CreateEnvironmentRequest {
+    pub r#name: str,
+    pub r#description: Option<str> = .None,
+    pub r#network_fabric_type: ModelNetworkFabricType,
+    pub r#tags: Option<Map<str, str>> = .None,
+    pub r#client_token: str,
+}
+
+pub fn prepare_create_environment(input: CreateEnvironmentRequest) -> Request {
+    let path = "/environments"
+    let body = "{"
+    add_member(mut body, "Name", std.json.encode(input.r#name))
+    if input.r#description is .Some(v) { add_member(mut body, "Description", std.json.encode(v)) }
+    add_member(mut body, "NetworkFabricType", std.json.encode(input.r#network_fabric_type))
+    if input.r#tags is .Some(v) { add_member(mut body, "Tags", std.json.encode(v)) }
+    add_member(mut body, "ClientToken", std.json.encode(input.r#client_token))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateEnvironmentError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ServiceQuotaExceededException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws migration-hub-refactor-spaces.createEnvironment (POST /environments)
+pub fn r#create_environment(client: AwsClient, input: CreateEnvironmentRequest) -> ModelCreateEnvironmentResponse
+    needs { Transport, std.sys.Clock } fails { CreateEnvironmentError } {
+    let req = prepare_create_environment(input)
+    let res = match (try aws_rest_send(client, "refactor-spaces", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCreateEnvironmentResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}/routes
+pub struct CreateRouteRequest {
+    pub r#environment_identifier: str,
+    pub r#application_identifier: str,
+    pub r#service_identifier: str,
+    pub r#route_type: ModelRouteType,
+    pub r#default_route: Option<ModelDefaultRouteInput> = .None,
+    pub r#uri_path_route: Option<ModelUriPathRouteInput> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+    pub r#client_token: str,
+}
+
+pub fn prepare_create_route(input: CreateRouteRequest) -> Request fails { TransportError } {
+    let path = "/environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}/routes"
+    if input.r#environment_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{EnvironmentIdentifier}", escape(input.r#environment_identifier))
+    if input.r#application_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{ApplicationIdentifier}", escape(input.r#application_identifier))
+    let body = "{"
+    add_member(mut body, "ServiceIdentifier", std.json.encode(input.r#service_identifier))
+    add_member(mut body, "RouteType", std.json.encode(input.r#route_type))
+    if input.r#default_route is .Some(v) { add_member(mut body, "DefaultRoute", std.json.encode(v)) }
+    if input.r#uri_path_route is .Some(v) { add_member(mut body, "UriPathRoute", std.json.encode(v)) }
+    if input.r#tags is .Some(v) { add_member(mut body, "Tags", std.json.encode(v)) }
+    add_member(mut body, "ClientToken", std.json.encode(input.r#client_token))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateRouteError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ServiceQuotaExceededException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws migration-hub-refactor-spaces.createRoute (POST /environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}/routes)
+pub fn r#create_route(client: AwsClient, input: CreateRouteRequest) -> ModelCreateRouteResponse
+    needs { Transport, std.sys.Clock } fails { CreateRouteError } {
+    let req = match (try prepare_create_route(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "refactor-spaces", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCreateRouteResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}/services
+pub struct CreateServiceRequest {
+    pub r#name: str,
+    pub r#description: Option<str> = .None,
+    pub r#environment_identifier: str,
+    pub r#application_identifier: str,
+    pub r#vpc_id: Option<str> = .None,
+    pub r#endpoint_type: ModelServiceEndpointType,
+    pub r#url_endpoint: Option<ModelUrlEndpointInput> = .None,
+    pub r#lambda_endpoint: Option<ModelLambdaEndpointInput> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+    pub r#client_token: str,
+}
+
+pub fn prepare_create_service(input: CreateServiceRequest) -> Request fails { TransportError } {
+    let path = "/environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}/services"
+    if input.r#environment_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{EnvironmentIdentifier}", escape(input.r#environment_identifier))
+    if input.r#application_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{ApplicationIdentifier}", escape(input.r#application_identifier))
+    let body = "{"
+    add_member(mut body, "Name", std.json.encode(input.r#name))
+    if input.r#description is .Some(v) { add_member(mut body, "Description", std.json.encode(v)) }
+    if input.r#vpc_id is .Some(v) { add_member(mut body, "VpcId", std.json.encode(v)) }
+    add_member(mut body, "EndpointType", std.json.encode(input.r#endpoint_type))
+    if input.r#url_endpoint is .Some(v) { add_member(mut body, "UrlEndpoint", std.json.encode(v)) }
+    if input.r#lambda_endpoint is .Some(v) { add_member(mut body, "LambdaEndpoint", std.json.encode(v)) }
+    if input.r#tags is .Some(v) { add_member(mut body, "Tags", std.json.encode(v)) }
+    add_member(mut body, "ClientToken", std.json.encode(input.r#client_token))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateServiceError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ServiceQuotaExceededException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws migration-hub-refactor-spaces.createService (POST /environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}/services)
+pub fn r#create_service(client: AwsClient, input: CreateServiceRequest) -> ModelCreateServiceResponse
+    needs { Transport, std.sys.Clock } fails { CreateServiceError } {
+    let req = match (try prepare_create_service(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "refactor-spaces", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCreateServiceResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}
+pub struct DeleteApplicationRequest {
+    pub r#environment_identifier: str,
+    pub r#application_identifier: str,
+}
+
+pub fn prepare_delete_application(input: DeleteApplicationRequest) -> Request fails { TransportError } {
+    let path = "/environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}"
+    if input.r#environment_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{EnvironmentIdentifier}", escape(input.r#environment_identifier))
+    if input.r#application_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{ApplicationIdentifier}", escape(input.r#application_identifier))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteApplicationError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws migration-hub-refactor-spaces.deleteApplication (DELETE /environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier})
+pub fn r#delete_application(client: AwsClient, input: DeleteApplicationRequest) -> ModelDeleteApplicationResponse
+    needs { Transport, std.sys.Clock } fails { DeleteApplicationError } {
+    let req = match (try prepare_delete_application(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "refactor-spaces", "DELETE", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelDeleteApplicationResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /environments/{EnvironmentIdentifier}
+pub struct DeleteEnvironmentRequest {
+    pub r#environment_identifier: str,
+}
+
+pub fn prepare_delete_environment(input: DeleteEnvironmentRequest) -> Request fails { TransportError } {
+    let path = "/environments/{EnvironmentIdentifier}"
+    if input.r#environment_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{EnvironmentIdentifier}", escape(input.r#environment_identifier))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteEnvironmentError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws migration-hub-refactor-spaces.deleteEnvironment (DELETE /environments/{EnvironmentIdentifier})
+pub fn r#delete_environment(client: AwsClient, input: DeleteEnvironmentRequest) -> ModelDeleteEnvironmentResponse
+    needs { Transport, std.sys.Clock } fails { DeleteEnvironmentError } {
+    let req = match (try prepare_delete_environment(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "refactor-spaces", "DELETE", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelDeleteEnvironmentResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /resourcepolicy/{Identifier}
+pub struct DeleteResourcePolicyRequest {
+    pub r#identifier: str,
+}
+
+pub fn prepare_delete_resource_policy(input: DeleteResourcePolicyRequest) -> Request fails { TransportError } {
+    let path = "/resourcepolicy/{Identifier}"
+    if input.r#identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{Identifier}", escape(input.r#identifier))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteResourcePolicyError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws migration-hub-refactor-spaces.deleteResourcePolicy (DELETE /resourcepolicy/{Identifier})
+pub fn r#delete_resource_policy(client: AwsClient, input: DeleteResourcePolicyRequest) -> ModelDeleteResourcePolicyResponse
+    needs { Transport, std.sys.Clock } fails { DeleteResourcePolicyError } {
+    let req = match (try prepare_delete_resource_policy(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "refactor-spaces", "DELETE", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteResourcePolicyResponse>("{}")? } else { std.json.decode<ModelDeleteResourcePolicyResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}/routes/{RouteIdentifier}
+pub struct DeleteRouteRequest {
+    pub r#environment_identifier: str,
+    pub r#application_identifier: str,
+    pub r#route_identifier: str,
+}
+
+pub fn prepare_delete_route(input: DeleteRouteRequest) -> Request fails { TransportError } {
+    let path = "/environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}/routes/{RouteIdentifier}"
+    if input.r#environment_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{EnvironmentIdentifier}", escape(input.r#environment_identifier))
+    if input.r#application_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{ApplicationIdentifier}", escape(input.r#application_identifier))
+    if input.r#route_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{RouteIdentifier}", escape(input.r#route_identifier))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteRouteError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws migration-hub-refactor-spaces.deleteRoute (DELETE /environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}/routes/{RouteIdentifier})
+pub fn r#delete_route(client: AwsClient, input: DeleteRouteRequest) -> ModelDeleteRouteResponse
+    needs { Transport, std.sys.Clock } fails { DeleteRouteError } {
+    let req = match (try prepare_delete_route(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "refactor-spaces", "DELETE", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelDeleteRouteResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}/services/{ServiceIdentifier}
+pub struct DeleteServiceRequest {
+    pub r#environment_identifier: str,
+    pub r#application_identifier: str,
+    pub r#service_identifier: str,
+}
+
+pub fn prepare_delete_service(input: DeleteServiceRequest) -> Request fails { TransportError } {
+    let path = "/environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}/services/{ServiceIdentifier}"
+    if input.r#environment_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{EnvironmentIdentifier}", escape(input.r#environment_identifier))
+    if input.r#application_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{ApplicationIdentifier}", escape(input.r#application_identifier))
+    if input.r#service_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{ServiceIdentifier}", escape(input.r#service_identifier))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteServiceError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws migration-hub-refactor-spaces.deleteService (DELETE /environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}/services/{ServiceIdentifier})
+pub fn r#delete_service(client: AwsClient, input: DeleteServiceRequest) -> ModelDeleteServiceResponse
+    needs { Transport, std.sys.Clock } fails { DeleteServiceError } {
+    let req = match (try prepare_delete_service(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "refactor-spaces", "DELETE", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelDeleteServiceResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}
+pub struct GetApplicationRequest {
+    pub r#environment_identifier: str,
+    pub r#application_identifier: str,
+}
+
+pub fn prepare_get_application(input: GetApplicationRequest) -> Request fails { TransportError } {
+    let path = "/environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}"
+    if input.r#environment_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{EnvironmentIdentifier}", escape(input.r#environment_identifier))
+    if input.r#application_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{ApplicationIdentifier}", escape(input.r#application_identifier))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetApplicationError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws migration-hub-refactor-spaces.getApplication (GET /environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier})
+pub fn r#get_application(client: AwsClient, input: GetApplicationRequest) -> ModelGetApplicationResponse
+    needs { Transport, std.sys.Clock } fails { GetApplicationError } {
+    let req = match (try prepare_get_application(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "refactor-spaces", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetApplicationResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /environments/{EnvironmentIdentifier}
+pub struct GetEnvironmentRequest {
+    pub r#environment_identifier: str,
+}
+
+pub fn prepare_get_environment(input: GetEnvironmentRequest) -> Request fails { TransportError } {
+    let path = "/environments/{EnvironmentIdentifier}"
+    if input.r#environment_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{EnvironmentIdentifier}", escape(input.r#environment_identifier))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetEnvironmentError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws migration-hub-refactor-spaces.getEnvironment (GET /environments/{EnvironmentIdentifier})
+pub fn r#get_environment(client: AwsClient, input: GetEnvironmentRequest) -> ModelGetEnvironmentResponse
+    needs { Transport, std.sys.Clock } fails { GetEnvironmentError } {
+    let req = match (try prepare_get_environment(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "refactor-spaces", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetEnvironmentResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /resourcepolicy/{Identifier}
+pub struct GetResourcePolicyRequest {
+    pub r#identifier: str,
+}
+
+pub fn prepare_get_resource_policy(input: GetResourcePolicyRequest) -> Request fails { TransportError } {
+    let path = "/resourcepolicy/{Identifier}"
+    if input.r#identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{Identifier}", escape(input.r#identifier))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetResourcePolicyError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws migration-hub-refactor-spaces.getResourcePolicy (GET /resourcepolicy/{Identifier})
+pub fn r#get_resource_policy(client: AwsClient, input: GetResourcePolicyRequest) -> ModelGetResourcePolicyResponse
+    needs { Transport, std.sys.Clock } fails { GetResourcePolicyError } {
+    let req = match (try prepare_get_resource_policy(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "refactor-spaces", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetResourcePolicyResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}/routes/{RouteIdentifier}
+pub struct GetRouteRequest {
+    pub r#environment_identifier: str,
+    pub r#application_identifier: str,
+    pub r#route_identifier: str,
+}
+
+pub fn prepare_get_route(input: GetRouteRequest) -> Request fails { TransportError } {
+    let path = "/environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}/routes/{RouteIdentifier}"
+    if input.r#environment_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{EnvironmentIdentifier}", escape(input.r#environment_identifier))
+    if input.r#application_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{ApplicationIdentifier}", escape(input.r#application_identifier))
+    if input.r#route_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{RouteIdentifier}", escape(input.r#route_identifier))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetRouteError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws migration-hub-refactor-spaces.getRoute (GET /environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}/routes/{RouteIdentifier})
+pub fn r#get_route(client: AwsClient, input: GetRouteRequest) -> ModelGetRouteResponse
+    needs { Transport, std.sys.Clock } fails { GetRouteError } {
+    let req = match (try prepare_get_route(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "refactor-spaces", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetRouteResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}/services/{ServiceIdentifier}
+pub struct GetServiceRequest {
+    pub r#environment_identifier: str,
+    pub r#application_identifier: str,
+    pub r#service_identifier: str,
+}
+
+pub fn prepare_get_service(input: GetServiceRequest) -> Request fails { TransportError } {
+    let path = "/environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}/services/{ServiceIdentifier}"
+    if input.r#environment_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{EnvironmentIdentifier}", escape(input.r#environment_identifier))
+    if input.r#application_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{ApplicationIdentifier}", escape(input.r#application_identifier))
+    if input.r#service_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{ServiceIdentifier}", escape(input.r#service_identifier))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetServiceError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws migration-hub-refactor-spaces.getService (GET /environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}/services/{ServiceIdentifier})
+pub fn r#get_service(client: AwsClient, input: GetServiceRequest) -> ModelGetServiceResponse
+    needs { Transport, std.sys.Clock } fails { GetServiceError } {
+    let req = match (try prepare_get_service(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "refactor-spaces", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetServiceResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /environments/{EnvironmentIdentifier}/applications
+pub struct ListApplicationsRequest {
+    pub r#environment_identifier: str,
+    pub r#next_token: Option<str> = .None,
+    pub r#max_results: Option<i32> = .None,
+}
+
+pub fn prepare_list_applications(input: ListApplicationsRequest) -> Request fails { TransportError } {
+    let path = "/environments/{EnvironmentIdentifier}/applications"
+    if input.r#environment_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{EnvironmentIdentifier}", escape(input.r#environment_identifier))
+    if input.r#next_token is .Some(v) { append_query_param(mut path, "nextToken", v) }
+    if input.r#max_results is .Some(v) { append_query_param(mut path, "maxResults", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListApplicationsError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ServiceQuotaExceededException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws migration-hub-refactor-spaces.listApplications (GET /environments/{EnvironmentIdentifier}/applications)
+pub fn r#list_applications(client: AwsClient, input: ListApplicationsRequest) -> ModelListApplicationsResponse
+    needs { Transport, std.sys.Clock } fails { ListApplicationsError } {
+    let req = match (try prepare_list_applications(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "refactor-spaces", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListApplicationsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /environments
+pub struct ListEnvironmentsRequest {
+    pub r#next_token: Option<str> = .None,
+    pub r#max_results: Option<i32> = .None,
+}
+
+pub fn prepare_list_environments(input: ListEnvironmentsRequest) -> Request {
+    let path = "/environments"
+    if input.r#next_token is .Some(v) { append_query_param(mut path, "nextToken", v) }
+    if input.r#max_results is .Some(v) { append_query_param(mut path, "maxResults", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListEnvironmentsError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws migration-hub-refactor-spaces.listEnvironments (GET /environments)
+pub fn r#list_environments(client: AwsClient, input: ListEnvironmentsRequest) -> ModelListEnvironmentsResponse
+    needs { Transport, std.sys.Clock } fails { ListEnvironmentsError } {
+    let req = prepare_list_environments(input)
+    let res = match (try aws_rest_send(client, "refactor-spaces", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListEnvironmentsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /environments/{EnvironmentIdentifier}/vpcs
+pub struct ListEnvironmentVpcsRequest {
+    pub r#environment_identifier: str,
+    pub r#next_token: Option<str> = .None,
+    pub r#max_results: Option<i32> = .None,
+}
+
+pub fn prepare_list_environment_vpcs(input: ListEnvironmentVpcsRequest) -> Request fails { TransportError } {
+    let path = "/environments/{EnvironmentIdentifier}/vpcs"
+    if input.r#environment_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{EnvironmentIdentifier}", escape(input.r#environment_identifier))
+    if input.r#next_token is .Some(v) { append_query_param(mut path, "nextToken", v) }
+    if input.r#max_results is .Some(v) { append_query_param(mut path, "maxResults", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListEnvironmentVpcsError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws migration-hub-refactor-spaces.listEnvironmentVpcs (GET /environments/{EnvironmentIdentifier}/vpcs)
+pub fn r#list_environment_vpcs(client: AwsClient, input: ListEnvironmentVpcsRequest) -> ModelListEnvironmentVpcsResponse
+    needs { Transport, std.sys.Clock } fails { ListEnvironmentVpcsError } {
+    let req = match (try prepare_list_environment_vpcs(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "refactor-spaces", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListEnvironmentVpcsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}/routes
+pub struct ListRoutesRequest {
+    pub r#environment_identifier: str,
+    pub r#application_identifier: str,
+    pub r#next_token: Option<str> = .None,
+    pub r#max_results: Option<i32> = .None,
+}
+
+pub fn prepare_list_routes(input: ListRoutesRequest) -> Request fails { TransportError } {
+    let path = "/environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}/routes"
+    if input.r#environment_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{EnvironmentIdentifier}", escape(input.r#environment_identifier))
+    if input.r#application_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{ApplicationIdentifier}", escape(input.r#application_identifier))
+    if input.r#next_token is .Some(v) { append_query_param(mut path, "nextToken", v) }
+    if input.r#max_results is .Some(v) { append_query_param(mut path, "maxResults", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListRoutesError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ServiceQuotaExceededException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws migration-hub-refactor-spaces.listRoutes (GET /environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}/routes)
+pub fn r#list_routes(client: AwsClient, input: ListRoutesRequest) -> ModelListRoutesResponse
+    needs { Transport, std.sys.Clock } fails { ListRoutesError } {
+    let req = match (try prepare_list_routes(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "refactor-spaces", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListRoutesResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}/services
+pub struct ListServicesRequest {
+    pub r#environment_identifier: str,
+    pub r#application_identifier: str,
+    pub r#next_token: Option<str> = .None,
+    pub r#max_results: Option<i32> = .None,
+}
+
+pub fn prepare_list_services(input: ListServicesRequest) -> Request fails { TransportError } {
+    let path = "/environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}/services"
+    if input.r#environment_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{EnvironmentIdentifier}", escape(input.r#environment_identifier))
+    if input.r#application_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{ApplicationIdentifier}", escape(input.r#application_identifier))
+    if input.r#next_token is .Some(v) { append_query_param(mut path, "nextToken", v) }
+    if input.r#max_results is .Some(v) { append_query_param(mut path, "maxResults", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListServicesError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ServiceQuotaExceededException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws migration-hub-refactor-spaces.listServices (GET /environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}/services)
+pub fn r#list_services(client: AwsClient, input: ListServicesRequest) -> ModelListServicesResponse
+    needs { Transport, std.sys.Clock } fails { ListServicesError } {
+    let req = match (try prepare_list_services(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "refactor-spaces", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListServicesResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /tags/{ResourceArn}
+pub struct ListTagsForResourceRequest {
+    pub r#resource_arn: str,
+}
+
+pub fn prepare_list_tags_for_resource(input: ListTagsForResourceRequest) -> Request fails { TransportError } {
+    let path = "/tags/{ResourceArn}"
+    if input.r#resource_arn.is_empty() { fail .InvalidRequest }
+    path = path.replace("{ResourceArn}", escape(input.r#resource_arn))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListTagsForResourceError { InternalServerException, ResourceNotFoundException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws migration-hub-refactor-spaces.listTagsForResource (GET /tags/{ResourceArn})
+pub fn r#list_tags_for_resource(client: AwsClient, input: ListTagsForResourceRequest) -> ModelListTagsForResourceResponse
+    needs { Transport, std.sys.Clock } fails { ListTagsForResourceError } {
+    let req = match (try prepare_list_tags_for_resource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "refactor-spaces", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListTagsForResourceResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /resourcepolicy
+pub struct PutResourcePolicyRequest {
+    pub r#resource_arn: str,
+    pub r#policy: str,
+}
+
+pub fn prepare_put_resource_policy(input: PutResourcePolicyRequest) -> Request {
+    let path = "/resourcepolicy"
+    let body = "{"
+    add_member(mut body, "ResourceArn", std.json.encode(input.r#resource_arn))
+    add_member(mut body, "Policy", std.json.encode(input.r#policy))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PutResourcePolicyError { AccessDeniedException, InternalServerException, InvalidResourcePolicyException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws migration-hub-refactor-spaces.putResourcePolicy (PUT /resourcepolicy)
+pub fn r#put_resource_policy(client: AwsClient, input: PutResourcePolicyRequest) -> ModelPutResourcePolicyResponse
+    needs { Transport, std.sys.Clock } fails { PutResourcePolicyError } {
+    let req = prepare_put_resource_policy(input)
+    let res = match (try aws_rest_send(client, "refactor-spaces", "PUT", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "InvalidResourcePolicyException" { fail .InvalidResourcePolicyException }
+            if tag == "InvalidResourcePolicy" { fail .InvalidResourcePolicyException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelPutResourcePolicyResponse>("{}")? } else { std.json.decode<ModelPutResourcePolicyResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /tags/{ResourceArn}
+pub struct TagResourceRequest {
+    pub r#resource_arn: str,
+    pub r#tags: Map<str, str>,
+}
+
+pub fn prepare_tag_resource(input: TagResourceRequest) -> Request fails { TransportError } {
+    let path = "/tags/{ResourceArn}"
+    if input.r#resource_arn.is_empty() { fail .InvalidRequest }
+    path = path.replace("{ResourceArn}", escape(input.r#resource_arn))
+    let body = "{"
+    add_member(mut body, "Tags", std.json.encode(input.r#tags))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum TagResourceError { InternalServerException, ResourceNotFoundException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws migration-hub-refactor-spaces.tagResource (POST /tags/{ResourceArn})
+pub fn r#tag_resource(client: AwsClient, input: TagResourceRequest) -> ModelTagResourceResponse
+    needs { Transport, std.sys.Clock } fails { TagResourceError } {
+    let req = match (try prepare_tag_resource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "refactor-spaces", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelTagResourceResponse>("{}")? } else { std.json.decode<ModelTagResourceResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /tags/{ResourceArn}
+pub struct UntagResourceRequest {
+    pub r#resource_arn: str,
+    pub r#tag_keys: Vec<str>,
+}
+
+pub fn prepare_untag_resource(input: UntagResourceRequest) -> Request fails { TransportError } {
+    let path = "/tags/{ResourceArn}"
+    if input.r#resource_arn.is_empty() { fail .InvalidRequest }
+    path = path.replace("{ResourceArn}", escape(input.r#resource_arn))
+    for item in input.r#tag_keys { append_query_param(mut path, "tagKeys", item) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UntagResourceError { InternalServerException, ResourceNotFoundException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws migration-hub-refactor-spaces.untagResource (DELETE /tags/{ResourceArn})
+pub fn r#untag_resource(client: AwsClient, input: UntagResourceRequest) -> ModelUntagResourceResponse
+    needs { Transport, std.sys.Clock } fails { UntagResourceError } {
+    let req = match (try prepare_untag_resource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "refactor-spaces", "DELETE", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelUntagResourceResponse>("{}")? } else { std.json.decode<ModelUntagResourceResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}/routes/{RouteIdentifier}
+pub struct UpdateRouteRequest {
+    pub r#environment_identifier: str,
+    pub r#application_identifier: str,
+    pub r#route_identifier: str,
+    pub r#activation_state: ModelRouteActivationState,
+}
+
+pub fn prepare_update_route(input: UpdateRouteRequest) -> Request fails { TransportError } {
+    let path = "/environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}/routes/{RouteIdentifier}"
+    if input.r#environment_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{EnvironmentIdentifier}", escape(input.r#environment_identifier))
+    if input.r#application_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{ApplicationIdentifier}", escape(input.r#application_identifier))
+    if input.r#route_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{RouteIdentifier}", escape(input.r#route_identifier))
+    let body = "{"
+    add_member(mut body, "ActivationState", std.json.encode(input.r#activation_state))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateRouteError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws migration-hub-refactor-spaces.updateRoute (PATCH /environments/{EnvironmentIdentifier}/applications/{ApplicationIdentifier}/routes/{RouteIdentifier})
+pub fn r#update_route(client: AwsClient, input: UpdateRouteRequest) -> ModelUpdateRouteResponse
+    needs { Transport, std.sys.Clock } fails { UpdateRouteError } {
+    let req = match (try prepare_update_route(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "refactor-spaces", "PATCH", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelUpdateRouteResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

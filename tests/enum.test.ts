@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { enumCode, enumText } from "../src/enum.ts";
-import type { Model, Shape } from "../src/model.ts";
+import { enumCode, enumText } from "../generator/enum.ts";
+import type { Model, Shape } from "../generator/model.ts";
 import { fixtures } from "./blood.ts";
 
 function schema(shape: Shape): Model {

@@ -1,0 +1,913 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace posthog.field_notes
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelFieldNoteStatusEnum {
+    Pending,
+    Acknowledged,
+    Resolved,
+    Dismissed,
+    Unknown(str),
+}
+
+pub fn ModelFieldNoteStatusEnum.wire(value: ModelFieldNoteStatusEnum) -> str {
+    match value {
+        .Pending => "pending",
+        .Acknowledged => "acknowledged",
+        .Resolved => "resolved",
+        .Dismissed => "dismissed",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelFieldNoteStatusEnum {
+    fn to_json(value: ModelFieldNoteStatusEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelFieldNoteStatusEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelFieldNoteStatusEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelFieldNoteStatusEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelFieldNoteStatusEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "pending" => .Pending,
+            "acknowledged" => .Acknowledged,
+            "resolved" => .Resolved,
+            "dismissed" => .Dismissed,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCreateFieldNoteRequestViewport {
+    pub r#width: Option<i32> = .None,
+    pub r#height: Option<i32> = .None,
+}
+
+impl std.Json for ModelCreateFieldNoteRequestViewport {
+    fn absent() -> ModelCreateFieldNoteRequestViewport fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateFieldNoteRequestViewport", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateFieldNoteRequestViewport fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateFieldNoteRequestViewport fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateFieldNoteRequestViewport {
+            r#width: json_optional<i32>(bytes, offsets, depth, "width")?,
+            r#height: json_optional<i32>(bytes, offsets, depth, "height")?,
+        }
+    }
+    fn to_json(v: ModelCreateFieldNoteRequestViewport, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#width, "width", mut out, mut at, mut comma)
+        json_write_some(v.r#height, "height", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelFieldNote {
+    pub r#id: str,
+    pub r#comment: str,
+    pub r#field_note_status: Option<ModelFieldNoteStatusEnum> = .None,
+    pub r#resolution: Option<Option<str>> = .None,
+    pub r#url: str,
+    pub r#host: str,
+    pub r#pathname: Option<Option<str>> = .None,
+    pub r#selector: str,
+    pub r#element_text: Option<Option<str>> = .None,
+    pub r#element_chain: Option<Option<str>> = .None,
+    pub r#element_context: Option<Map<str, std.json.Value>> = .None,
+    pub r#viewport: Option<Option<ModelFieldNoteViewport>> = .None,
+    pub r#screenshot_url: Option<Option<str>> = .None,
+    pub r#created_at: str,
+    pub r#updated_at: Option<str>,
+    pub r#created_by: ModelUserBasic,
+}
+
+impl std.Json for ModelFieldNote {
+    fn absent() -> ModelFieldNote fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelFieldNote", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelFieldNote fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelFieldNote fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelFieldNote {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#comment: json_required<str>(bytes, offsets, depth, "comment", start)?,
+            r#field_note_status: json_optional<ModelFieldNoteStatusEnum>(bytes, offsets, depth, "field_note_status")?,
+            r#resolution: json_present<Option<str>>(bytes, offsets, depth, "resolution")?,
+            r#url: json_required<str>(bytes, offsets, depth, "url", start)?,
+            r#host: json_required<str>(bytes, offsets, depth, "host", start)?,
+            r#pathname: json_present<Option<str>>(bytes, offsets, depth, "pathname")?,
+            r#selector: json_required<str>(bytes, offsets, depth, "selector", start)?,
+            r#element_text: json_present<Option<str>>(bytes, offsets, depth, "element_text")?,
+            r#element_chain: json_present<Option<str>>(bytes, offsets, depth, "element_chain")?,
+            r#element_context: json_optional<Map<str, std.json.Value>>(bytes, offsets, depth, "element_context")?,
+            r#viewport: json_present<Option<ModelFieldNoteViewport>>(bytes, offsets, depth, "viewport")?,
+            r#screenshot_url: json_present<Option<str>>(bytes, offsets, depth, "screenshot_url")?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "created_at", start)?,
+            r#updated_at: json_required<Option<str>>(bytes, offsets, depth, "updated_at", start)?,
+            r#created_by: json_required<ModelUserBasic>(bytes, offsets, depth, "created_by", start)?,
+        }
+    }
+    fn to_json(v: ModelFieldNote, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#comment, "comment", mut out, mut at, mut comma)
+        json_write_some(v.r#field_note_status, "field_note_status", mut out, mut at, mut comma)
+        json_write_some(v.r#resolution, "resolution", mut out, mut at, mut comma)
+        json_write(v.r#url, "url", mut out, mut at, mut comma)
+        json_write(v.r#host, "host", mut out, mut at, mut comma)
+        json_write_some(v.r#pathname, "pathname", mut out, mut at, mut comma)
+        json_write(v.r#selector, "selector", mut out, mut at, mut comma)
+        json_write_some(v.r#element_text, "element_text", mut out, mut at, mut comma)
+        json_write_some(v.r#element_chain, "element_chain", mut out, mut at, mut comma)
+        json_write_some(v.r#element_context, "element_context", mut out, mut at, mut comma)
+        json_write_some(v.r#viewport, "viewport", mut out, mut at, mut comma)
+        json_write_some(v.r#screenshot_url, "screenshot_url", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        json_write(v.r#updated_at, "updated_at", mut out, mut at, mut comma)
+        json_write(v.r#created_by, "created_by", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelFieldNoteViewport {
+    pub r#width: Option<i32> = .None,
+    pub r#height: Option<i32> = .None,
+}
+
+impl std.Json for ModelFieldNoteViewport {
+    fn absent() -> ModelFieldNoteViewport fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelFieldNoteViewport", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelFieldNoteViewport fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelFieldNoteViewport fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelFieldNoteViewport {
+            r#width: json_optional<i32>(bytes, offsets, depth, "width")?,
+            r#height: json_optional<i32>(bytes, offsets, depth, "height")?,
+        }
+    }
+    fn to_json(v: ModelFieldNoteViewport, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#width, "width", mut out, mut at, mut comma)
+        json_write_some(v.r#height, "height", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUserBasic {
+    pub r#id: Option<i32> = .None,
+    pub r#uuid: Option<str> = .None,
+    pub r#distinct_id: Option<Option<str>> = .None,
+    pub r#type: ModelUserTypeEnum,
+    pub r#first_name: Option<str> = .None,
+    pub r#last_name: Option<str> = .None,
+    pub r#email: Option<str> = .None,
+    pub r#is_email_verified: Option<Option<bool>> = .None,
+    pub r#hedgehog_config: Option<Option<Map<str, std.json.Value>>> = .None,
+    pub r#role_at_organization: Option<Option<ModelUserBasicRoleAtOrganization>> = .None,
+}
+
+impl std.Json for ModelUserBasic {
+    fn absent() -> ModelUserBasic fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUserBasic", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUserBasic fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUserBasic fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUserBasic {
+            r#id: json_optional<i32>(bytes, offsets, depth, "id")?,
+            r#uuid: json_optional<str>(bytes, offsets, depth, "uuid")?,
+            r#distinct_id: json_present<Option<str>>(bytes, offsets, depth, "distinct_id")?,
+            r#type: json_required<ModelUserTypeEnum>(bytes, offsets, depth, "type", start)?,
+            r#first_name: json_optional<str>(bytes, offsets, depth, "first_name")?,
+            r#last_name: json_optional<str>(bytes, offsets, depth, "last_name")?,
+            r#email: json_optional<str>(bytes, offsets, depth, "email")?,
+            r#is_email_verified: json_present<Option<bool>>(bytes, offsets, depth, "is_email_verified")?,
+            r#hedgehog_config: json_present<Option<Map<str, std.json.Value>>>(bytes, offsets, depth, "hedgehog_config")?,
+            r#role_at_organization: json_present<Option<ModelUserBasicRoleAtOrganization>>(bytes, offsets, depth, "role_at_organization")?,
+        }
+    }
+    fn to_json(v: ModelUserBasic, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#uuid, "uuid", mut out, mut at, mut comma)
+        json_write_some(v.r#distinct_id, "distinct_id", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write_some(v.r#first_name, "first_name", mut out, mut at, mut comma)
+        json_write_some(v.r#last_name, "last_name", mut out, mut at, mut comma)
+        json_write_some(v.r#email, "email", mut out, mut at, mut comma)
+        json_write_some(v.r#is_email_verified, "is_email_verified", mut out, mut at, mut comma)
+        json_write_some(v.r#hedgehog_config, "hedgehog_config", mut out, mut at, mut comma)
+        json_write_some(v.r#role_at_organization, "role_at_organization", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelUserTypeEnum {
+    Human,
+    ServiceAccount,
+    Unknown(str),
+}
+
+pub fn ModelUserTypeEnum.wire(value: ModelUserTypeEnum) -> str {
+    match value {
+        .Human => "human",
+        .ServiceAccount => "service_account",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelUserTypeEnum {
+    fn to_json(value: ModelUserTypeEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUserTypeEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelUserTypeEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUserTypeEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUserTypeEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "human" => .Human,
+            "service_account" => .ServiceAccount,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelUserBasicRoleAtOrganization {
+    RoleAtOrganizationEnum(ModelRoleAtOrganizationEnum),
+    BlankEnum(ModelBlankEnum),
+}
+
+impl std.Json for ModelUserBasicRoleAtOrganization {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUserBasicRoleAtOrganization", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .RoleAtOrganizationEnum(v) => std.Json.to_json(v, mut out, mut at),
+            .BlankEnum(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelUserBasicRoleAtOrganization>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Str {
+            let chosen_0: Option<ModelUserBasicRoleAtOrganization> = .None
+            if (try c.decode<ModelRoleAtOrganizationEnum>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelUserBasicRoleAtOrganization", found: .Other } }
+                chosen_0 = .Some(.RoleAtOrganizationEnum(move v))
+            }
+            if (try c.decode<ModelBlankEnum>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelUserBasicRoleAtOrganization", found: .Other } }
+                chosen_0 = .Some(.BlankEnum(move v))
+            }
+            if move chosen_0 is .Some(v) { at = end; return move v }
+        }
+        fail std.json.Bad { at, expected: "ModelUserBasicRoleAtOrganization", found: .Other }
+    }
+}
+
+pub enum ModelRoleAtOrganizationEnum {
+    Engineering,
+    Data,
+    Product,
+    Founder,
+    Leadership,
+    Marketing,
+    Sales,
+    Student,
+    Other,
+}
+
+pub fn ModelRoleAtOrganizationEnum.wire(value: ModelRoleAtOrganizationEnum) -> str {
+    match value {
+        .Engineering => "engineering",
+        .Data => "data",
+        .Product => "product",
+        .Founder => "founder",
+        .Leadership => "leadership",
+        .Marketing => "marketing",
+        .Sales => "sales",
+        .Student => "student",
+        .Other => "other",
+    }
+}
+
+impl std.Json for ModelRoleAtOrganizationEnum {
+    fn to_json(value: ModelRoleAtOrganizationEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRoleAtOrganizationEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelRoleAtOrganizationEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRoleAtOrganizationEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRoleAtOrganizationEnum fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "engineering" => .Engineering,
+            "data" => .Data,
+            "product" => .Product,
+            "founder" => .Founder,
+            "leadership" => .Leadership,
+            "marketing" => .Marketing,
+            "sales" => .Sales,
+            "student" => .Student,
+            "other" => .Other,
+            _ => fail std.json.Bad { at: start, expected: "ModelRoleAtOrganizationEnum", found: .Str },
+        }
+    }
+}
+
+pub enum ModelBlankEnum {
+    Value,
+}
+
+pub fn ModelBlankEnum.wire(value: ModelBlankEnum) -> str {
+    match value {
+        .Value => "",
+    }
+}
+
+impl std.Json for ModelBlankEnum {
+    fn to_json(value: ModelBlankEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBlankEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelBlankEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBlankEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBlankEnum fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "" => .Value,
+            _ => fail std.json.Bad { at: start, expected: "ModelBlankEnum", found: .Str },
+        }
+    }
+}
+
+pub struct ModelFieldNotesDestroyResponse {
+}
+
+impl std.Json for ModelFieldNotesDestroyResponse {
+    fn absent() -> ModelFieldNotesDestroyResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelFieldNotesDestroyResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelFieldNotesDestroyResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelFieldNotesDestroyResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelFieldNotesDestroyResponse {
+        }
+    }
+    fn to_json(v: ModelFieldNotesDestroyResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelListFieldNotesRequestFieldNoteStatus {
+    Acknowledged,
+    Dismissed,
+    Pending,
+    Resolved,
+    Unknown(str),
+}
+
+pub fn ModelListFieldNotesRequestFieldNoteStatus.wire(value: ModelListFieldNotesRequestFieldNoteStatus) -> str {
+    match value {
+        .Acknowledged => "acknowledged",
+        .Dismissed => "dismissed",
+        .Pending => "pending",
+        .Resolved => "resolved",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelListFieldNotesRequestFieldNoteStatus {
+    fn to_json(value: ModelListFieldNotesRequestFieldNoteStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListFieldNotesRequestFieldNoteStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelListFieldNotesRequestFieldNoteStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListFieldNotesRequestFieldNoteStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListFieldNotesRequestFieldNoteStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "acknowledged" => .Acknowledged,
+            "dismissed" => .Dismissed,
+            "pending" => .Pending,
+            "resolved" => .Resolved,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelPaginatedFieldNoteList {
+    pub r#count: i32,
+    pub r#next: Option<Option<str>> = .None,
+    pub r#previous: Option<Option<str>> = .None,
+    pub r#results: Vec<ModelFieldNote>,
+}
+
+impl std.Json for ModelPaginatedFieldNoteList {
+    fn absent() -> ModelPaginatedFieldNoteList fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPaginatedFieldNoteList", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPaginatedFieldNoteList fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPaginatedFieldNoteList fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPaginatedFieldNoteList {
+            r#count: json_required<i32>(bytes, offsets, depth, "count", start)?,
+            r#next: json_present<Option<str>>(bytes, offsets, depth, "next")?,
+            r#previous: json_present<Option<str>>(bytes, offsets, depth, "previous")?,
+            r#results: json_required<Vec<ModelFieldNote>>(bytes, offsets, depth, "results", start)?,
+        }
+    }
+    fn to_json(v: ModelPaginatedFieldNoteList, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#count, "count", mut out, mut at, mut comma)
+        json_write_some(v.r#next, "next", mut out, mut at, mut comma)
+        json_write_some(v.r#previous, "previous", mut out, mut at, mut comma)
+        json_write(v.r#results, "results", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateFieldNoteRequestViewport {
+    pub r#width: Option<i32> = .None,
+    pub r#height: Option<i32> = .None,
+}
+
+impl std.Json for ModelUpdateFieldNoteRequestViewport {
+    fn absent() -> ModelUpdateFieldNoteRequestViewport fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateFieldNoteRequestViewport", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateFieldNoteRequestViewport fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateFieldNoteRequestViewport fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateFieldNoteRequestViewport {
+            r#width: json_optional<i32>(bytes, offsets, depth, "width")?,
+            r#height: json_optional<i32>(bytes, offsets, depth, "height")?,
+        }
+    }
+    fn to_json(v: ModelUpdateFieldNoteRequestViewport, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#width, "width", mut out, mut at, mut comma)
+        json_write_some(v.r#height, "height", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateFieldNotesPartialRequestViewport {
+    pub r#width: Option<i32> = .None,
+    pub r#height: Option<i32> = .None,
+}
+
+impl std.Json for ModelUpdateFieldNotesPartialRequestViewport {
+    fn absent() -> ModelUpdateFieldNotesPartialRequestViewport fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateFieldNotesPartialRequestViewport", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateFieldNotesPartialRequestViewport fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateFieldNotesPartialRequestViewport fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateFieldNotesPartialRequestViewport {
+            r#width: json_optional<i32>(bytes, offsets, depth, "width")?,
+            r#height: json_optional<i32>(bytes, offsets, depth, "height")?,
+        }
+    }
+    fn to_json(v: ModelUpdateFieldNotesPartialRequestViewport, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#width, "width", mut out, mut at, mut comma)
+        json_write_some(v.r#height, "height", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /api/projects/{project_id}/field_notes/
+pub struct CreateFieldNoteRequest {
+    pub r#project_id: str,
+    pub r#comment: str,
+    pub r#field_note_status: Option<ModelFieldNoteStatusEnum> = .None,
+    pub r#resolution: Option<Option<str>> = .None,
+    pub r#url: str,
+    pub r#host: str,
+    pub r#pathname: Option<Option<str>> = .None,
+    pub r#selector: str,
+    pub r#element_text: Option<Option<str>> = .None,
+    pub r#element_chain: Option<Option<str>> = .None,
+    pub r#element_context: Option<Map<str, std.json.Value>> = .None,
+    pub r#viewport: Option<Option<ModelCreateFieldNoteRequestViewport>> = .None,
+    pub r#screenshot_url: Option<Option<str>> = .None,
+}
+
+pub fn prepare_create_field_note(input: CreateFieldNoteRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/field_notes/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = "{"
+    add_member(mut body, "comment", std.json.encode(input.r#comment))
+    if input.r#field_note_status is .Some(v) { add_member(mut body, "field_note_status", std.json.encode(v)) }
+    if input.r#resolution is .Some(v) { add_member(mut body, "resolution", std.json.encode(v)) }
+    add_member(mut body, "url", std.json.encode(input.r#url))
+    add_member(mut body, "host", std.json.encode(input.r#host))
+    if input.r#pathname is .Some(v) { add_member(mut body, "pathname", std.json.encode(v)) }
+    add_member(mut body, "selector", std.json.encode(input.r#selector))
+    if input.r#element_text is .Some(v) { add_member(mut body, "element_text", std.json.encode(v)) }
+    if input.r#element_chain is .Some(v) { add_member(mut body, "element_chain", std.json.encode(v)) }
+    if input.r#element_context is .Some(v) { add_member(mut body, "element_context", std.json.encode(v)) }
+    if input.r#viewport is .Some(v) { add_member(mut body, "viewport", std.json.encode(v)) }
+    if input.r#screenshot_url is .Some(v) { add_member(mut body, "screenshot_url", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateFieldNoteError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog field_notes.createFieldNote (POST /api/projects/{project_id}/field_notes/)
+pub fn r#create_field_note(client: Client, input: CreateFieldNoteRequest) -> ModelFieldNote
+    needs { Transport } fails { CreateFieldNoteError } {
+    let req = match (try prepare_create_field_note(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelFieldNote>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /api/projects/{project_id}/field_notes/{id}/
+pub struct FieldNotesDestroyRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_field_notes_destroy(input: FieldNotesDestroyRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/field_notes/{id}/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum FieldNotesDestroyError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog field_notes.fieldNotesDestroy (DELETE /api/projects/{project_id}/field_notes/{id}/)
+pub fn r#field_notes_destroy(client: Client, input: FieldNotesDestroyRequest) -> ModelFieldNotesDestroyResponse
+    needs { Transport } fails { FieldNotesDestroyError } {
+    let req = match (try prepare_field_notes_destroy(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelFieldNotesDestroyResponse>("{}")? } else { std.json.decode<ModelFieldNotesDestroyResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/field_notes/{id}/
+pub struct GetFieldNoteRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_get_field_note(input: GetFieldNoteRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/field_notes/{id}/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetFieldNoteError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog field_notes.getFieldNote (GET /api/projects/{project_id}/field_notes/{id}/)
+pub fn r#get_field_note(client: Client, input: GetFieldNoteRequest) -> ModelFieldNote
+    needs { Transport } fails { GetFieldNoteError } {
+    let req = match (try prepare_get_field_note(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelFieldNote>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/field_notes/
+pub struct ListFieldNotesRequest {
+    pub r#project_id: str,
+    pub r#field_note_status: Option<ModelListFieldNotesRequestFieldNoteStatus> = .None,
+    pub r#host: Option<str> = .None,
+    pub r#limit: Option<i32> = .None,
+    pub r#offset: Option<i32> = .None,
+}
+
+pub fn prepare_list_field_notes(input: ListFieldNotesRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/field_notes/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#field_note_status is .Some(v) { append_query_param(mut path, "field_note_status", ModelListFieldNotesRequestFieldNoteStatus.wire(v)) }
+    if input.r#host is .Some(v) { append_query_param(mut path, "host", v) }
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    if input.r#offset is .Some(v) { append_query_param(mut path, "offset", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListFieldNotesError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog field_notes.listFieldNotes (GET /api/projects/{project_id}/field_notes/)
+pub fn r#list_field_notes(client: Client, input: ListFieldNotesRequest) -> ModelPaginatedFieldNoteList
+    needs { Transport } fails { ListFieldNotesError } {
+    let req = match (try prepare_list_field_notes(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPaginatedFieldNoteList>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /api/projects/{project_id}/field_notes/{id}/
+pub struct UpdateFieldNoteRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#comment: str,
+    pub r#field_note_status: Option<ModelFieldNoteStatusEnum> = .None,
+    pub r#resolution: Option<Option<str>> = .None,
+    pub r#url: str,
+    pub r#host: str,
+    pub r#pathname: Option<Option<str>> = .None,
+    pub r#selector: str,
+    pub r#element_text: Option<Option<str>> = .None,
+    pub r#element_chain: Option<Option<str>> = .None,
+    pub r#element_context: Option<Map<str, std.json.Value>> = .None,
+    pub r#viewport: Option<Option<ModelUpdateFieldNoteRequestViewport>> = .None,
+    pub r#screenshot_url: Option<Option<str>> = .None,
+}
+
+pub fn prepare_update_field_note(input: UpdateFieldNoteRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/field_notes/{id}/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = "{"
+    add_member(mut body, "comment", std.json.encode(input.r#comment))
+    if input.r#field_note_status is .Some(v) { add_member(mut body, "field_note_status", std.json.encode(v)) }
+    if input.r#resolution is .Some(v) { add_member(mut body, "resolution", std.json.encode(v)) }
+    add_member(mut body, "url", std.json.encode(input.r#url))
+    add_member(mut body, "host", std.json.encode(input.r#host))
+    if input.r#pathname is .Some(v) { add_member(mut body, "pathname", std.json.encode(v)) }
+    add_member(mut body, "selector", std.json.encode(input.r#selector))
+    if input.r#element_text is .Some(v) { add_member(mut body, "element_text", std.json.encode(v)) }
+    if input.r#element_chain is .Some(v) { add_member(mut body, "element_chain", std.json.encode(v)) }
+    if input.r#element_context is .Some(v) { add_member(mut body, "element_context", std.json.encode(v)) }
+    if input.r#viewport is .Some(v) { add_member(mut body, "viewport", std.json.encode(v)) }
+    if input.r#screenshot_url is .Some(v) { add_member(mut body, "screenshot_url", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateFieldNoteError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog field_notes.updateFieldNote (PUT /api/projects/{project_id}/field_notes/{id}/)
+pub fn r#update_field_note(client: Client, input: UpdateFieldNoteRequest) -> ModelFieldNote
+    needs { Transport } fails { UpdateFieldNoteError } {
+    let req = match (try prepare_update_field_note(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelFieldNote>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /api/projects/{project_id}/field_notes/{id}/
+pub struct UpdateFieldNotesPartialRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#comment: Option<str> = .None,
+    pub r#field_note_status: Option<ModelFieldNoteStatusEnum> = .None,
+    pub r#resolution: Option<Option<str>> = .None,
+    pub r#url: Option<str> = .None,
+    pub r#host: Option<str> = .None,
+    pub r#pathname: Option<Option<str>> = .None,
+    pub r#selector: Option<str> = .None,
+    pub r#element_text: Option<Option<str>> = .None,
+    pub r#element_chain: Option<Option<str>> = .None,
+    pub r#element_context: Option<Map<str, std.json.Value>> = .None,
+    pub r#viewport: Option<Option<ModelUpdateFieldNotesPartialRequestViewport>> = .None,
+    pub r#screenshot_url: Option<Option<str>> = .None,
+}
+
+pub fn prepare_update_field_notes_partial(input: UpdateFieldNotesPartialRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/field_notes/{id}/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = "{"
+    if input.r#comment is .Some(v) { add_member(mut body, "comment", std.json.encode(v)) }
+    if input.r#field_note_status is .Some(v) { add_member(mut body, "field_note_status", std.json.encode(v)) }
+    if input.r#resolution is .Some(v) { add_member(mut body, "resolution", std.json.encode(v)) }
+    if input.r#url is .Some(v) { add_member(mut body, "url", std.json.encode(v)) }
+    if input.r#host is .Some(v) { add_member(mut body, "host", std.json.encode(v)) }
+    if input.r#pathname is .Some(v) { add_member(mut body, "pathname", std.json.encode(v)) }
+    if input.r#selector is .Some(v) { add_member(mut body, "selector", std.json.encode(v)) }
+    if input.r#element_text is .Some(v) { add_member(mut body, "element_text", std.json.encode(v)) }
+    if input.r#element_chain is .Some(v) { add_member(mut body, "element_chain", std.json.encode(v)) }
+    if input.r#element_context is .Some(v) { add_member(mut body, "element_context", std.json.encode(v)) }
+    if input.r#viewport is .Some(v) { add_member(mut body, "viewport", std.json.encode(v)) }
+    if input.r#screenshot_url is .Some(v) { add_member(mut body, "screenshot_url", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateFieldNotesPartialError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog field_notes.updateFieldNotesPartial (PATCH /api/projects/{project_id}/field_notes/{id}/)
+pub fn r#update_field_notes_partial(client: Client, input: UpdateFieldNotesPartialRequest) -> ModelFieldNote
+    needs { Transport } fails { UpdateFieldNotesPartialError } {
+    let req = match (try prepare_update_field_notes_partial(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelFieldNote>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

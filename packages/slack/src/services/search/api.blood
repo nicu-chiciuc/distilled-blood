@@ -1,0 +1,754 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace slack.search
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSearchAllRequestSortDir {
+    Asc,
+    Desc,
+    Unknown(str),
+}
+
+pub fn ModelSearchAllRequestSortDir.wire(value: ModelSearchAllRequestSortDir) -> str {
+    match value {
+        .Asc => "asc",
+        .Desc => "desc",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSearchAllRequestSortDir {
+    fn to_json(value: ModelSearchAllRequestSortDir, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchAllRequestSortDir fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSearchAllRequestSortDir fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchAllRequestSortDir", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchAllRequestSortDir fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "asc" => .Asc,
+            "desc" => .Desc,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelSearchAllResponse {
+    pub r#ok: bool,
+    pub r#files: Option<std.json.Value> = .None,
+    pub r#callstack: Option<str> = .None,
+    pub r#messages: Option<std.json.Value> = .None,
+    pub r#posts: Option<std.json.Value> = .None,
+    pub r#query: Option<str> = .None,
+}
+
+impl std.Json for ModelSearchAllResponse {
+    fn absent() -> ModelSearchAllResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchAllResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchAllResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchAllResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSearchAllResponse {
+            r#ok: json_required<bool>(bytes, offsets, depth, "ok", start)?,
+            r#files: json_present<std.json.Value>(bytes, offsets, depth, "files")?,
+            r#callstack: json_optional<str>(bytes, offsets, depth, "callstack")?,
+            r#messages: json_present<std.json.Value>(bytes, offsets, depth, "messages")?,
+            r#posts: json_present<std.json.Value>(bytes, offsets, depth, "posts")?,
+            r#query: json_optional<str>(bytes, offsets, depth, "query")?,
+        }
+    }
+    fn to_json(v: ModelSearchAllResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#ok, "ok", mut out, mut at, mut comma)
+        json_write_some(v.r#files, "files", mut out, mut at, mut comma)
+        json_write_some(v.r#callstack, "callstack", mut out, mut at, mut comma)
+        json_write_some(v.r#messages, "messages", mut out, mut at, mut comma)
+        json_write_some(v.r#posts, "posts", mut out, mut at, mut comma)
+        json_write_some(v.r#query, "query", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSearchFilesRequestSortDir {
+    Asc,
+    Desc,
+    Unknown(str),
+}
+
+pub fn ModelSearchFilesRequestSortDir.wire(value: ModelSearchFilesRequestSortDir) -> str {
+    match value {
+        .Asc => "asc",
+        .Desc => "desc",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSearchFilesRequestSortDir {
+    fn to_json(value: ModelSearchFilesRequestSortDir, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchFilesRequestSortDir fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSearchFilesRequestSortDir fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchFilesRequestSortDir", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchFilesRequestSortDir fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "asc" => .Asc,
+            "desc" => .Desc,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelSearchFilesResponse {
+    pub r#ok: bool,
+    pub r#files: Option<ModelSearchFilesResponseFiles> = .None,
+    pub r#callstack: Option<str> = .None,
+    pub r#users: Option<Map<str, std.json.Value>> = .None,
+    pub r#teams: Option<Map<str, std.json.Value>> = .None,
+    pub r#channels: Option<Map<str, std.json.Value>> = .None,
+    pub r#ims: Option<Map<str, std.json.Value>> = .None,
+    pub r#groups: Option<Map<str, std.json.Value>> = .None,
+    pub r#query: Option<str> = .None,
+    pub r#ignored_exclude_bots_pref: Option<bool> = .None,
+}
+
+impl std.Json for ModelSearchFilesResponse {
+    fn absent() -> ModelSearchFilesResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchFilesResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchFilesResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchFilesResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSearchFilesResponse {
+            r#ok: json_required<bool>(bytes, offsets, depth, "ok", start)?,
+            r#files: json_optional<ModelSearchFilesResponseFiles>(bytes, offsets, depth, "files")?,
+            r#callstack: json_optional<str>(bytes, offsets, depth, "callstack")?,
+            r#users: json_optional<Map<str, std.json.Value>>(bytes, offsets, depth, "users")?,
+            r#teams: json_optional<Map<str, std.json.Value>>(bytes, offsets, depth, "teams")?,
+            r#channels: json_optional<Map<str, std.json.Value>>(bytes, offsets, depth, "channels")?,
+            r#ims: json_optional<Map<str, std.json.Value>>(bytes, offsets, depth, "ims")?,
+            r#groups: json_optional<Map<str, std.json.Value>>(bytes, offsets, depth, "groups")?,
+            r#query: json_optional<str>(bytes, offsets, depth, "query")?,
+            r#ignored_exclude_bots_pref: json_optional<bool>(bytes, offsets, depth, "ignored_exclude_bots_pref")?,
+        }
+    }
+    fn to_json(v: ModelSearchFilesResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#ok, "ok", mut out, mut at, mut comma)
+        json_write_some(v.r#files, "files", mut out, mut at, mut comma)
+        json_write_some(v.r#callstack, "callstack", mut out, mut at, mut comma)
+        json_write_some(v.r#users, "users", mut out, mut at, mut comma)
+        json_write_some(v.r#teams, "teams", mut out, mut at, mut comma)
+        json_write_some(v.r#channels, "channels", mut out, mut at, mut comma)
+        json_write_some(v.r#ims, "ims", mut out, mut at, mut comma)
+        json_write_some(v.r#groups, "groups", mut out, mut at, mut comma)
+        json_write_some(v.r#query, "query", mut out, mut at, mut comma)
+        json_write_some(v.r#ignored_exclude_bots_pref, "ignored_exclude_bots_pref", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSearchFilesResponseFiles {
+    pub r#pagination: Option<ModelSearchFilesResponseFilesPagination> = .None,
+    pub r#matches: Option<Vec<std.json.Value>> = .None,
+    pub r#paging: Option<ModelSearchFilesResponseFilesPaging> = .None,
+    pub r#all_stop_words: Option<bool> = .None,
+    pub r#total: Option<i32> = .None,
+    pub r#query_too_long: Option<bool> = .None,
+}
+
+impl std.Json for ModelSearchFilesResponseFiles {
+    fn absent() -> ModelSearchFilesResponseFiles fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchFilesResponseFiles", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchFilesResponseFiles fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchFilesResponseFiles fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSearchFilesResponseFiles {
+            r#pagination: json_optional<ModelSearchFilesResponseFilesPagination>(bytes, offsets, depth, "pagination")?,
+            r#matches: json_optional<Vec<std.json.Value>>(bytes, offsets, depth, "matches")?,
+            r#paging: json_optional<ModelSearchFilesResponseFilesPaging>(bytes, offsets, depth, "paging")?,
+            r#all_stop_words: json_optional<bool>(bytes, offsets, depth, "all_stop_words")?,
+            r#total: json_optional<i32>(bytes, offsets, depth, "total")?,
+            r#query_too_long: json_optional<bool>(bytes, offsets, depth, "query_too_long")?,
+        }
+    }
+    fn to_json(v: ModelSearchFilesResponseFiles, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#pagination, "pagination", mut out, mut at, mut comma)
+        json_write_some(v.r#matches, "matches", mut out, mut at, mut comma)
+        json_write_some(v.r#paging, "paging", mut out, mut at, mut comma)
+        json_write_some(v.r#all_stop_words, "all_stop_words", mut out, mut at, mut comma)
+        json_write_some(v.r#total, "total", mut out, mut at, mut comma)
+        json_write_some(v.r#query_too_long, "query_too_long", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSearchFilesResponseFilesPagination {
+    pub r#last: Option<i32> = .None,
+    pub r#warnings: Option<Vec<str>> = .None,
+    pub r#total_count: Option<i32> = .None,
+    pub r#page_count: Option<i32> = .None,
+    pub r#per_page: Option<i32> = .None,
+    pub r#page: Option<i32> = .None,
+    pub r#first: Option<i32> = .None,
+    pub r#next_cursor: Option<str> = .None,
+}
+
+impl std.Json for ModelSearchFilesResponseFilesPagination {
+    fn absent() -> ModelSearchFilesResponseFilesPagination fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchFilesResponseFilesPagination", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchFilesResponseFilesPagination fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchFilesResponseFilesPagination fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSearchFilesResponseFilesPagination {
+            r#last: json_optional<i32>(bytes, offsets, depth, "last")?,
+            r#warnings: json_optional<Vec<str>>(bytes, offsets, depth, "warnings")?,
+            r#total_count: json_optional<i32>(bytes, offsets, depth, "total_count")?,
+            r#page_count: json_optional<i32>(bytes, offsets, depth, "page_count")?,
+            r#per_page: json_optional<i32>(bytes, offsets, depth, "per_page")?,
+            r#page: json_optional<i32>(bytes, offsets, depth, "page")?,
+            r#first: json_optional<i32>(bytes, offsets, depth, "first")?,
+            r#next_cursor: json_optional<str>(bytes, offsets, depth, "next_cursor")?,
+        }
+    }
+    fn to_json(v: ModelSearchFilesResponseFilesPagination, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#last, "last", mut out, mut at, mut comma)
+        json_write_some(v.r#warnings, "warnings", mut out, mut at, mut comma)
+        json_write_some(v.r#total_count, "total_count", mut out, mut at, mut comma)
+        json_write_some(v.r#page_count, "page_count", mut out, mut at, mut comma)
+        json_write_some(v.r#per_page, "per_page", mut out, mut at, mut comma)
+        json_write_some(v.r#page, "page", mut out, mut at, mut comma)
+        json_write_some(v.r#first, "first", mut out, mut at, mut comma)
+        json_write_some(v.r#next_cursor, "next_cursor", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSearchFilesResponseFilesPaging {
+    pub r#count: Option<i32> = .None,
+    pub r#pages: Option<i32> = .None,
+    pub r#total: Option<i32> = .None,
+    pub r#page: Option<i32> = .None,
+    pub r#warnings: Option<Vec<str>> = .None,
+    pub r#next_cursor: Option<str> = .None,
+}
+
+impl std.Json for ModelSearchFilesResponseFilesPaging {
+    fn absent() -> ModelSearchFilesResponseFilesPaging fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchFilesResponseFilesPaging", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchFilesResponseFilesPaging fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchFilesResponseFilesPaging fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSearchFilesResponseFilesPaging {
+            r#count: json_optional<i32>(bytes, offsets, depth, "count")?,
+            r#pages: json_optional<i32>(bytes, offsets, depth, "pages")?,
+            r#total: json_optional<i32>(bytes, offsets, depth, "total")?,
+            r#page: json_optional<i32>(bytes, offsets, depth, "page")?,
+            r#warnings: json_optional<Vec<str>>(bytes, offsets, depth, "warnings")?,
+            r#next_cursor: json_optional<str>(bytes, offsets, depth, "next_cursor")?,
+        }
+    }
+    fn to_json(v: ModelSearchFilesResponseFilesPaging, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#count, "count", mut out, mut at, mut comma)
+        json_write_some(v.r#pages, "pages", mut out, mut at, mut comma)
+        json_write_some(v.r#total, "total", mut out, mut at, mut comma)
+        json_write_some(v.r#page, "page", mut out, mut at, mut comma)
+        json_write_some(v.r#warnings, "warnings", mut out, mut at, mut comma)
+        json_write_some(v.r#next_cursor, "next_cursor", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSearchMessagesRequestSortDir {
+    Asc,
+    Desc,
+    Value,
+    Unknown(str),
+}
+
+pub fn ModelSearchMessagesRequestSortDir.wire(value: ModelSearchMessagesRequestSortDir) -> str {
+    match value {
+        .Asc => "asc",
+        .Desc => "desc",
+        .Value => "",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSearchMessagesRequestSortDir {
+    fn to_json(value: ModelSearchMessagesRequestSortDir, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchMessagesRequestSortDir fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSearchMessagesRequestSortDir fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchMessagesRequestSortDir", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchMessagesRequestSortDir fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "asc" => .Asc,
+            "desc" => .Desc,
+            "" => .Value,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelSearchMessagesResponse {
+    pub r#ok: bool,
+    pub r#callstack: Option<str> = .None,
+    pub r#users: Option<Map<str, std.json.Value>> = .None,
+    pub r#messages: Option<ModelSearchMessagesResponseMessages> = .None,
+    pub r#show_feedback: Option<bool> = .None,
+    pub r#teams: Option<Map<str, std.json.Value>> = .None,
+    pub r#query: Option<str> = .None,
+    pub r#bots: Option<Map<str, std.json.Value>> = .None,
+    pub r#ignored_exclude_bots_pref: Option<bool> = .None,
+    pub r#response_metadata: Option<ModelSearchMessagesResponseResponseMetadata> = .None,
+}
+
+impl std.Json for ModelSearchMessagesResponse {
+    fn absent() -> ModelSearchMessagesResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchMessagesResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchMessagesResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchMessagesResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSearchMessagesResponse {
+            r#ok: json_required<bool>(bytes, offsets, depth, "ok", start)?,
+            r#callstack: json_optional<str>(bytes, offsets, depth, "callstack")?,
+            r#users: json_optional<Map<str, std.json.Value>>(bytes, offsets, depth, "users")?,
+            r#messages: json_optional<ModelSearchMessagesResponseMessages>(bytes, offsets, depth, "messages")?,
+            r#show_feedback: json_optional<bool>(bytes, offsets, depth, "show_feedback")?,
+            r#teams: json_optional<Map<str, std.json.Value>>(bytes, offsets, depth, "teams")?,
+            r#query: json_optional<str>(bytes, offsets, depth, "query")?,
+            r#bots: json_optional<Map<str, std.json.Value>>(bytes, offsets, depth, "bots")?,
+            r#ignored_exclude_bots_pref: json_optional<bool>(bytes, offsets, depth, "ignored_exclude_bots_pref")?,
+            r#response_metadata: json_optional<ModelSearchMessagesResponseResponseMetadata>(bytes, offsets, depth, "response_metadata")?,
+        }
+    }
+    fn to_json(v: ModelSearchMessagesResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#ok, "ok", mut out, mut at, mut comma)
+        json_write_some(v.r#callstack, "callstack", mut out, mut at, mut comma)
+        json_write_some(v.r#users, "users", mut out, mut at, mut comma)
+        json_write_some(v.r#messages, "messages", mut out, mut at, mut comma)
+        json_write_some(v.r#show_feedback, "show_feedback", mut out, mut at, mut comma)
+        json_write_some(v.r#teams, "teams", mut out, mut at, mut comma)
+        json_write_some(v.r#query, "query", mut out, mut at, mut comma)
+        json_write_some(v.r#bots, "bots", mut out, mut at, mut comma)
+        json_write_some(v.r#ignored_exclude_bots_pref, "ignored_exclude_bots_pref", mut out, mut at, mut comma)
+        json_write_some(v.r#response_metadata, "response_metadata", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSearchMessagesResponseMessages {
+    pub r#matches: Option<Vec<std.json.Value>> = .None,
+    pub r#pagination: Option<ModelSearchMessagesResponseMessagesPagination> = .None,
+    pub r#total: Option<i32> = .None,
+    pub r#all_stop_words: Option<bool> = .None,
+    pub r#paging: Option<ModelSearchMessagesResponseMessagesPaging> = .None,
+}
+
+impl std.Json for ModelSearchMessagesResponseMessages {
+    fn absent() -> ModelSearchMessagesResponseMessages fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchMessagesResponseMessages", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchMessagesResponseMessages fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchMessagesResponseMessages fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSearchMessagesResponseMessages {
+            r#matches: json_optional<Vec<std.json.Value>>(bytes, offsets, depth, "matches")?,
+            r#pagination: json_optional<ModelSearchMessagesResponseMessagesPagination>(bytes, offsets, depth, "pagination")?,
+            r#total: json_optional<i32>(bytes, offsets, depth, "total")?,
+            r#all_stop_words: json_optional<bool>(bytes, offsets, depth, "all_stop_words")?,
+            r#paging: json_optional<ModelSearchMessagesResponseMessagesPaging>(bytes, offsets, depth, "paging")?,
+        }
+    }
+    fn to_json(v: ModelSearchMessagesResponseMessages, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#matches, "matches", mut out, mut at, mut comma)
+        json_write_some(v.r#pagination, "pagination", mut out, mut at, mut comma)
+        json_write_some(v.r#total, "total", mut out, mut at, mut comma)
+        json_write_some(v.r#all_stop_words, "all_stop_words", mut out, mut at, mut comma)
+        json_write_some(v.r#paging, "paging", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSearchMessagesResponseMessagesPagination {
+    pub r#last: Option<i32> = .None,
+    pub r#warnings: Option<Vec<str>> = .None,
+    pub r#total_count: Option<i32> = .None,
+    pub r#page_count: Option<i32> = .None,
+    pub r#per_page: Option<i32> = .None,
+    pub r#page: Option<i32> = .None,
+    pub r#first: Option<i32> = .None,
+    pub r#next_cursor: Option<str> = .None,
+}
+
+impl std.Json for ModelSearchMessagesResponseMessagesPagination {
+    fn absent() -> ModelSearchMessagesResponseMessagesPagination fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchMessagesResponseMessagesPagination", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchMessagesResponseMessagesPagination fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchMessagesResponseMessagesPagination fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSearchMessagesResponseMessagesPagination {
+            r#last: json_optional<i32>(bytes, offsets, depth, "last")?,
+            r#warnings: json_optional<Vec<str>>(bytes, offsets, depth, "warnings")?,
+            r#total_count: json_optional<i32>(bytes, offsets, depth, "total_count")?,
+            r#page_count: json_optional<i32>(bytes, offsets, depth, "page_count")?,
+            r#per_page: json_optional<i32>(bytes, offsets, depth, "per_page")?,
+            r#page: json_optional<i32>(bytes, offsets, depth, "page")?,
+            r#first: json_optional<i32>(bytes, offsets, depth, "first")?,
+            r#next_cursor: json_optional<str>(bytes, offsets, depth, "next_cursor")?,
+        }
+    }
+    fn to_json(v: ModelSearchMessagesResponseMessagesPagination, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#last, "last", mut out, mut at, mut comma)
+        json_write_some(v.r#warnings, "warnings", mut out, mut at, mut comma)
+        json_write_some(v.r#total_count, "total_count", mut out, mut at, mut comma)
+        json_write_some(v.r#page_count, "page_count", mut out, mut at, mut comma)
+        json_write_some(v.r#per_page, "per_page", mut out, mut at, mut comma)
+        json_write_some(v.r#page, "page", mut out, mut at, mut comma)
+        json_write_some(v.r#first, "first", mut out, mut at, mut comma)
+        json_write_some(v.r#next_cursor, "next_cursor", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSearchMessagesResponseMessagesPaging {
+    pub r#count: Option<i32> = .None,
+    pub r#total: Option<i32> = .None,
+    pub r#pages: Option<i32> = .None,
+    pub r#page: Option<i32> = .None,
+    pub r#warnings: Option<Vec<str>> = .None,
+    pub r#next_cursor: Option<str> = .None,
+}
+
+impl std.Json for ModelSearchMessagesResponseMessagesPaging {
+    fn absent() -> ModelSearchMessagesResponseMessagesPaging fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchMessagesResponseMessagesPaging", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchMessagesResponseMessagesPaging fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchMessagesResponseMessagesPaging fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSearchMessagesResponseMessagesPaging {
+            r#count: json_optional<i32>(bytes, offsets, depth, "count")?,
+            r#total: json_optional<i32>(bytes, offsets, depth, "total")?,
+            r#pages: json_optional<i32>(bytes, offsets, depth, "pages")?,
+            r#page: json_optional<i32>(bytes, offsets, depth, "page")?,
+            r#warnings: json_optional<Vec<str>>(bytes, offsets, depth, "warnings")?,
+            r#next_cursor: json_optional<str>(bytes, offsets, depth, "next_cursor")?,
+        }
+    }
+    fn to_json(v: ModelSearchMessagesResponseMessagesPaging, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#count, "count", mut out, mut at, mut comma)
+        json_write_some(v.r#total, "total", mut out, mut at, mut comma)
+        json_write_some(v.r#pages, "pages", mut out, mut at, mut comma)
+        json_write_some(v.r#page, "page", mut out, mut at, mut comma)
+        json_write_some(v.r#warnings, "warnings", mut out, mut at, mut comma)
+        json_write_some(v.r#next_cursor, "next_cursor", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSearchMessagesResponseResponseMetadata {
+    pub r#next_cursor: Option<str> = .None,
+}
+
+impl std.Json for ModelSearchMessagesResponseResponseMetadata {
+    fn absent() -> ModelSearchMessagesResponseResponseMetadata fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchMessagesResponseResponseMetadata", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchMessagesResponseResponseMetadata fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchMessagesResponseResponseMetadata fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSearchMessagesResponseResponseMetadata {
+            r#next_cursor: json_optional<str>(bytes, offsets, depth, "next_cursor")?,
+        }
+    }
+    fn to_json(v: ModelSearchMessagesResponseResponseMetadata, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#next_cursor, "next_cursor", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// GET /search.all
+pub struct SearchAllRequest {
+    pub r#count: Option<i32> = .None,
+    pub r#highlight: Option<bool> = .None,
+    pub r#page: Option<i32> = .None,
+    pub r#query: str,
+    pub r#sort: Option<str> = .None,
+    pub r#sort_dir: Option<ModelSearchAllRequestSortDir> = .None,
+    pub r#team_id: Option<str> = .None,
+}
+
+pub fn prepare_search_all(input: SearchAllRequest) -> Request {
+    let path = "/search.all"
+    if input.r#count is .Some(v) { append_query_param(mut path, "count", std.json.encode(v)) }
+    if input.r#highlight is .Some(v) { append_query_param(mut path, "highlight", std.json.encode(v)) }
+    if input.r#page is .Some(v) { append_query_param(mut path, "page", std.json.encode(v)) }
+    append_query_param(mut path, "query", input.r#query)
+    if input.r#sort is .Some(v) { append_query_param(mut path, "sort", v) }
+    if input.r#sort_dir is .Some(v) { append_query_param(mut path, "sort_dir", ModelSearchAllRequestSortDir.wire(v)) }
+    if input.r#team_id is .Some(v) { append_query_param(mut path, "team_id", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum SearchAllError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// slack search.searchAll (GET /search.all)
+pub fn r#search_all(client: Client, input: SearchAllRequest) -> ModelSearchAllResponse
+    needs { Transport } fails { SearchAllError } {
+    let req = prepare_search_all(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelSearchAllResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /search.files
+pub struct SearchFilesRequest {
+    pub r#count: Option<i32> = .None,
+    pub r#highlight: Option<bool> = .None,
+    pub r#page: Option<i32> = .None,
+    pub r#query: str,
+    pub r#sort: Option<str> = .None,
+    pub r#sort_dir: Option<ModelSearchFilesRequestSortDir> = .None,
+    pub r#team_id: Option<str> = .None,
+}
+
+pub fn prepare_search_files(input: SearchFilesRequest) -> Request {
+    let path = "/search.files"
+    if input.r#count is .Some(v) { append_query_param(mut path, "count", std.json.encode(v)) }
+    if input.r#highlight is .Some(v) { append_query_param(mut path, "highlight", std.json.encode(v)) }
+    if input.r#page is .Some(v) { append_query_param(mut path, "page", std.json.encode(v)) }
+    append_query_param(mut path, "query", input.r#query)
+    if input.r#sort is .Some(v) { append_query_param(mut path, "sort", v) }
+    if input.r#sort_dir is .Some(v) { append_query_param(mut path, "sort_dir", ModelSearchFilesRequestSortDir.wire(v)) }
+    if input.r#team_id is .Some(v) { append_query_param(mut path, "team_id", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum SearchFilesError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// slack search.searchFiles (GET /search.files)
+pub fn r#search_files(client: Client, input: SearchFilesRequest) -> ModelSearchFilesResponse
+    needs { Transport } fails { SearchFilesError } {
+    let req = prepare_search_files(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelSearchFilesResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /search.messages
+pub struct SearchMessagesRequest {
+    pub r#count: Option<i32> = .None,
+    pub r#highlight: Option<bool> = .None,
+    pub r#page: Option<i32> = .None,
+    pub r#cursor: Option<str> = .None,
+    pub r#query: str,
+    pub r#sort: Option<str> = .None,
+    pub r#sort_dir: Option<ModelSearchMessagesRequestSortDir> = .None,
+    pub r#team_id: Option<str> = .None,
+}
+
+pub fn prepare_search_messages(input: SearchMessagesRequest) -> Request {
+    let path = "/search.messages"
+    if input.r#count is .Some(v) { append_query_param(mut path, "count", std.json.encode(v)) }
+    if input.r#highlight is .Some(v) { append_query_param(mut path, "highlight", std.json.encode(v)) }
+    if input.r#page is .Some(v) { append_query_param(mut path, "page", std.json.encode(v)) }
+    if input.r#cursor is .Some(v) { append_query_param(mut path, "cursor", v) }
+    append_query_param(mut path, "query", input.r#query)
+    if input.r#sort is .Some(v) { append_query_param(mut path, "sort", v) }
+    if input.r#sort_dir is .Some(v) { append_query_param(mut path, "sort_dir", ModelSearchMessagesRequestSortDir.wire(v)) }
+    if input.r#team_id is .Some(v) { append_query_param(mut path, "team_id", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum SearchMessagesError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// slack search.searchMessages (GET /search.messages)
+pub fn r#search_messages(client: Client, input: SearchMessagesRequest) -> ModelSearchMessagesResponse
+    needs { Transport } fails { SearchMessagesError } {
+    let req = prepare_search_messages(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelSearchMessagesResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

@@ -1,0 +1,550 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace starburst_galaxy.schema_discovery
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSchemaDiscovery {
+    pub r#sync_token: str,
+    pub r#schema_discovery_id: str,
+    pub r#catalog_id: str,
+    pub r#created_at: str,
+    pub r#started_at: Option<str> = .None,
+    pub r#finished_at: Option<str> = .None,
+    pub r#uri: str,
+    pub r#default_schema_name: str,
+    pub r#status: ModelSchemaDiscoveryStatus,
+    pub r#based_on_schema_discovery_id: Option<str> = .None,
+    pub r#errors: Vec<str>,
+    pub r#options: Map<str, str>,
+    pub r#sql_statements: Vec<ModelDiscoveredSqlStatement>,
+    pub r#created_tables_count: i32,
+    pub r#updated_tables_count: i32,
+    pub r#deleted_tables_count: i32,
+}
+
+impl std.Json for ModelSchemaDiscovery {
+    fn absent() -> ModelSchemaDiscovery fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSchemaDiscovery", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSchemaDiscovery fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSchemaDiscovery fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSchemaDiscovery {
+            r#sync_token: json_required<str>(bytes, offsets, depth, "syncToken", start)?,
+            r#schema_discovery_id: json_required<str>(bytes, offsets, depth, "schemaDiscoveryId", start)?,
+            r#catalog_id: json_required<str>(bytes, offsets, depth, "catalogId", start)?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "createdAt", start)?,
+            r#started_at: json_optional<str>(bytes, offsets, depth, "startedAt")?,
+            r#finished_at: json_optional<str>(bytes, offsets, depth, "finishedAt")?,
+            r#uri: json_required<str>(bytes, offsets, depth, "uri", start)?,
+            r#default_schema_name: json_required<str>(bytes, offsets, depth, "defaultSchemaName", start)?,
+            r#status: json_required<ModelSchemaDiscoveryStatus>(bytes, offsets, depth, "status", start)?,
+            r#based_on_schema_discovery_id: json_optional<str>(bytes, offsets, depth, "basedOnSchemaDiscoveryId")?,
+            r#errors: json_required<Vec<str>>(bytes, offsets, depth, "errors", start)?,
+            r#options: json_required<Map<str, str>>(bytes, offsets, depth, "options", start)?,
+            r#sql_statements: json_required<Vec<ModelDiscoveredSqlStatement>>(bytes, offsets, depth, "sqlStatements", start)?,
+            r#created_tables_count: json_required<i32>(bytes, offsets, depth, "createdTablesCount", start)?,
+            r#updated_tables_count: json_required<i32>(bytes, offsets, depth, "updatedTablesCount", start)?,
+            r#deleted_tables_count: json_required<i32>(bytes, offsets, depth, "deletedTablesCount", start)?,
+        }
+    }
+    fn to_json(v: ModelSchemaDiscovery, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#sync_token, "syncToken", mut out, mut at, mut comma)
+        json_write(v.r#schema_discovery_id, "schemaDiscoveryId", mut out, mut at, mut comma)
+        json_write(v.r#catalog_id, "catalogId", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#started_at, "startedAt", mut out, mut at, mut comma)
+        json_write_some(v.r#finished_at, "finishedAt", mut out, mut at, mut comma)
+        json_write(v.r#uri, "uri", mut out, mut at, mut comma)
+        json_write(v.r#default_schema_name, "defaultSchemaName", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#based_on_schema_discovery_id, "basedOnSchemaDiscoveryId", mut out, mut at, mut comma)
+        json_write(v.r#errors, "errors", mut out, mut at, mut comma)
+        json_write(v.r#options, "options", mut out, mut at, mut comma)
+        json_write(v.r#sql_statements, "sqlStatements", mut out, mut at, mut comma)
+        json_write(v.r#created_tables_count, "createdTablesCount", mut out, mut at, mut comma)
+        json_write(v.r#updated_tables_count, "updatedTablesCount", mut out, mut at, mut comma)
+        json_write(v.r#deleted_tables_count, "deletedTablesCount", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSchemaDiscoveryStatus {
+    Scheduled,
+    Running,
+    Errored,
+    Success,
+    Rescanscheduled,
+    Rescanrunning,
+    Applyscheduled,
+    Applyrunning,
+    Applyerrored,
+    Applysuccess,
+    Deprecated,
+    Unknown(str),
+}
+
+pub fn ModelSchemaDiscoveryStatus.wire(value: ModelSchemaDiscoveryStatus) -> str {
+    match value {
+        .Scheduled => "Scheduled",
+        .Running => "Running",
+        .Errored => "Errored",
+        .Success => "Success",
+        .Rescanscheduled => "RescanScheduled",
+        .Rescanrunning => "RescanRunning",
+        .Applyscheduled => "ApplyScheduled",
+        .Applyrunning => "ApplyRunning",
+        .Applyerrored => "ApplyErrored",
+        .Applysuccess => "ApplySuccess",
+        .Deprecated => "Deprecated",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSchemaDiscoveryStatus {
+    fn to_json(value: ModelSchemaDiscoveryStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSchemaDiscoveryStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSchemaDiscoveryStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSchemaDiscoveryStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSchemaDiscoveryStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Scheduled" => .Scheduled,
+            "Running" => .Running,
+            "Errored" => .Errored,
+            "Success" => .Success,
+            "RescanScheduled" => .Rescanscheduled,
+            "RescanRunning" => .Rescanrunning,
+            "ApplyScheduled" => .Applyscheduled,
+            "ApplyRunning" => .Applyrunning,
+            "ApplyErrored" => .Applyerrored,
+            "ApplySuccess" => .Applysuccess,
+            "Deprecated" => .Deprecated,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelDiscoveredSqlStatement {
+    pub r#sql: str,
+    pub r#status: ModelStatementStatus,
+    pub r#message: Option<str> = .None,
+}
+
+impl std.Json for ModelDiscoveredSqlStatement {
+    fn absent() -> ModelDiscoveredSqlStatement fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDiscoveredSqlStatement", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDiscoveredSqlStatement fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDiscoveredSqlStatement fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDiscoveredSqlStatement {
+            r#sql: json_required<str>(bytes, offsets, depth, "sql", start)?,
+            r#status: json_required<ModelStatementStatus>(bytes, offsets, depth, "status", start)?,
+            r#message: json_optional<str>(bytes, offsets, depth, "message")?,
+        }
+    }
+    fn to_json(v: ModelDiscoveredSqlStatement, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#sql, "sql", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#message, "message", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelStatementStatus {
+    Waiting,
+    Applying,
+    Success,
+    Errored,
+    Canceled,
+    Unknown(str),
+}
+
+pub fn ModelStatementStatus.wire(value: ModelStatementStatus) -> str {
+    match value {
+        .Waiting => "Waiting",
+        .Applying => "Applying",
+        .Success => "Success",
+        .Errored => "Errored",
+        .Canceled => "Canceled",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelStatementStatus {
+    fn to_json(value: ModelStatementStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelStatementStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelStatementStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelStatementStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelStatementStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Waiting" => .Waiting,
+            "Applying" => .Applying,
+            "Success" => .Success,
+            "Errored" => .Errored,
+            "Canceled" => .Canceled,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelDeleteSchemaDiscoveryResponse {
+}
+
+impl std.Json for ModelDeleteSchemaDiscoveryResponse {
+    fn absent() -> ModelDeleteSchemaDiscoveryResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteSchemaDiscoveryResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteSchemaDiscoveryResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteSchemaDiscoveryResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteSchemaDiscoveryResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteSchemaDiscoveryResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPaginatedSchemaDiscovery {
+    pub r#next_page_token: Option<str> = .None,
+    pub r#result: Option<Vec<ModelSchemaDiscovery>> = .None,
+}
+
+impl std.Json for ModelPaginatedSchemaDiscovery {
+    fn absent() -> ModelPaginatedSchemaDiscovery fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPaginatedSchemaDiscovery", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPaginatedSchemaDiscovery fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPaginatedSchemaDiscovery fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPaginatedSchemaDiscovery {
+            r#next_page_token: json_optional<str>(bytes, offsets, depth, "nextPageToken")?,
+            r#result: json_optional<Vec<ModelSchemaDiscovery>>(bytes, offsets, depth, "result")?,
+        }
+    }
+    fn to_json(v: ModelPaginatedSchemaDiscovery, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#next_page_token, "nextPageToken", mut out, mut at, mut comma)
+        json_write_some(v.r#result, "result", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /public/api/v1/schemaDiscovery/{schemaDiscoveryId}:apply
+pub struct ApplySchemaDiscoveryRequest {
+    pub r#schema_discovery_id: str,
+}
+
+pub fn prepare_apply_schema_discovery(input: ApplySchemaDiscoveryRequest) -> Request fails { TransportError } {
+    let path = "/public/api/v1/schemaDiscovery/{schemaDiscoveryId}:apply"
+    if input.r#schema_discovery_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{schemaDiscoveryId}", escape(input.r#schema_discovery_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ApplySchemaDiscoveryError { BadRequest, Forbidden, NotFound, Conflict, PreconditionFailed, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy schema_discovery.applySchemaDiscovery (POST /public/api/v1/schemaDiscovery/{schemaDiscoveryId}:apply)
+pub fn r#apply_schema_discovery(client: Client, input: ApplySchemaDiscoveryRequest) -> ModelSchemaDiscovery
+    needs { Transport } fails { ApplySchemaDiscoveryError } {
+    let req = match (try prepare_apply_schema_discovery(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 409 { fail .Conflict }
+            if res.status == 412 { fail .PreconditionFailed }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelSchemaDiscovery>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /public/api/v1/catalog/{catalogId}/schemaDiscovery
+pub struct CreateSchemaDiscoveryRequest {
+    pub r#catalog_id: str,
+    pub r#uri: str,
+    pub r#default_schema_name: Option<str> = .None,
+    pub r#options: Map<str, str>,
+    pub r#skip_applying: bool,
+    pub r#force_full_discovery: bool,
+}
+
+pub fn prepare_create_schema_discovery(input: CreateSchemaDiscoveryRequest) -> Request fails { TransportError } {
+    let path = "/public/api/v1/catalog/{catalogId}/schemaDiscovery"
+    if input.r#catalog_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{catalogId}", escape(input.r#catalog_id))
+    let body = "{"
+    add_member(mut body, "uri", std.json.encode(input.r#uri))
+    if input.r#default_schema_name is .Some(v) { add_member(mut body, "defaultSchemaName", std.json.encode(v)) }
+    add_member(mut body, "options", std.json.encode(input.r#options))
+    add_member(mut body, "skipApplying", std.json.encode(input.r#skip_applying))
+    add_member(mut body, "forceFullDiscovery", std.json.encode(input.r#force_full_discovery))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateSchemaDiscoveryError { BadRequest, Forbidden, NotFound, Conflict, PreconditionFailed, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy schema_discovery.createSchemaDiscovery (POST /public/api/v1/catalog/{catalogId}/schemaDiscovery)
+pub fn r#create_schema_discovery(client: Client, input: CreateSchemaDiscoveryRequest) -> ModelSchemaDiscovery
+    needs { Transport } fails { CreateSchemaDiscoveryError } {
+    let req = match (try prepare_create_schema_discovery(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 409 { fail .Conflict }
+            if res.status == 412 { fail .PreconditionFailed }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelSchemaDiscovery>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /public/api/v1/schemaDiscovery/{schemaDiscoveryId}
+pub struct DeleteSchemaDiscoveryRequest {
+    pub r#schema_discovery_id: str,
+}
+
+pub fn prepare_delete_schema_discovery(input: DeleteSchemaDiscoveryRequest) -> Request fails { TransportError } {
+    let path = "/public/api/v1/schemaDiscovery/{schemaDiscoveryId}"
+    if input.r#schema_discovery_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{schemaDiscoveryId}", escape(input.r#schema_discovery_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteSchemaDiscoveryError { BadRequest, Forbidden, NotFound, PreconditionFailed, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy schema_discovery.deleteSchemaDiscovery (DELETE /public/api/v1/schemaDiscovery/{schemaDiscoveryId})
+pub fn r#delete_schema_discovery(client: Client, input: DeleteSchemaDiscoveryRequest) -> ModelDeleteSchemaDiscoveryResponse
+    needs { Transport } fails { DeleteSchemaDiscoveryError } {
+    let req = match (try prepare_delete_schema_discovery(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 412 { fail .PreconditionFailed }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteSchemaDiscoveryResponse>("{}")? } else { std.json.decode<ModelDeleteSchemaDiscoveryResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /public/api/v1/schemaDiscovery/{schemaDiscoveryId}
+pub struct GetSchemaDiscoveryRequest {
+    pub r#schema_discovery_id: str,
+}
+
+pub fn prepare_get_schema_discovery(input: GetSchemaDiscoveryRequest) -> Request fails { TransportError } {
+    let path = "/public/api/v1/schemaDiscovery/{schemaDiscoveryId}"
+    if input.r#schema_discovery_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{schemaDiscoveryId}", escape(input.r#schema_discovery_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetSchemaDiscoveryError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy schema_discovery.getSchemaDiscovery (GET /public/api/v1/schemaDiscovery/{schemaDiscoveryId})
+pub fn r#get_schema_discovery(client: Client, input: GetSchemaDiscoveryRequest) -> ModelSchemaDiscovery
+    needs { Transport } fails { GetSchemaDiscoveryError } {
+    let req = match (try prepare_get_schema_discovery(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelSchemaDiscovery>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /public/api/v1/catalog/{catalogId}/schemaDiscovery
+pub struct ListSchemaDiscoveriesRequest {
+    pub r#catalog_id: str,
+    pub r#latest: Option<bool> = .None,
+    pub r#page_token: Option<str> = .None,
+    pub r#page_size: Option<i32> = .None,
+}
+
+pub fn prepare_list_schema_discoveries(input: ListSchemaDiscoveriesRequest) -> Request fails { TransportError } {
+    let path = "/public/api/v1/catalog/{catalogId}/schemaDiscovery"
+    if input.r#catalog_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{catalogId}", escape(input.r#catalog_id))
+    if input.r#latest is .Some(v) { append_query_param(mut path, "latest", std.json.encode(v)) }
+    if input.r#page_token is .Some(v) { append_query_param(mut path, "pageToken", v) }
+    if input.r#page_size is .Some(v) { append_query_param(mut path, "pageSize", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListSchemaDiscoveriesError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy schema_discovery.listSchemaDiscoveries (GET /public/api/v1/catalog/{catalogId}/schemaDiscovery)
+pub fn r#list_schema_discoveries(client: Client, input: ListSchemaDiscoveriesRequest) -> ModelPaginatedSchemaDiscovery
+    needs { Transport } fails { ListSchemaDiscoveriesError } {
+    let req = match (try prepare_list_schema_discoveries(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPaginatedSchemaDiscovery>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

@@ -1,0 +1,619 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace convex.functions
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelUdfResponse {
+    Case0(ModelUdfResponseCase0),
+    Case1(ModelUdfResponseCase1),
+}
+
+impl std.Json for ModelUdfResponse {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUdfResponse", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Case0(v) => std.Json.to_json(v, mut out, mut at),
+            .Case1(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelUdfResponse>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let tag = c.field("status")?.as_str()?
+            if tag == "success" { return .Case0(std.Json.from_json_at<ModelUdfResponseCase0>(bytes, mut at, depth)?) }
+            if tag == "error" { return .Case1(std.Json.from_json_at<ModelUdfResponseCase1>(bytes, mut at, depth)?) }
+        }
+        fail std.json.Bad { at, expected: "ModelUdfResponse", found: .Other }
+    }
+}
+
+pub struct ModelUdfResponseCase0 {
+    pub r#value: std.json.Value,
+    pub r#log_lines: Option<Vec<str>> = .None,
+    pub r#status: ModelUdfResponseCase0Status,
+}
+
+impl std.Json for ModelUdfResponseCase0 {
+    fn absent() -> ModelUdfResponseCase0 fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUdfResponseCase0", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUdfResponseCase0 fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUdfResponseCase0 fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUdfResponseCase0 {
+            r#value: json_required<std.json.Value>(bytes, offsets, depth, "value", start)?,
+            r#log_lines: json_optional<Vec<str>>(bytes, offsets, depth, "logLines")?,
+            r#status: json_required<ModelUdfResponseCase0Status>(bytes, offsets, depth, "status", start)?,
+        }
+    }
+    fn to_json(v: ModelUdfResponseCase0, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#value, "value", mut out, mut at, mut comma)
+        json_write_some(v.r#log_lines, "logLines", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelUdfResponseCase0Status {
+    Success,
+}
+
+pub fn ModelUdfResponseCase0Status.wire(value: ModelUdfResponseCase0Status) -> str {
+    match value {
+        .Success => "success",
+    }
+}
+
+impl std.Json for ModelUdfResponseCase0Status {
+    fn to_json(value: ModelUdfResponseCase0Status, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUdfResponseCase0Status fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelUdfResponseCase0Status fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUdfResponseCase0Status", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUdfResponseCase0Status fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "success" => .Success,
+            _ => fail std.json.Bad { at: start, expected: "ModelUdfResponseCase0Status", found: .Str },
+        }
+    }
+}
+
+pub struct ModelUdfResponseCase1 {
+    pub r#error_message: str,
+    pub r#error_data: Option<Option<std.json.Value>> = .None,
+    pub r#log_lines: Option<Vec<str>> = .None,
+    pub r#status: ModelUdfResponseCase1Status,
+}
+
+impl std.Json for ModelUdfResponseCase1 {
+    fn absent() -> ModelUdfResponseCase1 fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUdfResponseCase1", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUdfResponseCase1 fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUdfResponseCase1 fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUdfResponseCase1 {
+            r#error_message: json_required<str>(bytes, offsets, depth, "errorMessage", start)?,
+            r#error_data: json_present<Option<std.json.Value>>(bytes, offsets, depth, "errorData")?,
+            r#log_lines: json_optional<Vec<str>>(bytes, offsets, depth, "logLines")?,
+            r#status: json_required<ModelUdfResponseCase1Status>(bytes, offsets, depth, "status", start)?,
+        }
+    }
+    fn to_json(v: ModelUdfResponseCase1, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#error_message, "errorMessage", mut out, mut at, mut comma)
+        json_write_some(v.r#error_data, "errorData", mut out, mut at, mut comma)
+        json_write_some(v.r#log_lines, "logLines", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelUdfResponseCase1Status {
+    Error,
+}
+
+pub fn ModelUdfResponseCase1Status.wire(value: ModelUdfResponseCase1Status) -> str {
+    match value {
+        .Error => "error",
+    }
+}
+
+impl std.Json for ModelUdfResponseCase1Status {
+    fn to_json(value: ModelUdfResponseCase1Status, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUdfResponseCase1Status fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelUdfResponseCase1Status fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUdfResponseCase1Status", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUdfResponseCase1Status fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "error" => .Error,
+            _ => fail std.json.Bad { at: start, expected: "ModelUdfResponseCase1Status", found: .Str },
+        }
+    }
+}
+
+pub struct ModelTs {
+    pub r#ts: str,
+}
+
+impl std.Json for ModelTs {
+    fn absent() -> ModelTs fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTs", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTs fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTs fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTs {
+            r#ts: json_required<str>(bytes, offsets, depth, "ts", start)?,
+        }
+    }
+    fn to_json(v: ModelTs, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#ts, "ts", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUdfPostRequest {
+    pub r#path: str,
+    pub r#args: std.json.Value,
+    pub r#format: Option<Option<str>> = .None,
+}
+
+impl std.Json for ModelUdfPostRequest {
+    fn absent() -> ModelUdfPostRequest fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUdfPostRequest", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUdfPostRequest fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUdfPostRequest fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUdfPostRequest {
+            r#path: json_required<str>(bytes, offsets, depth, "path", start)?,
+            r#args: json_required<std.json.Value>(bytes, offsets, depth, "args", start)?,
+            r#format: json_present<Option<str>>(bytes, offsets, depth, "format")?,
+        }
+    }
+    fn to_json(v: ModelUdfPostRequest, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#path, "path", mut out, mut at, mut comma)
+        json_write(v.r#args, "args", mut out, mut at, mut comma)
+        json_write_some(v.r#format, "format", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelQueryBatchResponse {
+    pub r#results: Vec<ModelUdfResponse>,
+}
+
+impl std.Json for ModelQueryBatchResponse {
+    fn absent() -> ModelQueryBatchResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelQueryBatchResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelQueryBatchResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelQueryBatchResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelQueryBatchResponse {
+            r#results: json_required<Vec<ModelUdfResponse>>(bytes, offsets, depth, "results", start)?,
+        }
+    }
+    fn to_json(v: ModelQueryBatchResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#results, "results", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /action
+pub struct ActionRequest {
+    pub r#path: str,
+    pub r#args: std.json.Value,
+    pub r#format: Option<Option<str>> = .None,
+}
+
+pub fn prepare_action(input: ActionRequest) -> Request {
+    let path = "/action"
+    let body = "{"
+    add_member(mut body, "path", std.json.encode(input.r#path))
+    add_member(mut body, "args", std.json.encode(input.r#args))
+    if input.r#format is .Some(v) { add_member(mut body, "format", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ActionError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// convex functions.action (POST /action)
+pub fn r#action(client: Client, input: ActionRequest) -> ModelUdfResponse
+    needs { Transport } fails { ActionError } {
+    let req = prepare_action(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelUdfResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /query_ts
+pub struct GetQueryTimestampRequest {
+}
+
+pub fn prepare_get_query_timestamp(input: GetQueryTimestampRequest) -> Request {
+    let path = "/query_ts"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetQueryTimestampError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// convex functions.getQueryTimestamp (POST /query_ts)
+pub fn r#get_query_timestamp(client: Client, input: GetQueryTimestampRequest) -> ModelTs
+    needs { Transport } fails { GetQueryTimestampError } {
+    let req = prepare_get_query_timestamp(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelTs>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /mutation
+pub struct MutationRequest {
+    pub r#path: str,
+    pub r#args: std.json.Value,
+    pub r#format: Option<Option<str>> = .None,
+}
+
+pub fn prepare_mutation(input: MutationRequest) -> Request {
+    let path = "/mutation"
+    let body = "{"
+    add_member(mut body, "path", std.json.encode(input.r#path))
+    add_member(mut body, "args", std.json.encode(input.r#args))
+    if input.r#format is .Some(v) { add_member(mut body, "format", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum MutationError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// convex functions.mutation (POST /mutation)
+pub fn r#mutation(client: Client, input: MutationRequest) -> ModelUdfResponse
+    needs { Transport } fails { MutationError } {
+    let req = prepare_mutation(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelUdfResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /query
+pub struct QueryRequest {
+    pub r#path: str,
+    pub r#args: std.json.Value,
+    pub r#format: Option<Option<str>> = .None,
+}
+
+pub fn prepare_query(input: QueryRequest) -> Request {
+    let path = "/query"
+    let body = "{"
+    add_member(mut body, "path", std.json.encode(input.r#path))
+    add_member(mut body, "args", std.json.encode(input.r#args))
+    if input.r#format is .Some(v) { add_member(mut body, "format", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum QueryError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// convex functions.query (POST /query)
+pub fn r#query(client: Client, input: QueryRequest) -> ModelUdfResponse
+    needs { Transport } fails { QueryError } {
+    let req = prepare_query(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelUdfResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /query_at_ts
+pub struct QueryAtTimestampRequest {
+    pub r#path: str,
+    pub r#args: std.json.Value,
+    pub r#ts: str,
+    pub r#format: Option<Option<str>> = .None,
+}
+
+pub fn prepare_query_at_timestamp(input: QueryAtTimestampRequest) -> Request {
+    let path = "/query_at_ts"
+    let body = "{"
+    add_member(mut body, "path", std.json.encode(input.r#path))
+    add_member(mut body, "args", std.json.encode(input.r#args))
+    add_member(mut body, "ts", std.json.encode(input.r#ts))
+    if input.r#format is .Some(v) { add_member(mut body, "format", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum QueryAtTimestampError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// convex functions.queryAtTimestamp (POST /query_at_ts)
+pub fn r#query_at_timestamp(client: Client, input: QueryAtTimestampRequest) -> ModelUdfResponse
+    needs { Transport } fails { QueryAtTimestampError } {
+    let req = prepare_query_at_timestamp(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelUdfResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /query_batch
+pub struct QueryBatchRequest {
+    pub r#queries: Vec<ModelUdfPostRequest>,
+}
+
+pub fn prepare_query_batch(input: QueryBatchRequest) -> Request {
+    let path = "/query_batch"
+    let body = "{"
+    add_member(mut body, "queries", std.json.encode(input.r#queries))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum QueryBatchError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// convex functions.queryBatch (POST /query_batch)
+pub fn r#query_batch(client: Client, input: QueryBatchRequest) -> ModelQueryBatchResponse
+    needs { Transport } fails { QueryBatchError } {
+    let req = prepare_query_batch(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelQueryBatchResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /query
+pub struct QueryGetRequest {
+    pub r#path: str,
+    pub r#args: str,
+    pub r#format: Option<str> = .None,
+}
+
+pub fn prepare_query_get(input: QueryGetRequest) -> Request {
+    let path = "/query"
+    append_query_param(mut path, "path", input.r#path)
+    append_query_param(mut path, "args", input.r#args)
+    if input.r#format is .Some(v) { append_query_param(mut path, "format", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum QueryGetError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// convex functions.queryGet (GET /query)
+pub fn r#query_get(client: Client, input: QueryGetRequest) -> ModelUdfResponse
+    needs { Transport } fails { QueryGetError } {
+    let req = prepare_query_get(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelUdfResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /run/{_functionIdentifier}
+pub struct RunFunctionByPathRequest {
+    pub r#function_identifier: str,
+    pub r#args: std.json.Value,
+    pub r#format: Option<Option<str>> = .None,
+}
+
+pub fn prepare_run_function_by_path(input: RunFunctionByPathRequest) -> Request fails { TransportError } {
+    let path = "/run/{_functionIdentifier}"
+    if input.r#function_identifier.is_empty() { fail .InvalidRequest }
+    path = path.replace("{_functionIdentifier}", escape(input.r#function_identifier))
+    let body = "{"
+    add_member(mut body, "args", std.json.encode(input.r#args))
+    if input.r#format is .Some(v) { add_member(mut body, "format", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum RunFunctionByPathError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// convex functions.runFunctionByPath (POST /run/{_functionIdentifier})
+pub fn r#run_function_by_path(client: Client, input: RunFunctionByPathRequest) -> ModelUdfResponse
+    needs { Transport } fails { RunFunctionByPathError } {
+    let req = match (try prepare_run_function_by_path(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelUdfResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

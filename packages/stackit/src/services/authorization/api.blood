@@ -1,0 +1,1083 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace stackit.authorization
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMember {
+    pub r#role: str,
+    pub r#subject: str,
+}
+
+impl std.Json for ModelMember {
+    fn absent() -> ModelMember fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMember", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMember fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMember fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMember {
+            r#role: json_required<str>(bytes, offsets, depth, "role", start)?,
+            r#subject: json_required<str>(bytes, offsets, depth, "subject", start)?,
+        }
+    }
+    fn to_json(v: ModelMember, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#role, "role", mut out, mut at, mut comma)
+        json_write(v.r#subject, "subject", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMembersResponse {
+    pub r#members: Vec<ModelMember>,
+    pub r#resource_id: str,
+    pub r#resource_type: str,
+    pub r#written_at: Option<ModelZookie> = .None,
+}
+
+impl std.Json for ModelMembersResponse {
+    fn absent() -> ModelMembersResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMembersResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMembersResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMembersResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMembersResponse {
+            r#members: json_required<Vec<ModelMember>>(bytes, offsets, depth, "members", start)?,
+            r#resource_id: json_required<str>(bytes, offsets, depth, "resourceId", start)?,
+            r#resource_type: json_required<str>(bytes, offsets, depth, "resourceType", start)?,
+            r#written_at: json_optional<ModelZookie>(bytes, offsets, depth, "writtenAt")?,
+        }
+    }
+    fn to_json(v: ModelMembersResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#members, "members", mut out, mut at, mut comma)
+        json_write(v.r#resource_id, "resourceId", mut out, mut at, mut comma)
+        json_write(v.r#resource_type, "resourceType", mut out, mut at, mut comma)
+        json_write_some(v.r#written_at, "writtenAt", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelZookie {
+    pub r#zookie: Option<str> = .None,
+}
+
+impl std.Json for ModelZookie {
+    fn absent() -> ModelZookie fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelZookie", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelZookie fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelZookie fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelZookie {
+            r#zookie: json_optional<str>(bytes, offsets, depth, "zookie")?,
+        }
+    }
+    fn to_json(v: ModelZookie, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#zookie, "zookie", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPermissionRequest {
+    pub r#name: str,
+}
+
+impl std.Json for ModelPermissionRequest {
+    fn absent() -> ModelPermissionRequest fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPermissionRequest", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPermissionRequest fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPermissionRequest fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPermissionRequest {
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+        }
+    }
+    fn to_json(v: ModelPermissionRequest, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAddCustomRoleResponse {
+    pub r#resource_id: str,
+    pub r#resource_type: str,
+    pub r#role: ModelRole,
+}
+
+impl std.Json for ModelAddCustomRoleResponse {
+    fn absent() -> ModelAddCustomRoleResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAddCustomRoleResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAddCustomRoleResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAddCustomRoleResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAddCustomRoleResponse {
+            r#resource_id: json_required<str>(bytes, offsets, depth, "resourceId", start)?,
+            r#resource_type: json_required<str>(bytes, offsets, depth, "resourceType", start)?,
+            r#role: json_required<ModelRole>(bytes, offsets, depth, "role", start)?,
+        }
+    }
+    fn to_json(v: ModelAddCustomRoleResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#resource_id, "resourceId", mut out, mut at, mut comma)
+        json_write(v.r#resource_type, "resourceType", mut out, mut at, mut comma)
+        json_write(v.r#role, "role", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelRole {
+    pub r#description: str,
+    pub r#etag: Option<str> = .None,
+    pub r#id: Option<str> = .None,
+    pub r#name: str,
+    pub r#permissions: Vec<ModelPermission>,
+}
+
+impl std.Json for ModelRole {
+    fn absent() -> ModelRole fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRole", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRole fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRole fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelRole {
+            r#description: json_required<str>(bytes, offsets, depth, "description", start)?,
+            r#etag: json_optional<str>(bytes, offsets, depth, "etag")?,
+            r#id: json_optional<str>(bytes, offsets, depth, "id")?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#permissions: json_required<Vec<ModelPermission>>(bytes, offsets, depth, "permissions", start)?,
+        }
+    }
+    fn to_json(v: ModelRole, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#description, "description", mut out, mut at, mut comma)
+        json_write_some(v.r#etag, "etag", mut out, mut at, mut comma)
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#permissions, "permissions", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPermission {
+    pub r#description: str,
+    pub r#name: str,
+}
+
+impl std.Json for ModelPermission {
+    fn absent() -> ModelPermission fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPermission", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPermission fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPermission fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPermission {
+            r#description: json_required<str>(bytes, offsets, depth, "description", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+        }
+    }
+    fn to_json(v: ModelPermission, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteRoleResponse {
+    pub r#written_at: ModelZookie,
+}
+
+impl std.Json for ModelDeleteRoleResponse {
+    fn absent() -> ModelDeleteRoleResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteRoleResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteRoleResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteRoleResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteRoleResponse {
+            r#written_at: json_required<ModelZookie>(bytes, offsets, depth, "writtenAt", start)?,
+        }
+    }
+    fn to_json(v: ModelDeleteRoleResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#written_at, "writtenAt", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetRoleResponse {
+    pub r#resource_id: str,
+    pub r#resource_type: str,
+    pub r#role: ModelRole,
+}
+
+impl std.Json for ModelGetRoleResponse {
+    fn absent() -> ModelGetRoleResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetRoleResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetRoleResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetRoleResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetRoleResponse {
+            r#resource_id: json_required<str>(bytes, offsets, depth, "resourceId", start)?,
+            r#resource_type: json_required<str>(bytes, offsets, depth, "resourceType", start)?,
+            r#role: json_required<ModelRole>(bytes, offsets, depth, "role", start)?,
+        }
+    }
+    fn to_json(v: ModelGetRoleResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#resource_id, "resourceId", mut out, mut at, mut comma)
+        json_write(v.r#resource_type, "resourceType", mut out, mut at, mut comma)
+        json_write(v.r#role, "role", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListMembersResponse {
+    pub r#members: Vec<ModelMember>,
+    pub r#resource_id: str,
+    pub r#resource_type: str,
+}
+
+impl std.Json for ModelListMembersResponse {
+    fn absent() -> ModelListMembersResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListMembersResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListMembersResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListMembersResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListMembersResponse {
+            r#members: json_required<Vec<ModelMember>>(bytes, offsets, depth, "members", start)?,
+            r#resource_id: json_required<str>(bytes, offsets, depth, "resourceId", start)?,
+            r#resource_type: json_required<str>(bytes, offsets, depth, "resourceType", start)?,
+        }
+    }
+    fn to_json(v: ModelListMembersResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#members, "members", mut out, mut at, mut comma)
+        json_write(v.r#resource_id, "resourceId", mut out, mut at, mut comma)
+        json_write(v.r#resource_type, "resourceType", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListPermissionsResponse {
+    pub r#permissions: Vec<ModelPermission>,
+}
+
+impl std.Json for ModelListPermissionsResponse {
+    fn absent() -> ModelListPermissionsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListPermissionsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListPermissionsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListPermissionsResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListPermissionsResponse {
+            r#permissions: json_required<Vec<ModelPermission>>(bytes, offsets, depth, "permissions", start)?,
+        }
+    }
+    fn to_json(v: ModelListPermissionsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#permissions, "permissions", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelRolesResponse {
+    pub r#resource_id: str,
+    pub r#resource_type: str,
+    pub r#roles: Vec<ModelRole>,
+}
+
+impl std.Json for ModelRolesResponse {
+    fn absent() -> ModelRolesResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRolesResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRolesResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRolesResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelRolesResponse {
+            r#resource_id: json_required<str>(bytes, offsets, depth, "resourceId", start)?,
+            r#resource_type: json_required<str>(bytes, offsets, depth, "resourceType", start)?,
+            r#roles: json_required<Vec<ModelRole>>(bytes, offsets, depth, "roles", start)?,
+        }
+    }
+    fn to_json(v: ModelRolesResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#resource_id, "resourceId", mut out, mut at, mut comma)
+        json_write(v.r#resource_type, "resourceType", mut out, mut at, mut comma)
+        json_write(v.r#roles, "roles", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListUserMembershipsResponse {
+    pub r#items: Vec<ModelUserMembership>,
+}
+
+impl std.Json for ModelListUserMembershipsResponse {
+    fn absent() -> ModelListUserMembershipsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListUserMembershipsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListUserMembershipsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListUserMembershipsResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListUserMembershipsResponse {
+            r#items: json_required<Vec<ModelUserMembership>>(bytes, offsets, depth, "items", start)?,
+        }
+    }
+    fn to_json(v: ModelListUserMembershipsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#items, "items", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUserMembership {
+    pub r#resource_id: str,
+    pub r#resource_type: str,
+    pub r#role: str,
+    pub r#subject: str,
+}
+
+impl std.Json for ModelUserMembership {
+    fn absent() -> ModelUserMembership fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUserMembership", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUserMembership fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUserMembership fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUserMembership {
+            r#resource_id: json_required<str>(bytes, offsets, depth, "resourceId", start)?,
+            r#resource_type: json_required<str>(bytes, offsets, depth, "resourceType", start)?,
+            r#role: json_required<str>(bytes, offsets, depth, "role", start)?,
+            r#subject: json_required<str>(bytes, offsets, depth, "subject", start)?,
+        }
+    }
+    fn to_json(v: ModelUserMembership, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#resource_id, "resourceId", mut out, mut at, mut comma)
+        json_write(v.r#resource_type, "resourceType", mut out, mut at, mut comma)
+        json_write(v.r#role, "role", mut out, mut at, mut comma)
+        json_write(v.r#subject, "subject", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListUserPermissionsResponse {
+    pub r#items: Vec<ModelUserPermission>,
+}
+
+impl std.Json for ModelListUserPermissionsResponse {
+    fn absent() -> ModelListUserPermissionsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListUserPermissionsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListUserPermissionsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListUserPermissionsResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListUserPermissionsResponse {
+            r#items: json_required<Vec<ModelUserPermission>>(bytes, offsets, depth, "items", start)?,
+        }
+    }
+    fn to_json(v: ModelListUserPermissionsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#items, "items", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUserPermission {
+    pub r#permissions: Vec<ModelExistingPermission>,
+    pub r#resource_id: str,
+    pub r#resource_type: str,
+}
+
+impl std.Json for ModelUserPermission {
+    fn absent() -> ModelUserPermission fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUserPermission", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUserPermission fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUserPermission fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUserPermission {
+            r#permissions: json_required<Vec<ModelExistingPermission>>(bytes, offsets, depth, "permissions", start)?,
+            r#resource_id: json_required<str>(bytes, offsets, depth, "resourceId", start)?,
+            r#resource_type: json_required<str>(bytes, offsets, depth, "resourceType", start)?,
+        }
+    }
+    fn to_json(v: ModelUserPermission, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#permissions, "permissions", mut out, mut at, mut comma)
+        json_write(v.r#resource_id, "resourceId", mut out, mut at, mut comma)
+        json_write(v.r#resource_type, "resourceType", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelExistingPermission {
+    pub r#description: str,
+    pub r#name: str,
+}
+
+impl std.Json for ModelExistingPermission {
+    fn absent() -> ModelExistingPermission fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelExistingPermission", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelExistingPermission fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelExistingPermission fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelExistingPermission {
+            r#description: json_required<str>(bytes, offsets, depth, "description", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+        }
+    }
+    fn to_json(v: ModelExistingPermission, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateRoleResponse {
+    pub r#resource_id: str,
+    pub r#resource_type: str,
+    pub r#role: ModelRole,
+}
+
+impl std.Json for ModelUpdateRoleResponse {
+    fn absent() -> ModelUpdateRoleResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateRoleResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateRoleResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateRoleResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateRoleResponse {
+            r#resource_id: json_required<str>(bytes, offsets, depth, "resourceId", start)?,
+            r#resource_type: json_required<str>(bytes, offsets, depth, "resourceType", start)?,
+            r#role: json_required<ModelRole>(bytes, offsets, depth, "role", start)?,
+        }
+    }
+    fn to_json(v: ModelUpdateRoleResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#resource_id, "resourceId", mut out, mut at, mut comma)
+        json_write(v.r#resource_type, "resourceType", mut out, mut at, mut comma)
+        json_write(v.r#role, "role", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// PATCH /v2/{resourceId}/members
+pub struct AddMembersRequest {
+    pub r#resource_id: str,
+    pub r#members: Vec<ModelMember>,
+    pub r#resource_type: str,
+}
+
+pub fn prepare_add_members(input: AddMembersRequest) -> Request fails { TransportError } {
+    let path = "/v2/{resourceId}/members"
+    if input.r#resource_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{resourceId}", escape(input.r#resource_id))
+    let body = "{"
+    add_member(mut body, "members", std.json.encode(input.r#members))
+    add_member(mut body, "resourceType", std.json.encode(input.r#resource_type))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum AddMembersError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit authorization.addMembers (PATCH /v2/{resourceId}/members)
+pub fn r#add_members(client: Client, input: AddMembersRequest) -> ModelMembersResponse
+    needs { Transport } fails { AddMembersError } {
+    let req = match (try prepare_add_members(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelMembersResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v2/{resourceType}/{resourceId}/roles
+pub struct AddRoleRequest {
+    pub r#resource_type: str,
+    pub r#resource_id: str,
+    pub r#description: str,
+    pub r#name: str,
+    pub r#permissions: Vec<ModelPermissionRequest>,
+}
+
+pub fn prepare_add_role(input: AddRoleRequest) -> Request fails { TransportError } {
+    let path = "/v2/{resourceType}/{resourceId}/roles"
+    if input.r#resource_type.is_empty() { fail .InvalidRequest }
+    path = path.replace("{resourceType}", escape(input.r#resource_type))
+    if input.r#resource_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{resourceId}", escape(input.r#resource_id))
+    let body = "{"
+    add_member(mut body, "description", std.json.encode(input.r#description))
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    add_member(mut body, "permissions", std.json.encode(input.r#permissions))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum AddRoleError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit authorization.addRole (POST /v2/{resourceType}/{resourceId}/roles)
+pub fn r#add_role(client: Client, input: AddRoleRequest) -> ModelAddCustomRoleResponse
+    needs { Transport } fails { AddRoleError } {
+    let req = match (try prepare_add_role(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelAddCustomRoleResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /v2/{resourceType}/{resourceId}/roles/{roleId}
+pub struct DeleteRoleRequest {
+    pub r#resource_type: str,
+    pub r#resource_id: str,
+    pub r#role_id: str,
+    pub r#etag: Option<str> = .None,
+}
+
+pub fn prepare_delete_role(input: DeleteRoleRequest) -> Request fails { TransportError } {
+    let path = "/v2/{resourceType}/{resourceId}/roles/{roleId}"
+    if input.r#resource_type.is_empty() { fail .InvalidRequest }
+    path = path.replace("{resourceType}", escape(input.r#resource_type))
+    if input.r#resource_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{resourceId}", escape(input.r#resource_id))
+    if input.r#role_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{roleId}", escape(input.r#role_id))
+    if input.r#etag is .Some(v) { append_query_param(mut path, "etag", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteRoleError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit authorization.deleteRole (DELETE /v2/{resourceType}/{resourceId}/roles/{roleId})
+pub fn r#delete_role(client: Client, input: DeleteRoleRequest) -> ModelDeleteRoleResponse
+    needs { Transport } fails { DeleteRoleError } {
+    let req = match (try prepare_delete_role(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelDeleteRoleResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v2/{resourceType}/{resourceId}/roles/{roleId}
+pub struct GetRoleRequest {
+    pub r#resource_type: str,
+    pub r#resource_id: str,
+    pub r#role_id: str,
+}
+
+pub fn prepare_get_role(input: GetRoleRequest) -> Request fails { TransportError } {
+    let path = "/v2/{resourceType}/{resourceId}/roles/{roleId}"
+    if input.r#resource_type.is_empty() { fail .InvalidRequest }
+    path = path.replace("{resourceType}", escape(input.r#resource_type))
+    if input.r#resource_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{resourceId}", escape(input.r#resource_id))
+    if input.r#role_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{roleId}", escape(input.r#role_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetRoleError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit authorization.getRole (GET /v2/{resourceType}/{resourceId}/roles/{roleId})
+pub fn r#get_role(client: Client, input: GetRoleRequest) -> ModelGetRoleResponse
+    needs { Transport } fails { GetRoleError } {
+    let req = match (try prepare_get_role(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetRoleResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v2/{resourceType}/{resourceId}/members
+pub struct ListMembersRequest {
+    pub r#resource_type: str,
+    pub r#resource_id: str,
+    pub r#subject: Option<str> = .None,
+}
+
+pub fn prepare_list_members(input: ListMembersRequest) -> Request fails { TransportError } {
+    let path = "/v2/{resourceType}/{resourceId}/members"
+    if input.r#resource_type.is_empty() { fail .InvalidRequest }
+    path = path.replace("{resourceType}", escape(input.r#resource_type))
+    if input.r#resource_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{resourceId}", escape(input.r#resource_id))
+    if input.r#subject is .Some(v) { append_query_param(mut path, "subject", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListMembersError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit authorization.listMembers (GET /v2/{resourceType}/{resourceId}/members)
+pub fn r#list_members(client: Client, input: ListMembersRequest) -> ModelListMembersResponse
+    needs { Transport } fails { ListMembersError } {
+    let req = match (try prepare_list_members(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListMembersResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v2/permissions
+pub struct ListPermissionsRequest {
+    pub r#resource_type: Option<str> = .None,
+}
+
+pub fn prepare_list_permissions(input: ListPermissionsRequest) -> Request {
+    let path = "/v2/permissions"
+    if input.r#resource_type is .Some(v) { append_query_param(mut path, "resourceType", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListPermissionsError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit authorization.listPermissions (GET /v2/permissions)
+pub fn r#list_permissions(client: Client, input: ListPermissionsRequest) -> ModelListPermissionsResponse
+    needs { Transport } fails { ListPermissionsError } {
+    let req = prepare_list_permissions(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListPermissionsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v2/{resourceType}/{resourceId}/roles
+pub struct ListRolesRequest {
+    pub r#resource_type: str,
+    pub r#resource_id: str,
+}
+
+pub fn prepare_list_roles(input: ListRolesRequest) -> Request fails { TransportError } {
+    let path = "/v2/{resourceType}/{resourceId}/roles"
+    if input.r#resource_type.is_empty() { fail .InvalidRequest }
+    path = path.replace("{resourceType}", escape(input.r#resource_type))
+    if input.r#resource_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{resourceId}", escape(input.r#resource_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListRolesError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit authorization.listRoles (GET /v2/{resourceType}/{resourceId}/roles)
+pub fn r#list_roles(client: Client, input: ListRolesRequest) -> ModelRolesResponse
+    needs { Transport } fails { ListRolesError } {
+    let req = match (try prepare_list_roles(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelRolesResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v2/users/{email}/memberships
+pub struct ListUserMembershipsRequest {
+    pub r#email: str,
+    pub r#resource_type: Option<str> = .None,
+    pub r#resource_id: Option<str> = .None,
+    pub r#parent_resource_id: Option<str> = .None,
+}
+
+pub fn prepare_list_user_memberships(input: ListUserMembershipsRequest) -> Request fails { TransportError } {
+    let path = "/v2/users/{email}/memberships"
+    if input.r#email.is_empty() { fail .InvalidRequest }
+    path = path.replace("{email}", escape(input.r#email))
+    if input.r#resource_type is .Some(v) { append_query_param(mut path, "resourceType", v) }
+    if input.r#resource_id is .Some(v) { append_query_param(mut path, "resourceId", v) }
+    if input.r#parent_resource_id is .Some(v) { append_query_param(mut path, "parentResourceId", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListUserMembershipsError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit authorization.listUserMemberships (GET /v2/users/{email}/memberships)
+pub fn r#list_user_memberships(client: Client, input: ListUserMembershipsRequest) -> ModelListUserMembershipsResponse
+    needs { Transport } fails { ListUserMembershipsError } {
+    let req = match (try prepare_list_user_memberships(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListUserMembershipsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v2/users/{email}/permissions
+pub struct ListUserPermissionsRequest {
+    pub r#email: str,
+    pub r#resource: Option<str> = .None,
+    pub r#resource_type: Option<str> = .None,
+    pub r#permissions: Option<Vec<str>> = .None,
+}
+
+pub fn prepare_list_user_permissions(input: ListUserPermissionsRequest) -> Request fails { TransportError } {
+    let path = "/v2/users/{email}/permissions"
+    if input.r#email.is_empty() { fail .InvalidRequest }
+    path = path.replace("{email}", escape(input.r#email))
+    if input.r#resource is .Some(v) { append_query_param(mut path, "resource", v) }
+    if input.r#resource_type is .Some(v) { append_query_param(mut path, "resourceType", v) }
+    if input.r#permissions is .Some(v) { for item in v { append_query_param(mut path, "permissions", item) } }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListUserPermissionsError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit authorization.listUserPermissions (GET /v2/users/{email}/permissions)
+pub fn r#list_user_permissions(client: Client, input: ListUserPermissionsRequest) -> ModelListUserPermissionsResponse
+    needs { Transport } fails { ListUserPermissionsError } {
+    let req = match (try prepare_list_user_permissions(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListUserPermissionsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v2/{resourceId}/members/remove
+pub struct RemoveMembersRequest {
+    pub r#resource_id: str,
+    pub r#force_remove: Option<bool> = .None,
+    pub r#members: Vec<ModelMember>,
+    pub r#resource_type: str,
+}
+
+pub fn prepare_remove_members(input: RemoveMembersRequest) -> Request fails { TransportError } {
+    let path = "/v2/{resourceId}/members/remove"
+    if input.r#resource_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{resourceId}", escape(input.r#resource_id))
+    let body = "{"
+    if input.r#force_remove is .Some(v) { add_member(mut body, "forceRemove", std.json.encode(v)) }
+    add_member(mut body, "members", std.json.encode(input.r#members))
+    add_member(mut body, "resourceType", std.json.encode(input.r#resource_type))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum RemoveMembersError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit authorization.removeMembers (POST /v2/{resourceId}/members/remove)
+pub fn r#remove_members(client: Client, input: RemoveMembersRequest) -> ModelMembersResponse
+    needs { Transport } fails { RemoveMembersError } {
+    let req = match (try prepare_remove_members(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelMembersResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /v2/{resourceType}/{resourceId}/roles/{roleId}
+pub struct UpdateRoleRequest {
+    pub r#resource_type: str,
+    pub r#resource_id: str,
+    pub r#role_id: str,
+    pub r#description: str,
+    pub r#etag: Option<str> = .None,
+    pub r#name: str,
+    pub r#permissions: Vec<ModelPermissionRequest>,
+}
+
+pub fn prepare_update_role(input: UpdateRoleRequest) -> Request fails { TransportError } {
+    let path = "/v2/{resourceType}/{resourceId}/roles/{roleId}"
+    if input.r#resource_type.is_empty() { fail .InvalidRequest }
+    path = path.replace("{resourceType}", escape(input.r#resource_type))
+    if input.r#resource_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{resourceId}", escape(input.r#resource_id))
+    if input.r#role_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{roleId}", escape(input.r#role_id))
+    let body = "{"
+    add_member(mut body, "description", std.json.encode(input.r#description))
+    if input.r#etag is .Some(v) { add_member(mut body, "etag", std.json.encode(v)) }
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    add_member(mut body, "permissions", std.json.encode(input.r#permissions))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateRoleError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit authorization.updateRole (PUT /v2/{resourceType}/{resourceId}/roles/{roleId})
+pub fn r#update_role(client: Client, input: UpdateRoleRequest) -> ModelUpdateRoleResponse
+    needs { Transport } fails { UpdateRoleError } {
+    let req = match (try prepare_update_role(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelUpdateRoleResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

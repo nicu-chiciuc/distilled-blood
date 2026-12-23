@@ -1,0 +1,2354 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace shotstack.ingest
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelOutputs {
+    pub r#renditions: Option<Vec<ModelRendition>> = .None,
+    pub r#transcription: Option<ModelTranscription> = .None,
+}
+
+impl std.Json for ModelOutputs {
+    fn absent() -> ModelOutputs fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelOutputs", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelOutputs fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelOutputs fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelOutputs {
+            r#renditions: json_optional<Vec<ModelRendition>>(bytes, offsets, depth, "renditions")?,
+            r#transcription: json_optional<ModelTranscription>(bytes, offsets, depth, "transcription")?,
+        }
+    }
+    fn to_json(v: ModelOutputs, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#renditions, "renditions", mut out, mut at, mut comma)
+        json_write_some(v.r#transcription, "transcription", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelRendition {
+    pub r#format: Option<ModelRenditionFormat> = .None,
+    pub r#size: Option<ModelSize> = .None,
+    pub r#fit: Option<ModelRenditionFit> = .None,
+    pub r#resolution: Option<ModelRenditionResolution> = .None,
+    pub r#quality: Option<i32> = .None,
+    pub r#fps: Option<ModelRenditionFps> = .None,
+    pub r#speed: Option<ModelSpeed> = .None,
+    pub r#keyframe_interval: Option<i32> = .None,
+    pub r#fix_offset: Option<bool> = .None,
+    pub r#fix_rotation: Option<bool> = .None,
+    pub r#enhance: Option<ModelEnhancements> = .None,
+    pub r#filename: Option<str> = .None,
+}
+
+impl std.Json for ModelRendition {
+    fn absent() -> ModelRendition fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRendition", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRendition fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRendition fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelRendition {
+            r#format: json_optional<ModelRenditionFormat>(bytes, offsets, depth, "format")?,
+            r#size: json_optional<ModelSize>(bytes, offsets, depth, "size")?,
+            r#fit: json_optional<ModelRenditionFit>(bytes, offsets, depth, "fit")?,
+            r#resolution: json_optional<ModelRenditionResolution>(bytes, offsets, depth, "resolution")?,
+            r#quality: json_optional<i32>(bytes, offsets, depth, "quality")?,
+            r#fps: json_optional<ModelRenditionFps>(bytes, offsets, depth, "fps")?,
+            r#speed: json_optional<ModelSpeed>(bytes, offsets, depth, "speed")?,
+            r#keyframe_interval: json_optional<i32>(bytes, offsets, depth, "keyframeInterval")?,
+            r#fix_offset: json_optional<bool>(bytes, offsets, depth, "fixOffset")?,
+            r#fix_rotation: json_optional<bool>(bytes, offsets, depth, "fixRotation")?,
+            r#enhance: json_optional<ModelEnhancements>(bytes, offsets, depth, "enhance")?,
+            r#filename: json_optional<str>(bytes, offsets, depth, "filename")?,
+        }
+    }
+    fn to_json(v: ModelRendition, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#format, "format", mut out, mut at, mut comma)
+        json_write_some(v.r#size, "size", mut out, mut at, mut comma)
+        json_write_some(v.r#fit, "fit", mut out, mut at, mut comma)
+        json_write_some(v.r#resolution, "resolution", mut out, mut at, mut comma)
+        json_write_some(v.r#quality, "quality", mut out, mut at, mut comma)
+        json_write_some(v.r#fps, "fps", mut out, mut at, mut comma)
+        json_write_some(v.r#speed, "speed", mut out, mut at, mut comma)
+        json_write_some(v.r#keyframe_interval, "keyframeInterval", mut out, mut at, mut comma)
+        json_write_some(v.r#fix_offset, "fixOffset", mut out, mut at, mut comma)
+        json_write_some(v.r#fix_rotation, "fixRotation", mut out, mut at, mut comma)
+        json_write_some(v.r#enhance, "enhance", mut out, mut at, mut comma)
+        json_write_some(v.r#filename, "filename", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelRenditionFormat {
+    Mp4,
+    Webm,
+    Mov,
+    Avi,
+    Mkv,
+    Ogv,
+    Wmv,
+    Avif,
+    Gif,
+    Mp3,
+    Wav,
+    Jpg,
+    Png,
+    Webp,
+    Tif,
+    Unknown(str),
+}
+
+pub fn ModelRenditionFormat.wire(value: ModelRenditionFormat) -> str {
+    match value {
+        .Mp4 => "mp4",
+        .Webm => "webm",
+        .Mov => "mov",
+        .Avi => "avi",
+        .Mkv => "mkv",
+        .Ogv => "ogv",
+        .Wmv => "wmv",
+        .Avif => "avif",
+        .Gif => "gif",
+        .Mp3 => "mp3",
+        .Wav => "wav",
+        .Jpg => "jpg",
+        .Png => "png",
+        .Webp => "webp",
+        .Tif => "tif",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelRenditionFormat {
+    fn to_json(value: ModelRenditionFormat, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRenditionFormat fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelRenditionFormat fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRenditionFormat", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRenditionFormat fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "mp4" => .Mp4,
+            "webm" => .Webm,
+            "mov" => .Mov,
+            "avi" => .Avi,
+            "mkv" => .Mkv,
+            "ogv" => .Ogv,
+            "wmv" => .Wmv,
+            "avif" => .Avif,
+            "gif" => .Gif,
+            "mp3" => .Mp3,
+            "wav" => .Wav,
+            "jpg" => .Jpg,
+            "png" => .Png,
+            "webp" => .Webp,
+            "tif" => .Tif,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelSize {
+    pub r#width: Option<i32> = .None,
+    pub r#height: Option<i32> = .None,
+}
+
+impl std.Json for ModelSize {
+    fn absent() -> ModelSize fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSize", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSize fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSize fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSize {
+            r#width: json_optional<i32>(bytes, offsets, depth, "width")?,
+            r#height: json_optional<i32>(bytes, offsets, depth, "height")?,
+        }
+    }
+    fn to_json(v: ModelSize, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#width, "width", mut out, mut at, mut comma)
+        json_write_some(v.r#height, "height", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelRenditionFit {
+    Cover,
+    Contain,
+    Crop,
+    Unknown(str),
+}
+
+pub fn ModelRenditionFit.wire(value: ModelRenditionFit) -> str {
+    match value {
+        .Cover => "cover",
+        .Contain => "contain",
+        .Crop => "crop",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelRenditionFit {
+    fn to_json(value: ModelRenditionFit, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRenditionFit fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelRenditionFit fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRenditionFit", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRenditionFit fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "cover" => .Cover,
+            "contain" => .Contain,
+            "crop" => .Crop,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelRenditionResolution {
+    Preview,
+    Mobile,
+    Sd,
+    Hd,
+    Fhd,
+    Unknown(str),
+}
+
+pub fn ModelRenditionResolution.wire(value: ModelRenditionResolution) -> str {
+    match value {
+        .Preview => "preview",
+        .Mobile => "mobile",
+        .Sd => "sd",
+        .Hd => "hd",
+        .Fhd => "fhd",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelRenditionResolution {
+    fn to_json(value: ModelRenditionResolution, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRenditionResolution fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelRenditionResolution fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRenditionResolution", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRenditionResolution fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "preview" => .Preview,
+            "mobile" => .Mobile,
+            "sd" => .Sd,
+            "hd" => .Hd,
+            "fhd" => .Fhd,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelRenditionFps {
+    Value12,
+    Value15,
+    Value23976,
+    Value24,
+    Value25,
+    Value2997,
+    Value30,
+    Value48,
+    Value50,
+    Value5994,
+    Value60,
+    Unknown(f64),
+}
+
+pub fn ModelRenditionFps.wire(value: ModelRenditionFps) -> str { std.json.encode(value.number()) }
+pub fn ModelRenditionFps.number(value: ModelRenditionFps) -> f64 {
+    match value {
+        .Value12 => 12.0,
+        .Value15 => 15.0,
+        .Value23976 => 23.976,
+        .Value24 => 24.0,
+        .Value25 => 25.0,
+        .Value2997 => 29.97,
+        .Value30 => 30.0,
+        .Value48 => 48.0,
+        .Value50 => 50.0,
+        .Value5994 => 59.94,
+        .Value60 => 60.0,
+        .Unknown(v) => v,
+    }
+}
+
+impl std.Json for ModelRenditionFps {
+    fn to_json(value: ModelRenditionFps, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.number(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRenditionFps fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelRenditionFps fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRenditionFps", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRenditionFps fails { std.json.Bad } {
+        let value: f64 = std.Json.from_json_at(bytes, mut at, depth)?
+        if value == 12.0 { return .Value12 }
+        if value == 15.0 { return .Value15 }
+        if value == 23.976 { return .Value23976 }
+        if value == 24.0 { return .Value24 }
+        if value == 25.0 { return .Value25 }
+        if value == 29.97 { return .Value2997 }
+        if value == 30.0 { return .Value30 }
+        if value == 48.0 { return .Value48 }
+        if value == 50.0 { return .Value50 }
+        if value == 59.94 { return .Value5994 }
+        if value == 60.0 { return .Value60 }
+        .Unknown(value)
+    }
+}
+
+pub struct ModelSpeed {
+    pub r#speed: Option<f64> = .None,
+    pub r#preserve_pitch: Option<bool> = .None,
+}
+
+impl std.Json for ModelSpeed {
+    fn absent() -> ModelSpeed fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSpeed", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSpeed fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSpeed fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSpeed {
+            r#speed: json_optional<f64>(bytes, offsets, depth, "speed")?,
+            r#preserve_pitch: json_optional<bool>(bytes, offsets, depth, "preservePitch")?,
+        }
+    }
+    fn to_json(v: ModelSpeed, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#speed, "speed", mut out, mut at, mut comma)
+        json_write_some(v.r#preserve_pitch, "preservePitch", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEnhancements {
+    pub r#audio: Option<ModelDolbyEnhancement> = .None,
+}
+
+impl std.Json for ModelEnhancements {
+    fn absent() -> ModelEnhancements fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnhancements", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnhancements fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnhancements fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEnhancements {
+            r#audio: json_optional<ModelDolbyEnhancement>(bytes, offsets, depth, "audio")?,
+        }
+    }
+    fn to_json(v: ModelEnhancements, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#audio, "audio", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDolbyEnhancement {
+    pub r#provider: str,
+    pub r#options: ModelDolbyEnhancementOptions,
+}
+
+impl std.Json for ModelDolbyEnhancement {
+    fn absent() -> ModelDolbyEnhancement fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDolbyEnhancement", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDolbyEnhancement fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDolbyEnhancement fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDolbyEnhancement {
+            r#provider: json_required<str>(bytes, offsets, depth, "provider", start)?,
+            r#options: json_required<ModelDolbyEnhancementOptions>(bytes, offsets, depth, "options", start)?,
+        }
+    }
+    fn to_json(v: ModelDolbyEnhancement, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#provider, "provider", mut out, mut at, mut comma)
+        json_write(v.r#options, "options", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDolbyEnhancementOptions {
+    pub r#preset: ModelDolbyEnhancementOptionsPreset,
+}
+
+impl std.Json for ModelDolbyEnhancementOptions {
+    fn absent() -> ModelDolbyEnhancementOptions fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDolbyEnhancementOptions", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDolbyEnhancementOptions fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDolbyEnhancementOptions fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDolbyEnhancementOptions {
+            r#preset: json_required<ModelDolbyEnhancementOptionsPreset>(bytes, offsets, depth, "preset", start)?,
+        }
+    }
+    fn to_json(v: ModelDolbyEnhancementOptions, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#preset, "preset", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelDolbyEnhancementOptionsPreset {
+    Conference,
+    Interview,
+    Lecture,
+    Meeting,
+    MobilePhone,
+    Music,
+    Podcast,
+    Studio,
+    VoiceOver,
+    Unknown(str),
+}
+
+pub fn ModelDolbyEnhancementOptionsPreset.wire(value: ModelDolbyEnhancementOptionsPreset) -> str {
+    match value {
+        .Conference => "conference",
+        .Interview => "interview",
+        .Lecture => "lecture",
+        .Meeting => "meeting",
+        .MobilePhone => "mobile_phone",
+        .Music => "music",
+        .Podcast => "podcast",
+        .Studio => "studio",
+        .VoiceOver => "voice_over",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelDolbyEnhancementOptionsPreset {
+    fn to_json(value: ModelDolbyEnhancementOptionsPreset, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDolbyEnhancementOptionsPreset fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelDolbyEnhancementOptionsPreset fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDolbyEnhancementOptionsPreset", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDolbyEnhancementOptionsPreset fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "conference" => .Conference,
+            "interview" => .Interview,
+            "lecture" => .Lecture,
+            "meeting" => .Meeting,
+            "mobile_phone" => .MobilePhone,
+            "music" => .Music,
+            "podcast" => .Podcast,
+            "studio" => .Studio,
+            "voice_over" => .VoiceOver,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelTranscription {
+    pub r#format: Option<ModelTranscriptionFormat> = .None,
+}
+
+impl std.Json for ModelTranscription {
+    fn absent() -> ModelTranscription fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTranscription", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTranscription fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTranscription fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTranscription {
+            r#format: json_optional<ModelTranscriptionFormat>(bytes, offsets, depth, "format")?,
+        }
+    }
+    fn to_json(v: ModelTranscription, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#format, "format", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelTranscriptionFormat {
+    Srt,
+    Vtt,
+    Unknown(str),
+}
+
+pub fn ModelTranscriptionFormat.wire(value: ModelTranscriptionFormat) -> str {
+    match value {
+        .Srt => "srt",
+        .Vtt => "vtt",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelTranscriptionFormat {
+    fn to_json(value: ModelTranscriptionFormat, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTranscriptionFormat fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelTranscriptionFormat fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTranscriptionFormat", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTranscriptionFormat fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "srt" => .Srt,
+            "vtt" => .Vtt,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelDestinations {
+    ShotstackDestination(ModelShotstackDestination),
+    MuxDestination(ModelMuxDestination),
+    S3Destination(ModelS3Destination),
+    GoogleCloudStorageDestination(ModelGoogleCloudStorageDestination),
+    GoogleDriveDestination(ModelGoogleDriveDestination),
+    VimeoDestination(ModelVimeoDestination),
+    Case6(ModelDestinationsCase6),
+    YoutubeDestination(ModelYoutubeDestination),
+    Case8(ModelDestinationsCase8),
+    Case9(ModelDestinationsCase9),
+}
+
+impl std.Json for ModelDestinations {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDestinations", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .ShotstackDestination(v) => std.Json.to_json(v, mut out, mut at),
+            .MuxDestination(v) => std.Json.to_json(v, mut out, mut at),
+            .S3Destination(v) => std.Json.to_json(v, mut out, mut at),
+            .GoogleCloudStorageDestination(v) => std.Json.to_json(v, mut out, mut at),
+            .GoogleDriveDestination(v) => std.Json.to_json(v, mut out, mut at),
+            .VimeoDestination(v) => std.Json.to_json(v, mut out, mut at),
+            .Case6(v) => std.Json.to_json(v, mut out, mut at),
+            .YoutubeDestination(v) => std.Json.to_json(v, mut out, mut at),
+            .Case8(v) => std.Json.to_json(v, mut out, mut at),
+            .Case9(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelDestinations>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let chosen_0: Option<ModelDestinations> = .None
+            if (try c.decode<ModelShotstackDestination>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelDestinations", found: .Other } }
+                chosen_0 = .Some(.ShotstackDestination(move v))
+            }
+            if (try c.decode<ModelMuxDestination>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelDestinations", found: .Other } }
+                chosen_0 = .Some(.MuxDestination(move v))
+            }
+            if (try c.decode<ModelS3Destination>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelDestinations", found: .Other } }
+                chosen_0 = .Some(.S3Destination(move v))
+            }
+            if (try c.decode<ModelGoogleCloudStorageDestination>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelDestinations", found: .Other } }
+                chosen_0 = .Some(.GoogleCloudStorageDestination(move v))
+            }
+            if (try c.decode<ModelGoogleDriveDestination>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelDestinations", found: .Other } }
+                chosen_0 = .Some(.GoogleDriveDestination(move v))
+            }
+            if (try c.decode<ModelVimeoDestination>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelDestinations", found: .Other } }
+                chosen_0 = .Some(.VimeoDestination(move v))
+            }
+            if (try c.decode<ModelDestinationsCase6>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelDestinations", found: .Other } }
+                chosen_0 = .Some(.Case6(move v))
+            }
+            if (try c.decode<ModelYoutubeDestination>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelDestinations", found: .Other } }
+                chosen_0 = .Some(.YoutubeDestination(move v))
+            }
+            if (try c.decode<ModelDestinationsCase8>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelDestinations", found: .Other } }
+                chosen_0 = .Some(.Case8(move v))
+            }
+            if (try c.decode<ModelDestinationsCase9>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelDestinations", found: .Other } }
+                chosen_0 = .Some(.Case9(move v))
+            }
+            if move chosen_0 is .Some(v) { at = end; return move v }
+        }
+        fail std.json.Bad { at, expected: "ModelDestinations", found: .Other }
+    }
+}
+
+pub struct ModelShotstackDestination {
+    pub r#provider: str,
+    pub r#exclude: Option<bool> = .None,
+}
+
+impl std.Json for ModelShotstackDestination {
+    fn absent() -> ModelShotstackDestination fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelShotstackDestination", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelShotstackDestination fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelShotstackDestination fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelShotstackDestination {
+            r#provider: json_required<str>(bytes, offsets, depth, "provider", start)?,
+            r#exclude: json_optional<bool>(bytes, offsets, depth, "exclude")?,
+        }
+    }
+    fn to_json(v: ModelShotstackDestination, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#provider, "provider", mut out, mut at, mut comma)
+        json_write_some(v.r#exclude, "exclude", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMuxDestination {
+    pub r#provider: str,
+    pub r#options: Option<ModelMuxDestinationOptions> = .None,
+}
+
+impl std.Json for ModelMuxDestination {
+    fn absent() -> ModelMuxDestination fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMuxDestination", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMuxDestination fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMuxDestination fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMuxDestination {
+            r#provider: json_required<str>(bytes, offsets, depth, "provider", start)?,
+            r#options: json_optional<ModelMuxDestinationOptions>(bytes, offsets, depth, "options")?,
+        }
+    }
+    fn to_json(v: ModelMuxDestination, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#provider, "provider", mut out, mut at, mut comma)
+        json_write_some(v.r#options, "options", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMuxDestinationOptions {
+    pub r#playback_policy: Option<Vec<ModelMuxDestinationOptionsPlaybackPolicyItem>> = .None,
+    pub r#passthrough: Option<str> = .None,
+}
+
+impl std.Json for ModelMuxDestinationOptions {
+    fn absent() -> ModelMuxDestinationOptions fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMuxDestinationOptions", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMuxDestinationOptions fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMuxDestinationOptions fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMuxDestinationOptions {
+            r#playback_policy: json_optional<Vec<ModelMuxDestinationOptionsPlaybackPolicyItem>>(bytes, offsets, depth, "playbackPolicy")?,
+            r#passthrough: json_optional<str>(bytes, offsets, depth, "passthrough")?,
+        }
+    }
+    fn to_json(v: ModelMuxDestinationOptions, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#playback_policy, "playbackPolicy", mut out, mut at, mut comma)
+        json_write_some(v.r#passthrough, "passthrough", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelMuxDestinationOptionsPlaybackPolicyItem {
+    Public,
+    Signed,
+    Unknown(str),
+}
+
+pub fn ModelMuxDestinationOptionsPlaybackPolicyItem.wire(value: ModelMuxDestinationOptionsPlaybackPolicyItem) -> str {
+    match value {
+        .Public => "public",
+        .Signed => "signed",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelMuxDestinationOptionsPlaybackPolicyItem {
+    fn to_json(value: ModelMuxDestinationOptionsPlaybackPolicyItem, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMuxDestinationOptionsPlaybackPolicyItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelMuxDestinationOptionsPlaybackPolicyItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMuxDestinationOptionsPlaybackPolicyItem", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMuxDestinationOptionsPlaybackPolicyItem fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "public" => .Public,
+            "signed" => .Signed,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelS3Destination {
+    pub r#provider: str,
+    pub r#options: Option<ModelS3DestinationOptions> = .None,
+}
+
+impl std.Json for ModelS3Destination {
+    fn absent() -> ModelS3Destination fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelS3Destination", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelS3Destination fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelS3Destination fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelS3Destination {
+            r#provider: json_required<str>(bytes, offsets, depth, "provider", start)?,
+            r#options: json_optional<ModelS3DestinationOptions>(bytes, offsets, depth, "options")?,
+        }
+    }
+    fn to_json(v: ModelS3Destination, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#provider, "provider", mut out, mut at, mut comma)
+        json_write_some(v.r#options, "options", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelS3DestinationOptions {
+    pub r#region: str,
+    pub r#bucket: str,
+    pub r#prefix: Option<str> = .None,
+    pub r#filename: Option<str> = .None,
+    pub r#acl: Option<str> = .None,
+}
+
+impl std.Json for ModelS3DestinationOptions {
+    fn absent() -> ModelS3DestinationOptions fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelS3DestinationOptions", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelS3DestinationOptions fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelS3DestinationOptions fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelS3DestinationOptions {
+            r#region: json_required<str>(bytes, offsets, depth, "region", start)?,
+            r#bucket: json_required<str>(bytes, offsets, depth, "bucket", start)?,
+            r#prefix: json_optional<str>(bytes, offsets, depth, "prefix")?,
+            r#filename: json_optional<str>(bytes, offsets, depth, "filename")?,
+            r#acl: json_optional<str>(bytes, offsets, depth, "acl")?,
+        }
+    }
+    fn to_json(v: ModelS3DestinationOptions, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#region, "region", mut out, mut at, mut comma)
+        json_write(v.r#bucket, "bucket", mut out, mut at, mut comma)
+        json_write_some(v.r#prefix, "prefix", mut out, mut at, mut comma)
+        json_write_some(v.r#filename, "filename", mut out, mut at, mut comma)
+        json_write_some(v.r#acl, "acl", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGoogleCloudStorageDestination {
+    pub r#provider: str,
+    pub r#options: Option<ModelGoogleCloudStorageDestinationOptions> = .None,
+}
+
+impl std.Json for ModelGoogleCloudStorageDestination {
+    fn absent() -> ModelGoogleCloudStorageDestination fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGoogleCloudStorageDestination", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGoogleCloudStorageDestination fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGoogleCloudStorageDestination fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGoogleCloudStorageDestination {
+            r#provider: json_required<str>(bytes, offsets, depth, "provider", start)?,
+            r#options: json_optional<ModelGoogleCloudStorageDestinationOptions>(bytes, offsets, depth, "options")?,
+        }
+    }
+    fn to_json(v: ModelGoogleCloudStorageDestination, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#provider, "provider", mut out, mut at, mut comma)
+        json_write_some(v.r#options, "options", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGoogleCloudStorageDestinationOptions {
+    pub r#bucket: str,
+    pub r#prefix: Option<str> = .None,
+    pub r#filename: Option<str> = .None,
+}
+
+impl std.Json for ModelGoogleCloudStorageDestinationOptions {
+    fn absent() -> ModelGoogleCloudStorageDestinationOptions fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGoogleCloudStorageDestinationOptions", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGoogleCloudStorageDestinationOptions fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGoogleCloudStorageDestinationOptions fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGoogleCloudStorageDestinationOptions {
+            r#bucket: json_required<str>(bytes, offsets, depth, "bucket", start)?,
+            r#prefix: json_optional<str>(bytes, offsets, depth, "prefix")?,
+            r#filename: json_optional<str>(bytes, offsets, depth, "filename")?,
+        }
+    }
+    fn to_json(v: ModelGoogleCloudStorageDestinationOptions, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#bucket, "bucket", mut out, mut at, mut comma)
+        json_write_some(v.r#prefix, "prefix", mut out, mut at, mut comma)
+        json_write_some(v.r#filename, "filename", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGoogleDriveDestination {
+    pub r#provider: str,
+    pub r#options: Option<ModelGoogleDriveDestinationOptions> = .None,
+}
+
+impl std.Json for ModelGoogleDriveDestination {
+    fn absent() -> ModelGoogleDriveDestination fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGoogleDriveDestination", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGoogleDriveDestination fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGoogleDriveDestination fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGoogleDriveDestination {
+            r#provider: json_required<str>(bytes, offsets, depth, "provider", start)?,
+            r#options: json_optional<ModelGoogleDriveDestinationOptions>(bytes, offsets, depth, "options")?,
+        }
+    }
+    fn to_json(v: ModelGoogleDriveDestination, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#provider, "provider", mut out, mut at, mut comma)
+        json_write_some(v.r#options, "options", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGoogleDriveDestinationOptions {
+    pub r#folder_id: Option<str> = .None,
+    pub r#filename: Option<str> = .None,
+}
+
+impl std.Json for ModelGoogleDriveDestinationOptions {
+    fn absent() -> ModelGoogleDriveDestinationOptions fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGoogleDriveDestinationOptions", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGoogleDriveDestinationOptions fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGoogleDriveDestinationOptions fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGoogleDriveDestinationOptions {
+            r#folder_id: json_optional<str>(bytes, offsets, depth, "folderId")?,
+            r#filename: json_optional<str>(bytes, offsets, depth, "filename")?,
+        }
+    }
+    fn to_json(v: ModelGoogleDriveDestinationOptions, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#folder_id, "folderId", mut out, mut at, mut comma)
+        json_write_some(v.r#filename, "filename", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelVimeoDestination {
+    pub r#provider: str,
+    pub r#options: Option<ModelVimeoDestinationOptions> = .None,
+}
+
+impl std.Json for ModelVimeoDestination {
+    fn absent() -> ModelVimeoDestination fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelVimeoDestination", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelVimeoDestination fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelVimeoDestination fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelVimeoDestination {
+            r#provider: json_required<str>(bytes, offsets, depth, "provider", start)?,
+            r#options: json_optional<ModelVimeoDestinationOptions>(bytes, offsets, depth, "options")?,
+        }
+    }
+    fn to_json(v: ModelVimeoDestination, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#provider, "provider", mut out, mut at, mut comma)
+        json_write_some(v.r#options, "options", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelVimeoDestinationOptions {
+    pub r#name: Option<str> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#privacy: Option<ModelVimeoDestinationPrivacyOptions> = .None,
+    pub r#folder_uri: Option<str> = .None,
+}
+
+impl std.Json for ModelVimeoDestinationOptions {
+    fn absent() -> ModelVimeoDestinationOptions fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelVimeoDestinationOptions", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelVimeoDestinationOptions fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelVimeoDestinationOptions fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelVimeoDestinationOptions {
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#privacy: json_optional<ModelVimeoDestinationPrivacyOptions>(bytes, offsets, depth, "privacy")?,
+            r#folder_uri: json_optional<str>(bytes, offsets, depth, "folderUri")?,
+        }
+    }
+    fn to_json(v: ModelVimeoDestinationOptions, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write_some(v.r#privacy, "privacy", mut out, mut at, mut comma)
+        json_write_some(v.r#folder_uri, "folderUri", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelVimeoDestinationPrivacyOptions {
+    pub r#view: Option<ModelVimeoDestinationPrivacyOptionsView> = .None,
+    pub r#embed: Option<ModelVimeoDestinationPrivacyOptionsEmbed> = .None,
+    pub r#comments: Option<ModelVimeoDestinationPrivacyOptionsComments> = .None,
+    pub r#download: Option<bool> = .None,
+    pub r#add: Option<bool> = .None,
+}
+
+impl std.Json for ModelVimeoDestinationPrivacyOptions {
+    fn absent() -> ModelVimeoDestinationPrivacyOptions fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelVimeoDestinationPrivacyOptions", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelVimeoDestinationPrivacyOptions fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelVimeoDestinationPrivacyOptions fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelVimeoDestinationPrivacyOptions {
+            r#view: json_optional<ModelVimeoDestinationPrivacyOptionsView>(bytes, offsets, depth, "view")?,
+            r#embed: json_optional<ModelVimeoDestinationPrivacyOptionsEmbed>(bytes, offsets, depth, "embed")?,
+            r#comments: json_optional<ModelVimeoDestinationPrivacyOptionsComments>(bytes, offsets, depth, "comments")?,
+            r#download: json_optional<bool>(bytes, offsets, depth, "download")?,
+            r#add: json_optional<bool>(bytes, offsets, depth, "add")?,
+        }
+    }
+    fn to_json(v: ModelVimeoDestinationPrivacyOptions, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#view, "view", mut out, mut at, mut comma)
+        json_write_some(v.r#embed, "embed", mut out, mut at, mut comma)
+        json_write_some(v.r#comments, "comments", mut out, mut at, mut comma)
+        json_write_some(v.r#download, "download", mut out, mut at, mut comma)
+        json_write_some(v.r#add, "add", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelVimeoDestinationPrivacyOptionsView {
+    Anybody,
+    Nobody,
+    Contacts,
+    Password,
+    Unlisted,
+    Unknown(str),
+}
+
+pub fn ModelVimeoDestinationPrivacyOptionsView.wire(value: ModelVimeoDestinationPrivacyOptionsView) -> str {
+    match value {
+        .Anybody => "anybody",
+        .Nobody => "nobody",
+        .Contacts => "contacts",
+        .Password => "password",
+        .Unlisted => "unlisted",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelVimeoDestinationPrivacyOptionsView {
+    fn to_json(value: ModelVimeoDestinationPrivacyOptionsView, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelVimeoDestinationPrivacyOptionsView fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelVimeoDestinationPrivacyOptionsView fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelVimeoDestinationPrivacyOptionsView", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelVimeoDestinationPrivacyOptionsView fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "anybody" => .Anybody,
+            "nobody" => .Nobody,
+            "contacts" => .Contacts,
+            "password" => .Password,
+            "unlisted" => .Unlisted,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelVimeoDestinationPrivacyOptionsEmbed {
+    Public,
+    Private,
+    Whitelist,
+    Unknown(str),
+}
+
+pub fn ModelVimeoDestinationPrivacyOptionsEmbed.wire(value: ModelVimeoDestinationPrivacyOptionsEmbed) -> str {
+    match value {
+        .Public => "public",
+        .Private => "private",
+        .Whitelist => "whitelist",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelVimeoDestinationPrivacyOptionsEmbed {
+    fn to_json(value: ModelVimeoDestinationPrivacyOptionsEmbed, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelVimeoDestinationPrivacyOptionsEmbed fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelVimeoDestinationPrivacyOptionsEmbed fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelVimeoDestinationPrivacyOptionsEmbed", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelVimeoDestinationPrivacyOptionsEmbed fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "public" => .Public,
+            "private" => .Private,
+            "whitelist" => .Whitelist,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelVimeoDestinationPrivacyOptionsComments {
+    Anybody,
+    Nobody,
+    Contacts,
+    Unknown(str),
+}
+
+pub fn ModelVimeoDestinationPrivacyOptionsComments.wire(value: ModelVimeoDestinationPrivacyOptionsComments) -> str {
+    match value {
+        .Anybody => "anybody",
+        .Nobody => "nobody",
+        .Contacts => "contacts",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelVimeoDestinationPrivacyOptionsComments {
+    fn to_json(value: ModelVimeoDestinationPrivacyOptionsComments, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelVimeoDestinationPrivacyOptionsComments fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelVimeoDestinationPrivacyOptionsComments fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelVimeoDestinationPrivacyOptionsComments", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelVimeoDestinationPrivacyOptionsComments fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "anybody" => .Anybody,
+            "nobody" => .Nobody,
+            "contacts" => .Contacts,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelDestinationsCase6 {
+    pub r#provider: str,
+    pub r#options: Option<ModelDestinationsCase6Options> = .None,
+}
+
+impl std.Json for ModelDestinationsCase6 {
+    fn absent() -> ModelDestinationsCase6 fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDestinationsCase6", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDestinationsCase6 fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDestinationsCase6 fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDestinationsCase6 {
+            r#provider: json_required<str>(bytes, offsets, depth, "provider", start)?,
+            r#options: json_optional<ModelDestinationsCase6Options>(bytes, offsets, depth, "options")?,
+        }
+    }
+    fn to_json(v: ModelDestinationsCase6, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#provider, "provider", mut out, mut at, mut comma)
+        json_write_some(v.r#options, "options", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDestinationsCase6Options {
+    pub r#title: Option<str> = .None,
+    pub r#privacy_level: Option<ModelDestinationsCase6OptionsPrivacyLevel> = .None,
+    pub r#disable_duet: Option<bool> = .None,
+    pub r#disable_stitch: Option<bool> = .None,
+    pub r#disable_comment: Option<bool> = .None,
+}
+
+impl std.Json for ModelDestinationsCase6Options {
+    fn absent() -> ModelDestinationsCase6Options fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDestinationsCase6Options", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDestinationsCase6Options fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDestinationsCase6Options fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDestinationsCase6Options {
+            r#title: json_optional<str>(bytes, offsets, depth, "title")?,
+            r#privacy_level: json_optional<ModelDestinationsCase6OptionsPrivacyLevel>(bytes, offsets, depth, "privacyLevel")?,
+            r#disable_duet: json_optional<bool>(bytes, offsets, depth, "disableDuet")?,
+            r#disable_stitch: json_optional<bool>(bytes, offsets, depth, "disableStitch")?,
+            r#disable_comment: json_optional<bool>(bytes, offsets, depth, "disableComment")?,
+        }
+    }
+    fn to_json(v: ModelDestinationsCase6Options, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#title, "title", mut out, mut at, mut comma)
+        json_write_some(v.r#privacy_level, "privacyLevel", mut out, mut at, mut comma)
+        json_write_some(v.r#disable_duet, "disableDuet", mut out, mut at, mut comma)
+        json_write_some(v.r#disable_stitch, "disableStitch", mut out, mut at, mut comma)
+        json_write_some(v.r#disable_comment, "disableComment", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelDestinationsCase6OptionsPrivacyLevel {
+    Public,
+    Friends,
+    Private,
+    Unknown(str),
+}
+
+pub fn ModelDestinationsCase6OptionsPrivacyLevel.wire(value: ModelDestinationsCase6OptionsPrivacyLevel) -> str {
+    match value {
+        .Public => "public",
+        .Friends => "friends",
+        .Private => "private",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelDestinationsCase6OptionsPrivacyLevel {
+    fn to_json(value: ModelDestinationsCase6OptionsPrivacyLevel, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDestinationsCase6OptionsPrivacyLevel fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelDestinationsCase6OptionsPrivacyLevel fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDestinationsCase6OptionsPrivacyLevel", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDestinationsCase6OptionsPrivacyLevel fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "public" => .Public,
+            "friends" => .Friends,
+            "private" => .Private,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelYoutubeDestination {
+    pub r#provider: str,
+    pub r#options: Option<ModelYoutubeDestinationOptions> = .None,
+}
+
+impl std.Json for ModelYoutubeDestination {
+    fn absent() -> ModelYoutubeDestination fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelYoutubeDestination", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelYoutubeDestination fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelYoutubeDestination fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelYoutubeDestination {
+            r#provider: json_required<str>(bytes, offsets, depth, "provider", start)?,
+            r#options: json_optional<ModelYoutubeDestinationOptions>(bytes, offsets, depth, "options")?,
+        }
+    }
+    fn to_json(v: ModelYoutubeDestination, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#provider, "provider", mut out, mut at, mut comma)
+        json_write_some(v.r#options, "options", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelYoutubeDestinationOptions {
+    pub r#title: Option<str> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#tags: Option<Vec<str>> = .None,
+    pub r#privacy: Option<ModelYoutubeDestinationOptionsPrivacy> = .None,
+    pub r#made_for_kids: Option<bool> = .None,
+    pub r#contains_synthetic_media: Option<bool> = .None,
+}
+
+impl std.Json for ModelYoutubeDestinationOptions {
+    fn absent() -> ModelYoutubeDestinationOptions fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelYoutubeDestinationOptions", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelYoutubeDestinationOptions fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelYoutubeDestinationOptions fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelYoutubeDestinationOptions {
+            r#title: json_optional<str>(bytes, offsets, depth, "title")?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#tags: json_optional<Vec<str>>(bytes, offsets, depth, "tags")?,
+            r#privacy: json_optional<ModelYoutubeDestinationOptionsPrivacy>(bytes, offsets, depth, "privacy")?,
+            r#made_for_kids: json_optional<bool>(bytes, offsets, depth, "madeForKids")?,
+            r#contains_synthetic_media: json_optional<bool>(bytes, offsets, depth, "containsSyntheticMedia")?,
+        }
+    }
+    fn to_json(v: ModelYoutubeDestinationOptions, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#title, "title", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "tags", mut out, mut at, mut comma)
+        json_write_some(v.r#privacy, "privacy", mut out, mut at, mut comma)
+        json_write_some(v.r#made_for_kids, "madeForKids", mut out, mut at, mut comma)
+        json_write_some(v.r#contains_synthetic_media, "containsSyntheticMedia", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelYoutubeDestinationOptionsPrivacy {
+    Public,
+    Unlisted,
+    Private,
+    Unknown(str),
+}
+
+pub fn ModelYoutubeDestinationOptionsPrivacy.wire(value: ModelYoutubeDestinationOptionsPrivacy) -> str {
+    match value {
+        .Public => "public",
+        .Unlisted => "unlisted",
+        .Private => "private",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelYoutubeDestinationOptionsPrivacy {
+    fn to_json(value: ModelYoutubeDestinationOptionsPrivacy, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelYoutubeDestinationOptionsPrivacy fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelYoutubeDestinationOptionsPrivacy fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelYoutubeDestinationOptionsPrivacy", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelYoutubeDestinationOptionsPrivacy fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "public" => .Public,
+            "unlisted" => .Unlisted,
+            "private" => .Private,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelDestinationsCase8 {
+    pub r#provider: str,
+    pub r#options: Option<ModelDestinationsCase8Options> = .None,
+}
+
+impl std.Json for ModelDestinationsCase8 {
+    fn absent() -> ModelDestinationsCase8 fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDestinationsCase8", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDestinationsCase8 fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDestinationsCase8 fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDestinationsCase8 {
+            r#provider: json_required<str>(bytes, offsets, depth, "provider", start)?,
+            r#options: json_optional<ModelDestinationsCase8Options>(bytes, offsets, depth, "options")?,
+        }
+    }
+    fn to_json(v: ModelDestinationsCase8, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#provider, "provider", mut out, mut at, mut comma)
+        json_write_some(v.r#options, "options", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDestinationsCase8Options {
+    pub r#host: str,
+    pub r#cp_code: str,
+    pub r#path: Option<Option<str>> = .None,
+    pub r#filename: Option<Option<str>> = .None,
+}
+
+impl std.Json for ModelDestinationsCase8Options {
+    fn absent() -> ModelDestinationsCase8Options fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDestinationsCase8Options", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDestinationsCase8Options fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDestinationsCase8Options fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDestinationsCase8Options {
+            r#host: json_required<str>(bytes, offsets, depth, "host", start)?,
+            r#cp_code: json_required<str>(bytes, offsets, depth, "cpCode", start)?,
+            r#path: json_present<Option<str>>(bytes, offsets, depth, "path")?,
+            r#filename: json_present<Option<str>>(bytes, offsets, depth, "filename")?,
+        }
+    }
+    fn to_json(v: ModelDestinationsCase8Options, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#host, "host", mut out, mut at, mut comma)
+        json_write(v.r#cp_code, "cpCode", mut out, mut at, mut comma)
+        json_write_some(v.r#path, "path", mut out, mut at, mut comma)
+        json_write_some(v.r#filename, "filename", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDestinationsCase9 {
+    pub r#provider: str,
+    pub r#options: Option<ModelDestinationsCase9Options> = .None,
+}
+
+impl std.Json for ModelDestinationsCase9 {
+    fn absent() -> ModelDestinationsCase9 fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDestinationsCase9", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDestinationsCase9 fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDestinationsCase9 fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDestinationsCase9 {
+            r#provider: json_required<str>(bytes, offsets, depth, "provider", start)?,
+            r#options: json_optional<ModelDestinationsCase9Options>(bytes, offsets, depth, "options")?,
+        }
+    }
+    fn to_json(v: ModelDestinationsCase9, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#provider, "provider", mut out, mut at, mut comma)
+        json_write_some(v.r#options, "options", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDestinationsCase9Options {
+    pub r#account_name: str,
+    pub r#container: str,
+    pub r#prefix: Option<Option<str>> = .None,
+    pub r#filename: Option<Option<str>> = .None,
+}
+
+impl std.Json for ModelDestinationsCase9Options {
+    fn absent() -> ModelDestinationsCase9Options fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDestinationsCase9Options", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDestinationsCase9Options fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDestinationsCase9Options fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDestinationsCase9Options {
+            r#account_name: json_required<str>(bytes, offsets, depth, "accountName", start)?,
+            r#container: json_required<str>(bytes, offsets, depth, "container", start)?,
+            r#prefix: json_present<Option<str>>(bytes, offsets, depth, "prefix")?,
+            r#filename: json_present<Option<str>>(bytes, offsets, depth, "filename")?,
+        }
+    }
+    fn to_json(v: ModelDestinationsCase9Options, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#account_name, "accountName", mut out, mut at, mut comma)
+        json_write(v.r#container, "container", mut out, mut at, mut comma)
+        json_write_some(v.r#prefix, "prefix", mut out, mut at, mut comma)
+        json_write_some(v.r#filename, "filename", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelQueuedSourceResponse {
+    pub r#data: ModelQueuedSourceResponseData,
+}
+
+impl std.Json for ModelQueuedSourceResponse {
+    fn absent() -> ModelQueuedSourceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelQueuedSourceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelQueuedSourceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelQueuedSourceResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelQueuedSourceResponse {
+            r#data: json_required<ModelQueuedSourceResponseData>(bytes, offsets, depth, "data", start)?,
+        }
+    }
+    fn to_json(v: ModelQueuedSourceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#data, "data", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelQueuedSourceResponseData {
+    pub r#type: str,
+    pub r#id: str,
+}
+
+impl std.Json for ModelQueuedSourceResponseData {
+    fn absent() -> ModelQueuedSourceResponseData fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelQueuedSourceResponseData", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelQueuedSourceResponseData fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelQueuedSourceResponseData fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelQueuedSourceResponseData {
+            r#type: json_required<str>(bytes, offsets, depth, "type", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+        }
+    }
+    fn to_json(v: ModelQueuedSourceResponseData, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteSourceResponse {
+}
+
+impl std.Json for ModelDeleteSourceResponse {
+    fn absent() -> ModelDeleteSourceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteSourceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteSourceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteSourceResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteSourceResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteSourceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSourceResponse {
+    pub r#data: ModelSourceResponseData,
+}
+
+impl std.Json for ModelSourceResponse {
+    fn absent() -> ModelSourceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSourceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSourceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSourceResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSourceResponse {
+            r#data: json_required<ModelSourceResponseData>(bytes, offsets, depth, "data", start)?,
+        }
+    }
+    fn to_json(v: ModelSourceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#data, "data", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSourceResponseData {
+    pub r#type: str,
+    pub r#id: str,
+    pub r#attributes: ModelSourceResponseAttributes,
+}
+
+impl std.Json for ModelSourceResponseData {
+    fn absent() -> ModelSourceResponseData fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSourceResponseData", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSourceResponseData fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSourceResponseData fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSourceResponseData {
+            r#type: json_required<str>(bytes, offsets, depth, "type", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#attributes: json_required<ModelSourceResponseAttributes>(bytes, offsets, depth, "attributes", start)?,
+        }
+    }
+    fn to_json(v: ModelSourceResponseData, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#attributes, "attributes", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSourceResponseAttributes {
+    pub r#id: str,
+    pub r#owner: str,
+    pub r#input: Option<str> = .None,
+    pub r#source: Option<str> = .None,
+    pub r#status: Option<ModelSourceResponseAttributesStatus> = .None,
+    pub r#outputs: Option<ModelOutputsResponse> = .None,
+    pub r#width: Option<i32> = .None,
+    pub r#height: Option<i32> = .None,
+    pub r#duration: Option<f64> = .None,
+    pub r#fps: Option<f64> = .None,
+    pub r#created: Option<str> = .None,
+    pub r#updated: Option<str> = .None,
+    pub r#error: Option<str> = .None,
+    pub r#extension: Option<str> = .None,
+    pub r#filesize: Option<i32> = .None,
+}
+
+impl std.Json for ModelSourceResponseAttributes {
+    fn absent() -> ModelSourceResponseAttributes fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSourceResponseAttributes", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSourceResponseAttributes fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSourceResponseAttributes fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSourceResponseAttributes {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#owner: json_required<str>(bytes, offsets, depth, "owner", start)?,
+            r#input: json_optional<str>(bytes, offsets, depth, "input")?,
+            r#source: json_optional<str>(bytes, offsets, depth, "source")?,
+            r#status: json_optional<ModelSourceResponseAttributesStatus>(bytes, offsets, depth, "status")?,
+            r#outputs: json_optional<ModelOutputsResponse>(bytes, offsets, depth, "outputs")?,
+            r#width: json_optional<i32>(bytes, offsets, depth, "width")?,
+            r#height: json_optional<i32>(bytes, offsets, depth, "height")?,
+            r#duration: json_optional<f64>(bytes, offsets, depth, "duration")?,
+            r#fps: json_optional<f64>(bytes, offsets, depth, "fps")?,
+            r#created: json_optional<str>(bytes, offsets, depth, "created")?,
+            r#updated: json_optional<str>(bytes, offsets, depth, "updated")?,
+            r#error: json_optional<str>(bytes, offsets, depth, "error")?,
+            r#extension: json_optional<str>(bytes, offsets, depth, "extension")?,
+            r#filesize: json_optional<i32>(bytes, offsets, depth, "filesize")?,
+        }
+    }
+    fn to_json(v: ModelSourceResponseAttributes, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#owner, "owner", mut out, mut at, mut comma)
+        json_write_some(v.r#input, "input", mut out, mut at, mut comma)
+        json_write_some(v.r#source, "source", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#outputs, "outputs", mut out, mut at, mut comma)
+        json_write_some(v.r#width, "width", mut out, mut at, mut comma)
+        json_write_some(v.r#height, "height", mut out, mut at, mut comma)
+        json_write_some(v.r#duration, "duration", mut out, mut at, mut comma)
+        json_write_some(v.r#fps, "fps", mut out, mut at, mut comma)
+        json_write_some(v.r#created, "created", mut out, mut at, mut comma)
+        json_write_some(v.r#updated, "updated", mut out, mut at, mut comma)
+        json_write_some(v.r#error, "error", mut out, mut at, mut comma)
+        json_write_some(v.r#extension, "extension", mut out, mut at, mut comma)
+        json_write_some(v.r#filesize, "filesize", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSourceResponseAttributesStatus {
+    Queued,
+    Importing,
+    Ready,
+    Failed,
+    Deleted,
+    Overwritten,
+    Unknown(str),
+}
+
+pub fn ModelSourceResponseAttributesStatus.wire(value: ModelSourceResponseAttributesStatus) -> str {
+    match value {
+        .Queued => "queued",
+        .Importing => "importing",
+        .Ready => "ready",
+        .Failed => "failed",
+        .Deleted => "deleted",
+        .Overwritten => "overwritten",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSourceResponseAttributesStatus {
+    fn to_json(value: ModelSourceResponseAttributesStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSourceResponseAttributesStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSourceResponseAttributesStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSourceResponseAttributesStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSourceResponseAttributesStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "queued" => .Queued,
+            "importing" => .Importing,
+            "ready" => .Ready,
+            "failed" => .Failed,
+            "deleted" => .Deleted,
+            "overwritten" => .Overwritten,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelOutputsResponse {
+    pub r#renditions: Option<Vec<ModelRenditionResponseAttributes>> = .None,
+    pub r#transcription: Option<ModelTranscriptionResponseAttributes> = .None,
+}
+
+impl std.Json for ModelOutputsResponse {
+    fn absent() -> ModelOutputsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelOutputsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelOutputsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelOutputsResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelOutputsResponse {
+            r#renditions: json_optional<Vec<ModelRenditionResponseAttributes>>(bytes, offsets, depth, "renditions")?,
+            r#transcription: json_optional<ModelTranscriptionResponseAttributes>(bytes, offsets, depth, "transcription")?,
+        }
+    }
+    fn to_json(v: ModelOutputsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#renditions, "renditions", mut out, mut at, mut comma)
+        json_write_some(v.r#transcription, "transcription", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelRenditionResponseAttributes {
+    pub r#id: str,
+    pub r#status: Option<ModelRenditionResponseAttributesStatus> = .None,
+    pub r#url: Option<str> = .None,
+    pub r#execution_time: Option<f64> = .None,
+    pub r#transformation: Option<ModelRendition> = .None,
+    pub r#width: Option<i32> = .None,
+    pub r#height: Option<i32> = .None,
+    pub r#duration: Option<f64> = .None,
+    pub r#fps: Option<f64> = .None,
+    pub r#error: Option<str> = .None,
+}
+
+impl std.Json for ModelRenditionResponseAttributes {
+    fn absent() -> ModelRenditionResponseAttributes fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRenditionResponseAttributes", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRenditionResponseAttributes fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRenditionResponseAttributes fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelRenditionResponseAttributes {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#status: json_optional<ModelRenditionResponseAttributesStatus>(bytes, offsets, depth, "status")?,
+            r#url: json_optional<str>(bytes, offsets, depth, "url")?,
+            r#execution_time: json_optional<f64>(bytes, offsets, depth, "executionTime")?,
+            r#transformation: json_optional<ModelRendition>(bytes, offsets, depth, "transformation")?,
+            r#width: json_optional<i32>(bytes, offsets, depth, "width")?,
+            r#height: json_optional<i32>(bytes, offsets, depth, "height")?,
+            r#duration: json_optional<f64>(bytes, offsets, depth, "duration")?,
+            r#fps: json_optional<f64>(bytes, offsets, depth, "fps")?,
+            r#error: json_optional<str>(bytes, offsets, depth, "error")?,
+        }
+    }
+    fn to_json(v: ModelRenditionResponseAttributes, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#url, "url", mut out, mut at, mut comma)
+        json_write_some(v.r#execution_time, "executionTime", mut out, mut at, mut comma)
+        json_write_some(v.r#transformation, "transformation", mut out, mut at, mut comma)
+        json_write_some(v.r#width, "width", mut out, mut at, mut comma)
+        json_write_some(v.r#height, "height", mut out, mut at, mut comma)
+        json_write_some(v.r#duration, "duration", mut out, mut at, mut comma)
+        json_write_some(v.r#fps, "fps", mut out, mut at, mut comma)
+        json_write_some(v.r#error, "error", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelRenditionResponseAttributesStatus {
+    Queued,
+    Importing,
+    Ready,
+    Failed,
+    Deleted,
+    Overwritten,
+    Waiting,
+    Processing,
+    Unknown(str),
+}
+
+pub fn ModelRenditionResponseAttributesStatus.wire(value: ModelRenditionResponseAttributesStatus) -> str {
+    match value {
+        .Queued => "queued",
+        .Importing => "importing",
+        .Ready => "ready",
+        .Failed => "failed",
+        .Deleted => "deleted",
+        .Overwritten => "overwritten",
+        .Waiting => "waiting",
+        .Processing => "processing",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelRenditionResponseAttributesStatus {
+    fn to_json(value: ModelRenditionResponseAttributesStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRenditionResponseAttributesStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelRenditionResponseAttributesStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRenditionResponseAttributesStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRenditionResponseAttributesStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "queued" => .Queued,
+            "importing" => .Importing,
+            "ready" => .Ready,
+            "failed" => .Failed,
+            "deleted" => .Deleted,
+            "overwritten" => .Overwritten,
+            "waiting" => .Waiting,
+            "processing" => .Processing,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelTranscriptionResponseAttributes {
+    pub r#status: Option<str> = .None,
+    pub r#url: Option<str> = .None,
+    pub r#error: Option<str> = .None,
+    pub r#extra: Map<str, std.json.Value> = Map.new(),
+}
+
+priv fn ModelTranscriptionResponseAttributes.json_declared(key: str) -> bool {
+    match key {
+        "status" => true,
+        "url" => true,
+        "error" => true,
+        _ => false,
+    }
+}
+
+impl std.Json for ModelTranscriptionResponseAttributes {
+    fn absent() -> ModelTranscriptionResponseAttributes fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTranscriptionResponseAttributes", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTranscriptionResponseAttributes fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTranscriptionResponseAttributes fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        let extra: Map<str, std.json.Value> = Map.new()
+        for i in 0..offsets.len() {
+            if ModelTranscriptionResponseAttributes.json_declared(offsets.keys_view()[i]) { continue }
+            let key = offsets.keys_view()[i].clone()
+            let value = json_property<std.json.Value>(bytes, offsets.values_view()[i], depth, key)?
+            extra.insert(move key, move value)
+        }
+        ModelTranscriptionResponseAttributes {
+            r#status: json_optional<str>(bytes, offsets, depth, "status")?,
+            r#url: json_optional<str>(bytes, offsets, depth, "url")?,
+            r#error: json_optional<str>(bytes, offsets, depth, "error")?,
+            r#extra: move extra,
+        }
+    }
+    fn to_json(v: ModelTranscriptionResponseAttributes, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#url, "url", mut out, mut at, mut comma)
+        json_write_some(v.r#error, "error", mut out, mut at, mut comma)
+        for i in 0..v.r#extra.len() {
+            if ModelTranscriptionResponseAttributes.json_declared(v.r#extra.keys_view()[i]) { continue }
+            json_write(v.r#extra.values_view()[i], v.r#extra.keys_view()[i], mut out, mut at, mut comma)
+        }
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSourceListResponse {
+    pub r#data: Vec<ModelSourceResponseData>,
+    pub r#links: Option<std.json.Value> = .None,
+    pub r#meta: Option<ModelSourceListResponseMeta> = .None,
+}
+
+impl std.Json for ModelSourceListResponse {
+    fn absent() -> ModelSourceListResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSourceListResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSourceListResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSourceListResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSourceListResponse {
+            r#data: json_required<Vec<ModelSourceResponseData>>(bytes, offsets, depth, "data", start)?,
+            r#links: json_present<std.json.Value>(bytes, offsets, depth, "links")?,
+            r#meta: json_optional<ModelSourceListResponseMeta>(bytes, offsets, depth, "meta")?,
+        }
+    }
+    fn to_json(v: ModelSourceListResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#data, "data", mut out, mut at, mut comma)
+        json_write_some(v.r#links, "links", mut out, mut at, mut comma)
+        json_write_some(v.r#meta, "meta", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSourceListResponseMeta {
+    pub r#next: Option<Option<str>> = .None,
+    pub r#extra: Map<str, std.json.Value> = Map.new(),
+}
+
+priv fn ModelSourceListResponseMeta.json_declared(key: str) -> bool {
+    match key {
+        "next" => true,
+        _ => false,
+    }
+}
+
+impl std.Json for ModelSourceListResponseMeta {
+    fn absent() -> ModelSourceListResponseMeta fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSourceListResponseMeta", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSourceListResponseMeta fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSourceListResponseMeta fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        let extra: Map<str, std.json.Value> = Map.new()
+        for i in 0..offsets.len() {
+            if ModelSourceListResponseMeta.json_declared(offsets.keys_view()[i]) { continue }
+            let key = offsets.keys_view()[i].clone()
+            let value = json_property<std.json.Value>(bytes, offsets.values_view()[i], depth, key)?
+            extra.insert(move key, move value)
+        }
+        ModelSourceListResponseMeta {
+            r#next: json_present<Option<str>>(bytes, offsets, depth, "next")?,
+            r#extra: move extra,
+        }
+    }
+    fn to_json(v: ModelSourceListResponseMeta, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#next, "next", mut out, mut at, mut comma)
+        for i in 0..v.r#extra.len() {
+            if ModelSourceListResponseMeta.json_declared(v.r#extra.keys_view()[i]) { continue }
+            json_write(v.r#extra.values_view()[i], v.r#extra.keys_view()[i], mut out, mut at, mut comma)
+        }
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUploadResponse {
+    pub r#data: ModelUploadResponseData,
+}
+
+impl std.Json for ModelUploadResponse {
+    fn absent() -> ModelUploadResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUploadResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUploadResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUploadResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUploadResponse {
+            r#data: json_required<ModelUploadResponseData>(bytes, offsets, depth, "data", start)?,
+        }
+    }
+    fn to_json(v: ModelUploadResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#data, "data", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUploadResponseData {
+    pub r#type: str,
+    pub r#id: str,
+    pub r#attributes: ModelUploadResponseAttributes,
+}
+
+impl std.Json for ModelUploadResponseData {
+    fn absent() -> ModelUploadResponseData fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUploadResponseData", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUploadResponseData fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUploadResponseData fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUploadResponseData {
+            r#type: json_required<str>(bytes, offsets, depth, "type", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#attributes: json_required<ModelUploadResponseAttributes>(bytes, offsets, depth, "attributes", start)?,
+        }
+    }
+    fn to_json(v: ModelUploadResponseData, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#attributes, "attributes", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUploadResponseAttributes {
+    pub r#id: str,
+    pub r#url: str,
+    pub r#expires: str,
+}
+
+impl std.Json for ModelUploadResponseAttributes {
+    fn absent() -> ModelUploadResponseAttributes fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUploadResponseAttributes", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUploadResponseAttributes fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUploadResponseAttributes fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUploadResponseAttributes {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#url: json_required<str>(bytes, offsets, depth, "url", start)?,
+            r#expires: json_required<str>(bytes, offsets, depth, "expires", start)?,
+        }
+    }
+    fn to_json(v: ModelUploadResponseAttributes, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#url, "url", mut out, mut at, mut comma)
+        json_write(v.r#expires, "expires", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /sources
+pub struct CreateSourceRequest {
+    pub r#url: Option<str> = .None,
+    pub r#outputs: Option<ModelOutputs> = .None,
+    pub r#destinations: Option<ModelDestinations> = .None,
+    pub r#callback: Option<str> = .None,
+}
+
+pub fn prepare_create_source(input: CreateSourceRequest) -> Request {
+    let path = "/sources"
+    let body = "{"
+    if input.r#url is .Some(v) { add_member(mut body, "url", std.json.encode(v)) }
+    if input.r#outputs is .Some(v) { add_member(mut body, "outputs", std.json.encode(v)) }
+    if input.r#destinations is .Some(v) { add_member(mut body, "destinations", std.json.encode(v)) }
+    if input.r#callback is .Some(v) { add_member(mut body, "callback", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateSourceError { BadRequest, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// shotstack ingest.createSource (POST /sources)
+pub fn r#create_source(client: Client, input: CreateSourceRequest) -> ModelQueuedSourceResponse
+    needs { Transport } fails { CreateSourceError } {
+    let req = prepare_create_source(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelQueuedSourceResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /sources/{id}
+pub struct DeleteSourceRequest {
+    pub r#id: str,
+}
+
+pub fn prepare_delete_source(input: DeleteSourceRequest) -> Request fails { TransportError } {
+    let path = "/sources/{id}"
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteSourceError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// shotstack ingest.deleteSource (DELETE /sources/{id})
+pub fn r#delete_source(client: Client, input: DeleteSourceRequest) -> ModelDeleteSourceResponse
+    needs { Transport } fails { DeleteSourceError } {
+    let req = match (try prepare_delete_source(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteSourceResponse>("{}")? } else { std.json.decode<ModelDeleteSourceResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /sources/{id}
+pub struct GetSourceRequest {
+    pub r#id: str,
+}
+
+pub fn prepare_get_source(input: GetSourceRequest) -> Request fails { TransportError } {
+    let path = "/sources/{id}"
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetSourceError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// shotstack ingest.getSource (GET /sources/{id})
+pub fn r#get_source(client: Client, input: GetSourceRequest) -> ModelSourceResponse
+    needs { Transport } fails { GetSourceError } {
+    let req = match (try prepare_get_source(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelSourceResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /sources
+pub struct GetSourcesRequest {
+}
+
+pub fn prepare_get_sources(input: GetSourcesRequest) -> Request {
+    let path = "/sources"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetSourcesError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// shotstack ingest.getSources (GET /sources)
+pub fn r#get_sources(client: Client, input: GetSourcesRequest) -> ModelSourceListResponse
+    needs { Transport } fails { GetSourcesError } {
+    let req = prepare_get_sources(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelSourceListResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /upload
+pub struct GetUploadSignedUrlRequest {
+}
+
+pub fn prepare_get_upload_signed_url(input: GetUploadSignedUrlRequest) -> Request {
+    let path = "/upload"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetUploadSignedUrlError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// shotstack ingest.getUploadSignedUrl (POST /upload)
+pub fn r#get_upload_signed_url(client: Client, input: GetUploadSignedUrlRequest) -> ModelUploadResponse
+    needs { Transport } fails { GetUploadSignedUrlError } {
+    let req = prepare_get_upload_signed_url(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelUploadResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

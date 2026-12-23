@@ -1,0 +1,1832 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace posthog.task_channels
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelTaskChannelWriteTypeEnum {
+    Public,
+    Private,
+    Unknown(str),
+}
+
+pub fn ModelTaskChannelWriteTypeEnum.wire(value: ModelTaskChannelWriteTypeEnum) -> str {
+    match value {
+        .Public => "public",
+        .Private => "private",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelTaskChannelWriteTypeEnum {
+    fn to_json(value: ModelTaskChannelWriteTypeEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTaskChannelWriteTypeEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelTaskChannelWriteTypeEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTaskChannelWriteTypeEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTaskChannelWriteTypeEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "public" => .Public,
+            "private" => .Private,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelChannelDto {
+    pub r#id: str,
+    pub r#name: str,
+    pub r#channel_type: str,
+    pub r#github_integration: Option<i32>,
+    pub r#repositories: Vec<str>,
+    pub r#auto_archive_after_days: Option<i32>,
+    pub r#created_at: str,
+    pub r#created_by: Option<Option<ModelTaskUserBasicInfo>> = .None,
+    pub r#starred: Option<bool> = .None,
+    pub r#system_role: Option<ModelChannelSystemRoleEnum>,
+}
+
+impl std.Json for ModelChannelDto {
+    fn absent() -> ModelChannelDto fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelChannelDto", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelChannelDto fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelChannelDto fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelChannelDto {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#channel_type: json_required<str>(bytes, offsets, depth, "channel_type", start)?,
+            r#github_integration: json_required<Option<i32>>(bytes, offsets, depth, "github_integration", start)?,
+            r#repositories: json_required<Vec<str>>(bytes, offsets, depth, "repositories", start)?,
+            r#auto_archive_after_days: json_required<Option<i32>>(bytes, offsets, depth, "auto_archive_after_days", start)?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "created_at", start)?,
+            r#created_by: json_present<Option<ModelTaskUserBasicInfo>>(bytes, offsets, depth, "created_by")?,
+            r#starred: json_optional<bool>(bytes, offsets, depth, "starred")?,
+            r#system_role: json_required<Option<ModelChannelSystemRoleEnum>>(bytes, offsets, depth, "system_role", start)?,
+        }
+    }
+    fn to_json(v: ModelChannelDto, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#channel_type, "channel_type", mut out, mut at, mut comma)
+        json_write(v.r#github_integration, "github_integration", mut out, mut at, mut comma)
+        json_write(v.r#repositories, "repositories", mut out, mut at, mut comma)
+        json_write(v.r#auto_archive_after_days, "auto_archive_after_days", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        json_write_some(v.r#created_by, "created_by", mut out, mut at, mut comma)
+        json_write_some(v.r#starred, "starred", mut out, mut at, mut comma)
+        json_write(v.r#system_role, "system_role", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTaskUserBasicInfo {
+    pub r#id: i32,
+    pub r#uuid: str,
+    pub r#distinct_id: str,
+    pub r#first_name: str,
+    pub r#last_name: str,
+    pub r#email: str,
+    pub r#is_email_verified: Option<Option<bool>> = .None,
+    pub r#hedgehog_config: Option<Option<Map<str, std.json.Value>>> = .None,
+    pub r#role_at_organization: Option<Option<str>> = .None,
+}
+
+impl std.Json for ModelTaskUserBasicInfo {
+    fn absent() -> ModelTaskUserBasicInfo fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTaskUserBasicInfo", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTaskUserBasicInfo fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTaskUserBasicInfo fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTaskUserBasicInfo {
+            r#id: json_required<i32>(bytes, offsets, depth, "id", start)?,
+            r#uuid: json_required<str>(bytes, offsets, depth, "uuid", start)?,
+            r#distinct_id: json_required<str>(bytes, offsets, depth, "distinct_id", start)?,
+            r#first_name: json_required<str>(bytes, offsets, depth, "first_name", start)?,
+            r#last_name: json_required<str>(bytes, offsets, depth, "last_name", start)?,
+            r#email: json_required<str>(bytes, offsets, depth, "email", start)?,
+            r#is_email_verified: json_present<Option<bool>>(bytes, offsets, depth, "is_email_verified")?,
+            r#hedgehog_config: json_present<Option<Map<str, std.json.Value>>>(bytes, offsets, depth, "hedgehog_config")?,
+            r#role_at_organization: json_present<Option<str>>(bytes, offsets, depth, "role_at_organization")?,
+        }
+    }
+    fn to_json(v: ModelTaskUserBasicInfo, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#uuid, "uuid", mut out, mut at, mut comma)
+        json_write(v.r#distinct_id, "distinct_id", mut out, mut at, mut comma)
+        json_write(v.r#first_name, "first_name", mut out, mut at, mut comma)
+        json_write(v.r#last_name, "last_name", mut out, mut at, mut comma)
+        json_write(v.r#email, "email", mut out, mut at, mut comma)
+        json_write_some(v.r#is_email_verified, "is_email_verified", mut out, mut at, mut comma)
+        json_write_some(v.r#hedgehog_config, "hedgehog_config", mut out, mut at, mut comma)
+        json_write_some(v.r#role_at_organization, "role_at_organization", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelChannelSystemRoleEnum {
+    Personal,
+    General,
+    Unknown(str),
+}
+
+pub fn ModelChannelSystemRoleEnum.wire(value: ModelChannelSystemRoleEnum) -> str {
+    match value {
+        .Personal => "personal",
+        .General => "general",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelChannelSystemRoleEnum {
+    fn to_json(value: ModelChannelSystemRoleEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelChannelSystemRoleEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelChannelSystemRoleEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelChannelSystemRoleEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelChannelSystemRoleEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "personal" => .Personal,
+            "general" => .General,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelEventEnum {
+    ContextCreated,
+    ContextMdBuilding,
+    Unknown(str),
+}
+
+pub fn ModelEventEnum.wire(value: ModelEventEnum) -> str {
+    match value {
+        .ContextCreated => "context_created",
+        .ContextMdBuilding => "context_md_building",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelEventEnum {
+    fn to_json(value: ModelEventEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEventEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelEventEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEventEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEventEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "context_created" => .ContextCreated,
+            "context_md_building" => .ContextMdBuilding,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelChannelFeedMessageDto {
+    pub r#id: str,
+    pub r#channel: str,
+    pub r#author: Option<Option<ModelTaskUserBasicInfo>> = .None,
+    pub r#author_kind: str,
+    pub r#event: str,
+    pub r#payload: Map<str, std.json.Value>,
+    pub r#content: str,
+    pub r#created_at: str,
+}
+
+impl std.Json for ModelChannelFeedMessageDto {
+    fn absent() -> ModelChannelFeedMessageDto fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelChannelFeedMessageDto", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelChannelFeedMessageDto fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelChannelFeedMessageDto fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelChannelFeedMessageDto {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#channel: json_required<str>(bytes, offsets, depth, "channel", start)?,
+            r#author: json_present<Option<ModelTaskUserBasicInfo>>(bytes, offsets, depth, "author")?,
+            r#author_kind: json_required<str>(bytes, offsets, depth, "author_kind", start)?,
+            r#event: json_required<str>(bytes, offsets, depth, "event", start)?,
+            r#payload: json_required<Map<str, std.json.Value>>(bytes, offsets, depth, "payload", start)?,
+            r#content: json_required<str>(bytes, offsets, depth, "content", start)?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "created_at", start)?,
+        }
+    }
+    fn to_json(v: ModelChannelFeedMessageDto, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#channel, "channel", mut out, mut at, mut comma)
+        json_write_some(v.r#author, "author", mut out, mut at, mut comma)
+        json_write(v.r#author_kind, "author_kind", mut out, mut at, mut comma)
+        json_write(v.r#event, "event", mut out, mut at, mut comma)
+        json_write(v.r#payload, "payload", mut out, mut at, mut comma)
+        json_write(v.r#content, "content", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelOnboardingSession {
+    pub r#task_id: str,
+}
+
+impl std.Json for ModelOnboardingSession {
+    fn absent() -> ModelOnboardingSession fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelOnboardingSession", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelOnboardingSession fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelOnboardingSession fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelOnboardingSession {
+            r#task_id: json_required<str>(bytes, offsets, depth, "task_id", start)?,
+        }
+    }
+    fn to_json(v: ModelOnboardingSession, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#task_id, "task_id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelOnboardingSessionTestResponse {
+    pub r#task_id: str,
+    pub r#channel_id: str,
+}
+
+impl std.Json for ModelOnboardingSessionTestResponse {
+    fn absent() -> ModelOnboardingSessionTestResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelOnboardingSessionTestResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelOnboardingSessionTestResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelOnboardingSessionTestResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelOnboardingSessionTestResponse {
+            r#task_id: json_required<str>(bytes, offsets, depth, "task_id", start)?,
+            r#channel_id: json_required<str>(bytes, offsets, depth, "channel_id", start)?,
+        }
+    }
+    fn to_json(v: ModelOnboardingSessionTestResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#task_id, "task_id", mut out, mut at, mut comma)
+        json_write(v.r#channel_id, "channel_id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelProvisionedChannels {
+    pub r#channels: Vec<ModelChannelDto>,
+    pub r#personal_created: bool,
+    pub r#general_created: bool,
+}
+
+impl std.Json for ModelProvisionedChannels {
+    fn absent() -> ModelProvisionedChannels fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelProvisionedChannels", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelProvisionedChannels fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelProvisionedChannels fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelProvisionedChannels {
+            r#channels: json_required<Vec<ModelChannelDto>>(bytes, offsets, depth, "channels", start)?,
+            r#personal_created: json_required<bool>(bytes, offsets, depth, "personal_created", start)?,
+            r#general_created: json_required<bool>(bytes, offsets, depth, "general_created", start)?,
+        }
+    }
+    fn to_json(v: ModelProvisionedChannels, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#channels, "channels", mut out, mut at, mut comma)
+        json_write(v.r#personal_created, "personal_created", mut out, mut at, mut comma)
+        json_write(v.r#general_created, "general_created", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSpaceSetupKindEnum {
+    Goal,
+    Feature,
+    Unknown(str),
+}
+
+pub fn ModelSpaceSetupKindEnum.wire(value: ModelSpaceSetupKindEnum) -> str {
+    match value {
+        .Goal => "goal",
+        .Feature => "feature",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSpaceSetupKindEnum {
+    fn to_json(value: ModelSpaceSetupKindEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSpaceSetupKindEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSpaceSetupKindEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSpaceSetupKindEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSpaceSetupKindEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "goal" => .Goal,
+            "feature" => .Feature,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelSpaceGoalWrite {
+    pub r#statement: str,
+    pub r#period: Option<ModelCalendarUnitEnum> = .None,
+    pub r#direction: Option<ModelSpaceGoalDirectionEnum> = .None,
+    pub r#target: Option<Option<str>> = .None,
+    pub r#deadline: Option<Option<str>> = .None,
+    pub r#insight_short_id: Option<Option<str>> = .None,
+}
+
+impl std.Json for ModelSpaceGoalWrite {
+    fn absent() -> ModelSpaceGoalWrite fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSpaceGoalWrite", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSpaceGoalWrite fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSpaceGoalWrite fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSpaceGoalWrite {
+            r#statement: json_required<str>(bytes, offsets, depth, "statement", start)?,
+            r#period: json_optional<ModelCalendarUnitEnum>(bytes, offsets, depth, "period")?,
+            r#direction: json_optional<ModelSpaceGoalDirectionEnum>(bytes, offsets, depth, "direction")?,
+            r#target: json_present<Option<str>>(bytes, offsets, depth, "target")?,
+            r#deadline: json_present<Option<str>>(bytes, offsets, depth, "deadline")?,
+            r#insight_short_id: json_present<Option<str>>(bytes, offsets, depth, "insight_short_id")?,
+        }
+    }
+    fn to_json(v: ModelSpaceGoalWrite, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#statement, "statement", mut out, mut at, mut comma)
+        json_write_some(v.r#period, "period", mut out, mut at, mut comma)
+        json_write_some(v.r#direction, "direction", mut out, mut at, mut comma)
+        json_write_some(v.r#target, "target", mut out, mut at, mut comma)
+        json_write_some(v.r#deadline, "deadline", mut out, mut at, mut comma)
+        json_write_some(v.r#insight_short_id, "insight_short_id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCalendarUnitEnum {
+    Day,
+    Week,
+    Month,
+    Unknown(str),
+}
+
+pub fn ModelCalendarUnitEnum.wire(value: ModelCalendarUnitEnum) -> str {
+    match value {
+        .Day => "day",
+        .Week => "week",
+        .Month => "month",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCalendarUnitEnum {
+    fn to_json(value: ModelCalendarUnitEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCalendarUnitEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCalendarUnitEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCalendarUnitEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCalendarUnitEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "day" => .Day,
+            "week" => .Week,
+            "month" => .Month,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelSpaceGoalDirectionEnum {
+    AtLeast,
+    AtMost,
+    Unknown(str),
+}
+
+pub fn ModelSpaceGoalDirectionEnum.wire(value: ModelSpaceGoalDirectionEnum) -> str {
+    match value {
+        .AtLeast => "at_least",
+        .AtMost => "at_most",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSpaceGoalDirectionEnum {
+    fn to_json(value: ModelSpaceGoalDirectionEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSpaceGoalDirectionEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSpaceGoalDirectionEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSpaceGoalDirectionEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSpaceGoalDirectionEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "at_least" => .AtLeast,
+            "at_most" => .AtMost,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelSpaceFeatureWrite {
+    pub r#name: str,
+    pub r#description: Option<str> = .None,
+    pub r#flag_key: Option<Option<str>> = .None,
+}
+
+impl std.Json for ModelSpaceFeatureWrite {
+    fn absent() -> ModelSpaceFeatureWrite fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSpaceFeatureWrite", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSpaceFeatureWrite fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSpaceFeatureWrite fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSpaceFeatureWrite {
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#flag_key: json_present<Option<str>>(bytes, offsets, depth, "flag_key")?,
+        }
+    }
+    fn to_json(v: ModelSpaceFeatureWrite, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write_some(v.r#flag_key, "flag_key", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSpaceSetupStartedDto {
+    pub r#task_id: str,
+}
+
+impl std.Json for ModelSpaceSetupStartedDto {
+    fn absent() -> ModelSpaceSetupStartedDto fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSpaceSetupStartedDto", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSpaceSetupStartedDto fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSpaceSetupStartedDto fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSpaceSetupStartedDto {
+            r#task_id: json_required<str>(bytes, offsets, depth, "task_id", start)?,
+        }
+    }
+    fn to_json(v: ModelSpaceSetupStartedDto, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#task_id, "task_id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCreateTaskChannelsStarResponse {
+}
+
+impl std.Json for ModelCreateTaskChannelsStarResponse {
+    fn absent() -> ModelCreateTaskChannelsStarResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateTaskChannelsStarResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateTaskChannelsStarResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateTaskChannelsStarResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateTaskChannelsStarResponse {
+        }
+    }
+    fn to_json(v: ModelCreateTaskChannelsStarResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTeachingCanvas {
+    pub r#canvas_id: str,
+    pub r#channel_id: str,
+}
+
+impl std.Json for ModelTeachingCanvas {
+    fn absent() -> ModelTeachingCanvas fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTeachingCanvas", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTeachingCanvas fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTeachingCanvas fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTeachingCanvas {
+            r#canvas_id: json_required<str>(bytes, offsets, depth, "canvas_id", start)?,
+            r#channel_id: json_required<str>(bytes, offsets, depth, "channel_id", start)?,
+        }
+    }
+    fn to_json(v: ModelTeachingCanvas, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#canvas_id, "canvas_id", mut out, mut at, mut comma)
+        json_write(v.r#channel_id, "channel_id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelChannelContextGeneration {
+    pub r#task_id: Option<str>,
+}
+
+impl std.Json for ModelChannelContextGeneration {
+    fn absent() -> ModelChannelContextGeneration fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelChannelContextGeneration", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelChannelContextGeneration fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelChannelContextGeneration fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelChannelContextGeneration {
+            r#task_id: json_required<Option<str>>(bytes, offsets, depth, "task_id", start)?,
+        }
+    }
+    fn to_json(v: ModelChannelContextGeneration, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#task_id, "task_id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelChannelContributorsDto {
+    pub r#channel: str,
+    pub r#people: Vec<ModelTaskUserBasicInfo>,
+}
+
+impl std.Json for ModelChannelContributorsDto {
+    fn absent() -> ModelChannelContributorsDto fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelChannelContributorsDto", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelChannelContributorsDto fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelChannelContributorsDto fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelChannelContributorsDto {
+            r#channel: json_required<str>(bytes, offsets, depth, "channel", start)?,
+            r#people: json_required<Vec<ModelTaskUserBasicInfo>>(bytes, offsets, depth, "people", start)?,
+        }
+    }
+    fn to_json(v: ModelChannelContributorsDto, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#channel, "channel", mut out, mut at, mut comma)
+        json_write(v.r#people, "people", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelChannelInstructionsDto {
+    pub r#channel: str,
+    pub r#content: str,
+    pub r#version: i32,
+    pub r#created_at: Option<Option<str>> = .None,
+    pub r#created_by: Option<Option<ModelTaskUserBasicInfo>> = .None,
+}
+
+impl std.Json for ModelChannelInstructionsDto {
+    fn absent() -> ModelChannelInstructionsDto fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelChannelInstructionsDto", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelChannelInstructionsDto fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelChannelInstructionsDto fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelChannelInstructionsDto {
+            r#channel: json_required<str>(bytes, offsets, depth, "channel", start)?,
+            r#content: json_required<str>(bytes, offsets, depth, "content", start)?,
+            r#version: json_required<i32>(bytes, offsets, depth, "version", start)?,
+            r#created_at: json_present<Option<str>>(bytes, offsets, depth, "created_at")?,
+            r#created_by: json_present<Option<ModelTaskUserBasicInfo>>(bytes, offsets, depth, "created_by")?,
+        }
+    }
+    fn to_json(v: ModelChannelInstructionsDto, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#channel, "channel", mut out, mut at, mut comma)
+        json_write(v.r#content, "content", mut out, mut at, mut comma)
+        json_write(v.r#version, "version", mut out, mut at, mut comma)
+        json_write_some(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        json_write_some(v.r#created_by, "created_by", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPaginatedChannelInstructionsDtoList {
+    pub r#count: i32,
+    pub r#next: Option<Option<str>> = .None,
+    pub r#previous: Option<Option<str>> = .None,
+    pub r#results: Vec<ModelChannelInstructionsDto>,
+}
+
+impl std.Json for ModelPaginatedChannelInstructionsDtoList {
+    fn absent() -> ModelPaginatedChannelInstructionsDtoList fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPaginatedChannelInstructionsDtoList", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPaginatedChannelInstructionsDtoList fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPaginatedChannelInstructionsDtoList fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPaginatedChannelInstructionsDtoList {
+            r#count: json_required<i32>(bytes, offsets, depth, "count", start)?,
+            r#next: json_present<Option<str>>(bytes, offsets, depth, "next")?,
+            r#previous: json_present<Option<str>>(bytes, offsets, depth, "previous")?,
+            r#results: json_required<Vec<ModelChannelInstructionsDto>>(bytes, offsets, depth, "results", start)?,
+        }
+    }
+    fn to_json(v: ModelPaginatedChannelInstructionsDtoList, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#count, "count", mut out, mut at, mut comma)
+        json_write_some(v.r#next, "next", mut out, mut at, mut comma)
+        json_write_some(v.r#previous, "previous", mut out, mut at, mut comma)
+        json_write(v.r#results, "results", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelChannelListResponse {
+    Case0(Vec<ModelChannelDto>),
+    ChannelPage(ModelChannelPage),
+}
+
+impl std.Json for ModelChannelListResponse {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelChannelListResponse", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Case0(v) => std.Json.to_json(v, mut out, mut at),
+            .ChannelPage(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelChannelListResponse>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Array {
+            return .Case0(std.Json.from_json_at<Vec<ModelChannelDto>>(bytes, mut at, depth)?)
+        }
+        if kind is .Object {
+            return .ChannelPage(std.Json.from_json_at<ModelChannelPage>(bytes, mut at, depth)?)
+        }
+        fail std.json.Bad { at, expected: "ModelChannelListResponse", found: .Other }
+    }
+}
+
+pub struct ModelChannelPage {
+    pub r#count: i32,
+    pub r#next: Option<str>,
+    pub r#previous: Option<str>,
+    pub r#results: Vec<ModelChannelDto>,
+}
+
+impl std.Json for ModelChannelPage {
+    fn absent() -> ModelChannelPage fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelChannelPage", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelChannelPage fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelChannelPage fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelChannelPage {
+            r#count: json_required<i32>(bytes, offsets, depth, "count", start)?,
+            r#next: json_required<Option<str>>(bytes, offsets, depth, "next", start)?,
+            r#previous: json_required<Option<str>>(bytes, offsets, depth, "previous", start)?,
+            r#results: json_required<Vec<ModelChannelDto>>(bytes, offsets, depth, "results", start)?,
+        }
+    }
+    fn to_json(v: ModelChannelPage, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#count, "count", mut out, mut at, mut comma)
+        json_write(v.r#next, "next", mut out, mut at, mut comma)
+        json_write(v.r#previous, "previous", mut out, mut at, mut comma)
+        json_write(v.r#results, "results", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPaginatedChannelFeedMessageDtoList {
+    pub r#count: i32,
+    pub r#next: Option<Option<str>> = .None,
+    pub r#previous: Option<Option<str>> = .None,
+    pub r#results: Vec<ModelChannelFeedMessageDto>,
+}
+
+impl std.Json for ModelPaginatedChannelFeedMessageDtoList {
+    fn absent() -> ModelPaginatedChannelFeedMessageDtoList fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPaginatedChannelFeedMessageDtoList", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPaginatedChannelFeedMessageDtoList fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPaginatedChannelFeedMessageDtoList fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPaginatedChannelFeedMessageDtoList {
+            r#count: json_required<i32>(bytes, offsets, depth, "count", start)?,
+            r#next: json_present<Option<str>>(bytes, offsets, depth, "next")?,
+            r#previous: json_present<Option<str>>(bytes, offsets, depth, "previous")?,
+            r#results: json_required<Vec<ModelChannelFeedMessageDto>>(bytes, offsets, depth, "results", start)?,
+        }
+    }
+    fn to_json(v: ModelPaginatedChannelFeedMessageDtoList, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#count, "count", mut out, mut at, mut comma)
+        json_write_some(v.r#next, "next", mut out, mut at, mut comma)
+        json_write_some(v.r#previous, "previous", mut out, mut at, mut comma)
+        json_write(v.r#results, "results", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTaskChannelsDestroyResponse {
+}
+
+impl std.Json for ModelTaskChannelsDestroyResponse {
+    fn absent() -> ModelTaskChannelsDestroyResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTaskChannelsDestroyResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTaskChannelsDestroyResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTaskChannelsDestroyResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelTaskChannelsDestroyResponse {
+        }
+    }
+    fn to_json(v: ModelTaskChannelsDestroyResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTaskChannelsInstructionsDestroyResponse {
+}
+
+impl std.Json for ModelTaskChannelsInstructionsDestroyResponse {
+    fn absent() -> ModelTaskChannelsInstructionsDestroyResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTaskChannelsInstructionsDestroyResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTaskChannelsInstructionsDestroyResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTaskChannelsInstructionsDestroyResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelTaskChannelsInstructionsDestroyResponse {
+        }
+    }
+    fn to_json(v: ModelTaskChannelsInstructionsDestroyResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /api/projects/{project_id}/task_channels/
+pub struct CreateTaskChannelRequest {
+    pub r#project_id: str,
+    pub r#name: str,
+    pub r#channel_type: Option<ModelTaskChannelWriteTypeEnum> = .None,
+    pub r#member_ids: Option<Vec<i32>> = .None,
+    pub r#star: Option<bool> = .None,
+}
+
+pub fn prepare_create_task_channel(input: CreateTaskChannelRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/task_channels/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = "{"
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    if input.r#channel_type is .Some(v) { add_member(mut body, "channel_type", std.json.encode(v)) }
+    if input.r#member_ids is .Some(v) { add_member(mut body, "member_ids", std.json.encode(v)) }
+    if input.r#star is .Some(v) { add_member(mut body, "star", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateTaskChannelError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog task_channels.createTaskChannel (POST /api/projects/{project_id}/task_channels/)
+pub fn r#create_task_channel(client: Client, input: CreateTaskChannelRequest) -> ModelChannelDto
+    needs { Transport } fails { CreateTaskChannelError } {
+    let req = match (try prepare_create_task_channel(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelChannelDto>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/projects/{project_id}/task_channels/{channel_id}/feed/
+pub struct CreateTaskChannelsFeedRequest {
+    pub r#project_id: str,
+    pub r#channel_id: str,
+    pub r#event: ModelEventEnum,
+    pub r#payload: Option<std.json.Value> = .None,
+    pub r#created_at: Option<str> = .None,
+}
+
+pub fn prepare_create_task_channels_feed(input: CreateTaskChannelsFeedRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/task_channels/{channel_id}/feed/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#channel_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{channel_id}", escape(input.r#channel_id))
+    let body = "{"
+    add_member(mut body, "event", std.json.encode(input.r#event))
+    if input.r#payload is .Some(v) { add_member(mut body, "payload", std.json.encode(v)) }
+    if input.r#created_at is .Some(v) { add_member(mut body, "created_at", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateTaskChannelsFeedError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog task_channels.createTaskChannelsFeed (POST /api/projects/{project_id}/task_channels/{channel_id}/feed/)
+pub fn r#create_task_channels_feed(client: Client, input: CreateTaskChannelsFeedRequest) -> ModelChannelFeedMessageDto
+    needs { Transport } fails { CreateTaskChannelsFeedError } {
+    let req = match (try prepare_create_task_channels_feed(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelChannelFeedMessageDto>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/projects/{project_id}/task_channels/onboarding_session/
+pub struct CreateTaskChannelsOnboardingSessionRequest {
+    pub r#project_id: str,
+}
+
+pub fn prepare_create_task_channels_onboarding_session(input: CreateTaskChannelsOnboardingSessionRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/task_channels/onboarding_session/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateTaskChannelsOnboardingSessionError { Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog task_channels.createTaskChannelsOnboardingSession (POST /api/projects/{project_id}/task_channels/onboarding_session/)
+pub fn r#create_task_channels_onboarding_session(client: Client, input: CreateTaskChannelsOnboardingSessionRequest) -> ModelOnboardingSession
+    needs { Transport } fails { CreateTaskChannelsOnboardingSessionError } {
+    let req = match (try prepare_create_task_channels_onboarding_session(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelOnboardingSession>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/projects/{project_id}/task_channels/onboarding_session_test/
+pub struct CreateTaskChannelsOnboardingSessionTestRequest {
+    pub r#project_id: str,
+    pub r#model: Option<Option<str>> = .None,
+    pub r#company_domain: Option<str> = .None,
+    pub r#joining_existing_organization: Option<bool> = .None,
+    pub r#has_events: Option<bool> = .None,
+    pub r#signal_reports_waiting: Option<i32> = .None,
+    pub r#other_members: Option<Vec<str>> = .None,
+    pub r#sources_enabled: Option<Vec<str>> = .None,
+    pub r#sources_watching: Option<Vec<str>> = .None,
+    pub r#sources_newly_enabled: Option<bool> = .None,
+}
+
+pub fn prepare_create_task_channels_onboarding_session_test(input: CreateTaskChannelsOnboardingSessionTestRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/task_channels/onboarding_session_test/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = "{"
+    if input.r#model is .Some(v) { add_member(mut body, "model", std.json.encode(v)) }
+    if input.r#company_domain is .Some(v) { add_member(mut body, "company_domain", std.json.encode(v)) }
+    if input.r#joining_existing_organization is .Some(v) { add_member(mut body, "joining_existing_organization", std.json.encode(v)) }
+    if input.r#has_events is .Some(v) { add_member(mut body, "has_events", std.json.encode(v)) }
+    if input.r#signal_reports_waiting is .Some(v) { add_member(mut body, "signal_reports_waiting", std.json.encode(v)) }
+    if input.r#other_members is .Some(v) { add_member(mut body, "other_members", std.json.encode(v)) }
+    if input.r#sources_enabled is .Some(v) { add_member(mut body, "sources_enabled", std.json.encode(v)) }
+    if input.r#sources_watching is .Some(v) { add_member(mut body, "sources_watching", std.json.encode(v)) }
+    if input.r#sources_newly_enabled is .Some(v) { add_member(mut body, "sources_newly_enabled", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateTaskChannelsOnboardingSessionTestError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog task_channels.createTaskChannelsOnboardingSessionTest (POST /api/projects/{project_id}/task_channels/onboarding_session_test/)
+pub fn r#create_task_channels_onboarding_session_test(client: Client, input: CreateTaskChannelsOnboardingSessionTestRequest) -> ModelOnboardingSessionTestResponse
+    needs { Transport } fails { CreateTaskChannelsOnboardingSessionTestError } {
+    let req = match (try prepare_create_task_channels_onboarding_session_test(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelOnboardingSessionTestResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/projects/{project_id}/task_channels/provision_defaults/
+pub struct CreateTaskChannelsProvisionDefaultRequest {
+    pub r#project_id: str,
+}
+
+pub fn prepare_create_task_channels_provision_default(input: CreateTaskChannelsProvisionDefaultRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/task_channels/provision_defaults/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateTaskChannelsProvisionDefaultError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog task_channels.createTaskChannelsProvisionDefault (POST /api/projects/{project_id}/task_channels/provision_defaults/)
+pub fn r#create_task_channels_provision_default(client: Client, input: CreateTaskChannelsProvisionDefaultRequest) -> ModelProvisionedChannels
+    needs { Transport } fails { CreateTaskChannelsProvisionDefaultError } {
+    let req = match (try prepare_create_task_channels_provision_default(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelProvisionedChannels>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/projects/{project_id}/task_channels/{id}/setup/
+pub struct CreateTaskChannelsSetupRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#kind: ModelSpaceSetupKindEnum,
+    pub r#goal: Option<ModelSpaceGoalWrite> = .None,
+    pub r#feature: Option<ModelSpaceFeatureWrite> = .None,
+    pub r#repository: Option<Option<str>> = .None,
+}
+
+pub fn prepare_create_task_channels_setup(input: CreateTaskChannelsSetupRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/task_channels/{id}/setup/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = "{"
+    add_member(mut body, "kind", std.json.encode(input.r#kind))
+    if input.r#goal is .Some(v) { add_member(mut body, "goal", std.json.encode(v)) }
+    if input.r#feature is .Some(v) { add_member(mut body, "feature", std.json.encode(v)) }
+    if input.r#repository is .Some(v) { add_member(mut body, "repository", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateTaskChannelsSetupError { Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog task_channels.createTaskChannelsSetup (POST /api/projects/{project_id}/task_channels/{id}/setup/)
+pub fn r#create_task_channels_setup(client: Client, input: CreateTaskChannelsSetupRequest) -> ModelSpaceSetupStartedDto
+    needs { Transport } fails { CreateTaskChannelsSetupError } {
+    let req = match (try prepare_create_task_channels_setup(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelSpaceSetupStartedDto>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/projects/{project_id}/task_channels/{id}/star/
+pub struct CreateTaskChannelsStarRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#starred: bool,
+}
+
+pub fn prepare_create_task_channels_star(input: CreateTaskChannelsStarRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/task_channels/{id}/star/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = "{"
+    add_member(mut body, "starred", std.json.encode(input.r#starred))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateTaskChannelsStarError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog task_channels.createTaskChannelsStar (POST /api/projects/{project_id}/task_channels/{id}/star/)
+pub fn r#create_task_channels_star(client: Client, input: CreateTaskChannelsStarRequest) -> ModelCreateTaskChannelsStarResponse
+    needs { Transport } fails { CreateTaskChannelsStarError } {
+    let req = match (try prepare_create_task_channels_star(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelCreateTaskChannelsStarResponse>("{}")? } else { std.json.decode<ModelCreateTaskChannelsStarResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/projects/{project_id}/task_channels/teaching_canvas_test/
+pub struct CreateTaskChannelsTeachingCanvasTestRequest {
+    pub r#project_id: str,
+}
+
+pub fn prepare_create_task_channels_teaching_canvas_test(input: CreateTaskChannelsTeachingCanvasTestRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/task_channels/teaching_canvas_test/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateTaskChannelsTeachingCanvasTestError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog task_channels.createTaskChannelsTeachingCanvasTest (POST /api/projects/{project_id}/task_channels/teaching_canvas_test/)
+pub fn r#create_task_channels_teaching_canvas_test(client: Client, input: CreateTaskChannelsTeachingCanvasTestRequest) -> ModelTeachingCanvas
+    needs { Transport } fails { CreateTaskChannelsTeachingCanvasTestError } {
+    let req = match (try prepare_create_task_channels_teaching_canvas_test(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelTeachingCanvas>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/task_channels/{id}/
+pub struct GetTaskChannelRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_get_task_channel(input: GetTaskChannelRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/task_channels/{id}/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetTaskChannelError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog task_channels.getTaskChannel (GET /api/projects/{project_id}/task_channels/{id}/)
+pub fn r#get_task_channel(client: Client, input: GetTaskChannelRequest) -> ModelChannelDto
+    needs { Transport } fails { GetTaskChannelError } {
+    let req = match (try prepare_get_task_channel(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelChannelDto>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/task_channels/{id}/context_generation/
+pub struct GetTaskChannelsContextGenerationRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_get_task_channels_context_generation(input: GetTaskChannelsContextGenerationRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/task_channels/{id}/context_generation/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetTaskChannelsContextGenerationError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog task_channels.getTaskChannelsContextGeneration (GET /api/projects/{project_id}/task_channels/{id}/context_generation/)
+pub fn r#get_task_channels_context_generation(client: Client, input: GetTaskChannelsContextGenerationRequest) -> ModelChannelContextGeneration
+    needs { Transport } fails { GetTaskChannelsContextGenerationError } {
+    let req = match (try prepare_get_task_channels_context_generation(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelChannelContextGeneration>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/task_channels/contributors/
+pub struct GetTaskChannelsContributorRequest {
+    pub r#project_id: str,
+}
+
+pub fn prepare_get_task_channels_contributor(input: GetTaskChannelsContributorRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/task_channels/contributors/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetTaskChannelsContributorError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog task_channels.getTaskChannelsContributor (GET /api/projects/{project_id}/task_channels/contributors/)
+pub fn r#get_task_channels_contributor(client: Client, input: GetTaskChannelsContributorRequest) -> Vec<ModelChannelContributorsDto>
+    needs { Transport } fails { GetTaskChannelsContributorError } {
+    let req = match (try prepare_get_task_channels_contributor(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<Vec<ModelChannelContributorsDto>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/task_channels/{id}/instructions/
+pub struct GetTaskChannelsInstructionRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_get_task_channels_instruction(input: GetTaskChannelsInstructionRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/task_channels/{id}/instructions/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetTaskChannelsInstructionError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog task_channels.getTaskChannelsInstruction (GET /api/projects/{project_id}/task_channels/{id}/instructions/)
+pub fn r#get_task_channels_instruction(client: Client, input: GetTaskChannelsInstructionRequest) -> ModelChannelInstructionsDto
+    needs { Transport } fails { GetTaskChannelsInstructionError } {
+    let req = match (try prepare_get_task_channels_instruction(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelChannelInstructionsDto>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/task_channels/{id}/instructions/versions/
+pub struct GetTaskChannelsInstructionsVersionRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_get_task_channels_instructions_version(input: GetTaskChannelsInstructionsVersionRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/task_channels/{id}/instructions/versions/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetTaskChannelsInstructionsVersionError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog task_channels.getTaskChannelsInstructionsVersion (GET /api/projects/{project_id}/task_channels/{id}/instructions/versions/)
+pub fn r#get_task_channels_instructions_version(client: Client, input: GetTaskChannelsInstructionsVersionRequest) -> ModelPaginatedChannelInstructionsDtoList
+    needs { Transport } fails { GetTaskChannelsInstructionsVersionError } {
+    let req = match (try prepare_get_task_channels_instructions_version(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPaginatedChannelInstructionsDtoList>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/task_channels/{id}/members/
+pub struct GetTaskChannelsMemberRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_get_task_channels_member(input: GetTaskChannelsMemberRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/task_channels/{id}/members/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetTaskChannelsMemberError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog task_channels.getTaskChannelsMember (GET /api/projects/{project_id}/task_channels/{id}/members/)
+pub fn r#get_task_channels_member(client: Client, input: GetTaskChannelsMemberRequest) -> Vec<ModelTaskUserBasicInfo>
+    needs { Transport } fails { GetTaskChannelsMemberError } {
+    let req = match (try prepare_get_task_channels_member(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<Vec<ModelTaskUserBasicInfo>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/task_channels/
+pub struct ListTaskChannelsRequest {
+    pub r#project_id: str,
+    pub r#limit: Option<i32> = .None,
+    pub r#offset: Option<i32> = .None,
+}
+
+pub fn prepare_list_task_channels(input: ListTaskChannelsRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/task_channels/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    if input.r#offset is .Some(v) { append_query_param(mut path, "offset", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListTaskChannelsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog task_channels.listTaskChannels (GET /api/projects/{project_id}/task_channels/)
+pub fn r#list_task_channels(client: Client, input: ListTaskChannelsRequest) -> ModelChannelListResponse
+    needs { Transport } fails { ListTaskChannelsError } {
+    let req = match (try prepare_list_task_channels(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelChannelListResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/task_channels/{channel_id}/feed/
+pub struct ListTaskChannelsFeedRequest {
+    pub r#project_id: str,
+    pub r#channel_id: str,
+    pub r#limit: Option<i32> = .None,
+    pub r#offset: Option<i32> = .None,
+}
+
+pub fn prepare_list_task_channels_feed(input: ListTaskChannelsFeedRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/task_channels/{channel_id}/feed/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#channel_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{channel_id}", escape(input.r#channel_id))
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    if input.r#offset is .Some(v) { append_query_param(mut path, "offset", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListTaskChannelsFeedError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog task_channels.listTaskChannelsFeed (GET /api/projects/{project_id}/task_channels/{channel_id}/feed/)
+pub fn r#list_task_channels_feed(client: Client, input: ListTaskChannelsFeedRequest) -> ModelPaginatedChannelFeedMessageDtoList
+    needs { Transport } fails { ListTaskChannelsFeedError } {
+    let req = match (try prepare_list_task_channels_feed(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPaginatedChannelFeedMessageDtoList>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /api/projects/{project_id}/task_channels/{id}/
+pub struct TaskChannelsDestroyRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_task_channels_destroy(input: TaskChannelsDestroyRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/task_channels/{id}/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum TaskChannelsDestroyError { Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog task_channels.taskChannelsDestroy (DELETE /api/projects/{project_id}/task_channels/{id}/)
+pub fn r#task_channels_destroy(client: Client, input: TaskChannelsDestroyRequest) -> ModelTaskChannelsDestroyResponse
+    needs { Transport } fails { TaskChannelsDestroyError } {
+    let req = match (try prepare_task_channels_destroy(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelTaskChannelsDestroyResponse>("{}")? } else { std.json.decode<ModelTaskChannelsDestroyResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /api/projects/{project_id}/task_channels/{id}/instructions/
+pub struct TaskChannelsInstructionsDestroyRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_task_channels_instructions_destroy(input: TaskChannelsInstructionsDestroyRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/task_channels/{id}/instructions/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum TaskChannelsInstructionsDestroyError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog task_channels.taskChannelsInstructionsDestroy (DELETE /api/projects/{project_id}/task_channels/{id}/instructions/)
+pub fn r#task_channels_instructions_destroy(client: Client, input: TaskChannelsInstructionsDestroyRequest) -> ModelTaskChannelsInstructionsDestroyResponse
+    needs { Transport } fails { TaskChannelsInstructionsDestroyError } {
+    let req = match (try prepare_task_channels_instructions_destroy(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelTaskChannelsInstructionsDestroyResponse>("{}")? } else { std.json.decode<ModelTaskChannelsInstructionsDestroyResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /api/projects/{project_id}/task_channels/{id}/context_generation/
+pub struct UpdateTaskChannelsContextGenerationRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#task_id: Option<str>,
+}
+
+pub fn prepare_update_task_channels_context_generation(input: UpdateTaskChannelsContextGenerationRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/task_channels/{id}/context_generation/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = "{"
+    add_member(mut body, "task_id", std.json.encode(input.r#task_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateTaskChannelsContextGenerationError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog task_channels.updateTaskChannelsContextGeneration (PUT /api/projects/{project_id}/task_channels/{id}/context_generation/)
+pub fn r#update_task_channels_context_generation(client: Client, input: UpdateTaskChannelsContextGenerationRequest) -> ModelChannelContextGeneration
+    needs { Transport } fails { UpdateTaskChannelsContextGenerationError } {
+    let req = match (try prepare_update_task_channels_context_generation(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelChannelContextGeneration>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /api/projects/{project_id}/task_channels/{id}/instructions/
+pub struct UpdateTaskChannelsInstructionRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#content: str,
+    pub r#base_version: Option<Option<i32>> = .None,
+}
+
+pub fn prepare_update_task_channels_instruction(input: UpdateTaskChannelsInstructionRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/task_channels/{id}/instructions/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = "{"
+    add_member(mut body, "content", std.json.encode(input.r#content))
+    if input.r#base_version is .Some(v) { add_member(mut body, "base_version", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateTaskChannelsInstructionError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog task_channels.updateTaskChannelsInstruction (PUT /api/projects/{project_id}/task_channels/{id}/instructions/)
+pub fn r#update_task_channels_instruction(client: Client, input: UpdateTaskChannelsInstructionRequest) -> ModelChannelInstructionsDto
+    needs { Transport } fails { UpdateTaskChannelsInstructionError } {
+    let req = match (try prepare_update_task_channels_instruction(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelChannelInstructionsDto>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /api/projects/{project_id}/task_channels/{id}/instructions/
+pub struct UpdateTaskChannelsInstructionsPartialRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#content: Option<str> = .None,
+    pub r#base_version: Option<Option<i32>> = .None,
+}
+
+pub fn prepare_update_task_channels_instructions_partial(input: UpdateTaskChannelsInstructionsPartialRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/task_channels/{id}/instructions/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = "{"
+    if input.r#content is .Some(v) { add_member(mut body, "content", std.json.encode(v)) }
+    if input.r#base_version is .Some(v) { add_member(mut body, "base_version", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateTaskChannelsInstructionsPartialError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog task_channels.updateTaskChannelsInstructionsPartial (PATCH /api/projects/{project_id}/task_channels/{id}/instructions/)
+pub fn r#update_task_channels_instructions_partial(client: Client, input: UpdateTaskChannelsInstructionsPartialRequest) -> ModelChannelInstructionsDto
+    needs { Transport } fails { UpdateTaskChannelsInstructionsPartialError } {
+    let req = match (try prepare_update_task_channels_instructions_partial(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelChannelInstructionsDto>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /api/projects/{project_id}/task_channels/{id}/members/
+pub struct UpdateTaskChannelsMemberRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#user_ids: Vec<i32>,
+}
+
+pub fn prepare_update_task_channels_member(input: UpdateTaskChannelsMemberRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/task_channels/{id}/members/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = "{"
+    add_member(mut body, "user_ids", std.json.encode(input.r#user_ids))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateTaskChannelsMemberError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog task_channels.updateTaskChannelsMember (PUT /api/projects/{project_id}/task_channels/{id}/members/)
+pub fn r#update_task_channels_member(client: Client, input: UpdateTaskChannelsMemberRequest) -> Vec<ModelTaskUserBasicInfo>
+    needs { Transport } fails { UpdateTaskChannelsMemberError } {
+    let req = match (try prepare_update_task_channels_member(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<Vec<ModelTaskUserBasicInfo>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /api/projects/{project_id}/task_channels/{id}/
+pub struct UpdateTaskChannelsPartialRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#name: Option<str> = .None,
+    pub r#github_integration: Option<Option<i32>> = .None,
+    pub r#repositories: Option<Vec<str>> = .None,
+    pub r#auto_archive_after_days: Option<Option<i32>> = .None,
+    pub r#channel_type: Option<ModelTaskChannelWriteTypeEnum> = .None,
+}
+
+pub fn prepare_update_task_channels_partial(input: UpdateTaskChannelsPartialRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/task_channels/{id}/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = "{"
+    if input.r#name is .Some(v) { add_member(mut body, "name", std.json.encode(v)) }
+    if input.r#github_integration is .Some(v) { add_member(mut body, "github_integration", std.json.encode(v)) }
+    if input.r#repositories is .Some(v) { add_member(mut body, "repositories", std.json.encode(v)) }
+    if input.r#auto_archive_after_days is .Some(v) { add_member(mut body, "auto_archive_after_days", std.json.encode(v)) }
+    if input.r#channel_type is .Some(v) { add_member(mut body, "channel_type", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateTaskChannelsPartialError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog task_channels.updateTaskChannelsPartial (PATCH /api/projects/{project_id}/task_channels/{id}/)
+pub fn r#update_task_channels_partial(client: Client, input: UpdateTaskChannelsPartialRequest) -> ModelChannelDto
+    needs { Transport } fails { UpdateTaskChannelsPartialError } {
+    let req = match (try prepare_update_task_channels_partial(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelChannelDto>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

@@ -1,0 +1,2399 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace aws.artifact
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelInquiryContent {
+    Query(str),
+    FileContent(ModelInquiryFileContent),
+}
+
+impl std.Json for ModelInquiryContent {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInquiryContent", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Query(v) => {
+                std.json.put(mut out, mut at, "{")
+                std.json.put_str(mut out, mut at, "query")
+                std.json.put(mut out, mut at, ":")
+                std.Json.to_json(v, mut out, mut at)
+                std.json.put(mut out, mut at, "}")
+            },
+            .FileContent(v) => {
+                std.json.put(mut out, mut at, "{")
+                std.json.put_str(mut out, mut at, "fileContent")
+                std.json.put(mut out, mut at, ":")
+                std.Json.to_json(v, mut out, mut at)
+                std.json.put(mut out, mut at, "}")
+            },
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelInquiryContent>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let .Some(field) = c.next_field()? else { fail std.json.Bad { at, expected: "ModelInquiryContent", found: .Other } }
+        let selected: ModelInquiryContent = if field.key_eq("query") { .Query(field.value.decode<str>()?) } else if field.key_eq("fileContent") { .FileContent(field.value.decode<ModelInquiryFileContent>()?) } else { fail std.json.Bad { at, expected: "ModelInquiryContent", found: .Other } }
+        if c.next_field()? is .Some(_) { fail std.json.Bad { at, expected: "ModelInquiryContent", found: .Other } }
+        at = end
+        move selected
+        
+    }
+}
+
+pub struct ModelInquiryFileContent {
+    pub r#file_sections: Option<Vec<str>> = .None,
+    pub r#content: AwsBlob,
+}
+
+impl std.Json for ModelInquiryFileContent {
+    fn absent() -> ModelInquiryFileContent fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInquiryFileContent", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInquiryFileContent fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInquiryFileContent fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelInquiryFileContent {
+            r#file_sections: json_optional<Vec<str>>(bytes, offsets, depth, "fileSections")?,
+            r#content: json_required<AwsBlob>(bytes, offsets, depth, "content", start)?,
+        }
+    }
+    fn to_json(v: ModelInquiryFileContent, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#file_sections, "fileSections", mut out, mut at, mut comma)
+        json_write(v.r#content, "content", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelInquirySupportMode {
+    AiOnly,
+    Unknown(str),
+}
+
+pub fn ModelInquirySupportMode.wire(value: ModelInquirySupportMode) -> str {
+    match value {
+        .AiOnly => "AI_ONLY",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelInquirySupportMode {
+    fn to_json(value: ModelInquirySupportMode, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInquirySupportMode fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelInquirySupportMode fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInquirySupportMode", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInquirySupportMode fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "AI_ONLY" => .AiOnly,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCreateComplianceInquiryResponse {
+    pub r#compliance_inquiry_summary: Option<ModelInquirySummary> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelCreateComplianceInquiryResponse {
+    fn absent() -> ModelCreateComplianceInquiryResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateComplianceInquiryResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateComplianceInquiryResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateComplianceInquiryResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateComplianceInquiryResponse {
+            r#compliance_inquiry_summary: json_optional<ModelInquirySummary>(bytes, offsets, depth, "complianceInquirySummary")?,
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "tags")?,
+        }
+    }
+    fn to_json(v: ModelCreateComplianceInquiryResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#compliance_inquiry_summary, "complianceInquirySummary", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "tags", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelInquirySummary {
+    pub r#arn: str,
+    pub r#name: str,
+    pub r#id: str,
+    pub r#status: ModelInquiryStatus,
+    pub r#status_message: ModelInquiryStatusMessage,
+    pub r#input_source: ModelInputSource,
+    pub r#created_at: JsonDateTime,
+}
+
+impl std.Json for ModelInquirySummary {
+    fn absent() -> ModelInquirySummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInquirySummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInquirySummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInquirySummary fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelInquirySummary {
+            r#arn: json_required<str>(bytes, offsets, depth, "arn", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#status: json_required<ModelInquiryStatus>(bytes, offsets, depth, "status", start)?,
+            r#status_message: json_required<ModelInquiryStatusMessage>(bytes, offsets, depth, "statusMessage", start)?,
+            r#input_source: json_required<ModelInputSource>(bytes, offsets, depth, "inputSource", start)?,
+            r#created_at: json_required<JsonDateTime>(bytes, offsets, depth, "createdAt", start)?,
+        }
+    }
+    fn to_json(v: ModelInquirySummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#arn, "arn", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#status_message, "statusMessage", mut out, mut at, mut comma)
+        json_write(v.r#input_source, "inputSource", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelInquiryStatus {
+    Processing,
+    HumanReview,
+    Completed,
+    Failed,
+    Unknown(str),
+}
+
+pub fn ModelInquiryStatus.wire(value: ModelInquiryStatus) -> str {
+    match value {
+        .Processing => "PROCESSING",
+        .HumanReview => "HUMAN_REVIEW",
+        .Completed => "COMPLETED",
+        .Failed => "FAILED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelInquiryStatus {
+    fn to_json(value: ModelInquiryStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInquiryStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelInquiryStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInquiryStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInquiryStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "PROCESSING" => .Processing,
+            "HUMAN_REVIEW" => .HumanReview,
+            "COMPLETED" => .Completed,
+            "FAILED" => .Failed,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelInquiryStatusMessage {
+    Success,
+    MalwareDetectedError,
+    InProgress,
+    InternalError,
+    HumanReviewInProgress,
+    CompletedWithErrors,
+    Unknown(str),
+}
+
+pub fn ModelInquiryStatusMessage.wire(value: ModelInquiryStatusMessage) -> str {
+    match value {
+        .Success => "Compliance inquiry processing is complete.",
+        .MalwareDetectedError => "Malware was detected on the file. Provide a new file and try again.",
+        .InProgress => "Compliance inquiry processing is in-progress.",
+        .InternalError => "An internal error occurred while processing the inquiry. Try again at a later time.",
+        .HumanReviewInProgress => "Human review is in progress.",
+        .CompletedWithErrors => "Compliance inquiry processing is complete. One or more queries encountered errors during processing.",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelInquiryStatusMessage {
+    fn to_json(value: ModelInquiryStatusMessage, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInquiryStatusMessage fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelInquiryStatusMessage fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInquiryStatusMessage", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInquiryStatusMessage fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Compliance inquiry processing is complete." => .Success,
+            "Malware was detected on the file. Provide a new file and try again." => .MalwareDetectedError,
+            "Compliance inquiry processing is in-progress." => .InProgress,
+            "An internal error occurred while processing the inquiry. Try again at a later time." => .InternalError,
+            "Human review is in progress." => .HumanReviewInProgress,
+            "Compliance inquiry processing is complete. One or more queries encountered errors during processing." => .CompletedWithErrors,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelInputSource {
+    Text,
+    File,
+    Unknown(str),
+}
+
+pub fn ModelInputSource.wire(value: ModelInputSource) -> str {
+    match value {
+        .Text => "TEXT",
+        .File => "FILE",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelInputSource {
+    fn to_json(value: ModelInputSource, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInputSource fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelInputSource fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInputSource", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInputSource fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "TEXT" => .Text,
+            "FILE" => .File,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelExportComplianceInquiryResponse {
+    pub r#document_presigned_url: Option<str> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelExportComplianceInquiryResponse {
+    fn absent() -> ModelExportComplianceInquiryResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelExportComplianceInquiryResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelExportComplianceInquiryResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelExportComplianceInquiryResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelExportComplianceInquiryResponse {
+            r#document_presigned_url: json_optional<str>(bytes, offsets, depth, "documentPresignedUrl")?,
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "tags")?,
+        }
+    }
+    fn to_json(v: ModelExportComplianceInquiryResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#document_presigned_url, "documentPresignedUrl", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "tags", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetAccountSettingsResponse {
+    pub r#account_settings: Option<ModelAccountSettings> = .None,
+}
+
+impl std.Json for ModelGetAccountSettingsResponse {
+    fn absent() -> ModelGetAccountSettingsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetAccountSettingsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetAccountSettingsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetAccountSettingsResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetAccountSettingsResponse {
+            r#account_settings: json_optional<ModelAccountSettings>(bytes, offsets, depth, "accountSettings")?,
+        }
+    }
+    fn to_json(v: ModelGetAccountSettingsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#account_settings, "accountSettings", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAccountSettings {
+    pub r#notification_subscription_status: Option<ModelNotificationSubscriptionStatus> = .None,
+}
+
+impl std.Json for ModelAccountSettings {
+    fn absent() -> ModelAccountSettings fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAccountSettings", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAccountSettings fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAccountSettings fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAccountSettings {
+            r#notification_subscription_status: json_optional<ModelNotificationSubscriptionStatus>(bytes, offsets, depth, "notificationSubscriptionStatus")?,
+        }
+    }
+    fn to_json(v: ModelAccountSettings, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#notification_subscription_status, "notificationSubscriptionStatus", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelNotificationSubscriptionStatus {
+    Subscribed,
+    NotSubscribed,
+    Unknown(str),
+}
+
+pub fn ModelNotificationSubscriptionStatus.wire(value: ModelNotificationSubscriptionStatus) -> str {
+    match value {
+        .Subscribed => "SUBSCRIBED",
+        .NotSubscribed => "NOT_SUBSCRIBED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelNotificationSubscriptionStatus {
+    fn to_json(value: ModelNotificationSubscriptionStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNotificationSubscriptionStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelNotificationSubscriptionStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNotificationSubscriptionStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNotificationSubscriptionStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "SUBSCRIBED" => .Subscribed,
+            "NOT_SUBSCRIBED" => .NotSubscribed,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelGetComplianceInquiryMetadataResponse {
+    pub r#compliance_inquiry_detail: Option<ModelInquiryDetail> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelGetComplianceInquiryMetadataResponse {
+    fn absent() -> ModelGetComplianceInquiryMetadataResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetComplianceInquiryMetadataResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetComplianceInquiryMetadataResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetComplianceInquiryMetadataResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetComplianceInquiryMetadataResponse {
+            r#compliance_inquiry_detail: json_optional<ModelInquiryDetail>(bytes, offsets, depth, "complianceInquiryDetail")?,
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "tags")?,
+        }
+    }
+    fn to_json(v: ModelGetComplianceInquiryMetadataResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#compliance_inquiry_detail, "complianceInquiryDetail", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "tags", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelInquiryDetail {
+    pub r#arn: str,
+    pub r#name: str,
+    pub r#id: str,
+    pub r#status: ModelInquiryStatus,
+    pub r#status_message: ModelInquiryStatusMessage,
+    pub r#input_source: ModelInputSource,
+    pub r#created_at: JsonDateTime,
+    pub r#updated_at: Option<JsonDateTime> = .None,
+    pub r#support_mode: Option<ModelInquirySupportMode> = .None,
+}
+
+impl std.Json for ModelInquiryDetail {
+    fn absent() -> ModelInquiryDetail fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInquiryDetail", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInquiryDetail fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInquiryDetail fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelInquiryDetail {
+            r#arn: json_required<str>(bytes, offsets, depth, "arn", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#status: json_required<ModelInquiryStatus>(bytes, offsets, depth, "status", start)?,
+            r#status_message: json_required<ModelInquiryStatusMessage>(bytes, offsets, depth, "statusMessage", start)?,
+            r#input_source: json_required<ModelInputSource>(bytes, offsets, depth, "inputSource", start)?,
+            r#created_at: json_required<JsonDateTime>(bytes, offsets, depth, "createdAt", start)?,
+            r#updated_at: json_optional<JsonDateTime>(bytes, offsets, depth, "updatedAt")?,
+            r#support_mode: json_optional<ModelInquirySupportMode>(bytes, offsets, depth, "supportMode")?,
+        }
+    }
+    fn to_json(v: ModelInquiryDetail, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#arn, "arn", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#status_message, "statusMessage", mut out, mut at, mut comma)
+        json_write(v.r#input_source, "inputSource", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#updated_at, "updatedAt", mut out, mut at, mut comma)
+        json_write_some(v.r#support_mode, "supportMode", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetReportResponse {
+    pub r#document_presigned_url: Option<str> = .None,
+}
+
+impl std.Json for ModelGetReportResponse {
+    fn absent() -> ModelGetReportResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetReportResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetReportResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetReportResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetReportResponse {
+            r#document_presigned_url: json_optional<str>(bytes, offsets, depth, "documentPresignedUrl")?,
+        }
+    }
+    fn to_json(v: ModelGetReportResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#document_presigned_url, "documentPresignedUrl", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetReportMetadataResponse {
+    pub r#report_details: Option<ModelReportDetail> = .None,
+}
+
+impl std.Json for ModelGetReportMetadataResponse {
+    fn absent() -> ModelGetReportMetadataResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetReportMetadataResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetReportMetadataResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetReportMetadataResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetReportMetadataResponse {
+            r#report_details: json_optional<ModelReportDetail>(bytes, offsets, depth, "reportDetails")?,
+        }
+    }
+    fn to_json(v: ModelGetReportMetadataResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#report_details, "reportDetails", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelReportDetail {
+    pub r#id: Option<str> = .None,
+    pub r#name: Option<str> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#period_start: Option<JsonDateTime> = .None,
+    pub r#period_end: Option<JsonDateTime> = .None,
+    pub r#created_at: Option<JsonDateTime> = .None,
+    pub r#last_modified_at: Option<JsonDateTime> = .None,
+    pub r#deleted_at: Option<JsonDateTime> = .None,
+    pub r#state: Option<ModelPublishedState> = .None,
+    pub r#arn: Option<str> = .None,
+    pub r#series: Option<str> = .None,
+    pub r#category: Option<str> = .None,
+    pub r#company_name: Option<str> = .None,
+    pub r#product_name: Option<str> = .None,
+    pub r#term_arn: Option<str> = .None,
+    pub r#version: Option<i64> = .None,
+    pub r#acceptance_type: Option<ModelAcceptanceType> = .None,
+    pub r#sequence_number: Option<i64> = .None,
+    pub r#upload_state: Option<ModelUploadState> = .None,
+    pub r#status_message: Option<str> = .None,
+}
+
+impl std.Json for ModelReportDetail {
+    fn absent() -> ModelReportDetail fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelReportDetail", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelReportDetail fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelReportDetail fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelReportDetail {
+            r#id: json_optional<str>(bytes, offsets, depth, "id")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#period_start: json_optional<JsonDateTime>(bytes, offsets, depth, "periodStart")?,
+            r#period_end: json_optional<JsonDateTime>(bytes, offsets, depth, "periodEnd")?,
+            r#created_at: json_optional<JsonDateTime>(bytes, offsets, depth, "createdAt")?,
+            r#last_modified_at: json_optional<JsonDateTime>(bytes, offsets, depth, "lastModifiedAt")?,
+            r#deleted_at: json_optional<JsonDateTime>(bytes, offsets, depth, "deletedAt")?,
+            r#state: json_optional<ModelPublishedState>(bytes, offsets, depth, "state")?,
+            r#arn: json_optional<str>(bytes, offsets, depth, "arn")?,
+            r#series: json_optional<str>(bytes, offsets, depth, "series")?,
+            r#category: json_optional<str>(bytes, offsets, depth, "category")?,
+            r#company_name: json_optional<str>(bytes, offsets, depth, "companyName")?,
+            r#product_name: json_optional<str>(bytes, offsets, depth, "productName")?,
+            r#term_arn: json_optional<str>(bytes, offsets, depth, "termArn")?,
+            r#version: json_optional<i64>(bytes, offsets, depth, "version")?,
+            r#acceptance_type: json_optional<ModelAcceptanceType>(bytes, offsets, depth, "acceptanceType")?,
+            r#sequence_number: json_optional<i64>(bytes, offsets, depth, "sequenceNumber")?,
+            r#upload_state: json_optional<ModelUploadState>(bytes, offsets, depth, "uploadState")?,
+            r#status_message: json_optional<str>(bytes, offsets, depth, "statusMessage")?,
+        }
+    }
+    fn to_json(v: ModelReportDetail, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write_some(v.r#period_start, "periodStart", mut out, mut at, mut comma)
+        json_write_some(v.r#period_end, "periodEnd", mut out, mut at, mut comma)
+        json_write_some(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#last_modified_at, "lastModifiedAt", mut out, mut at, mut comma)
+        json_write_some(v.r#deleted_at, "deletedAt", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "state", mut out, mut at, mut comma)
+        json_write_some(v.r#arn, "arn", mut out, mut at, mut comma)
+        json_write_some(v.r#series, "series", mut out, mut at, mut comma)
+        json_write_some(v.r#category, "category", mut out, mut at, mut comma)
+        json_write_some(v.r#company_name, "companyName", mut out, mut at, mut comma)
+        json_write_some(v.r#product_name, "productName", mut out, mut at, mut comma)
+        json_write_some(v.r#term_arn, "termArn", mut out, mut at, mut comma)
+        json_write_some(v.r#version, "version", mut out, mut at, mut comma)
+        json_write_some(v.r#acceptance_type, "acceptanceType", mut out, mut at, mut comma)
+        json_write_some(v.r#sequence_number, "sequenceNumber", mut out, mut at, mut comma)
+        json_write_some(v.r#upload_state, "uploadState", mut out, mut at, mut comma)
+        json_write_some(v.r#status_message, "statusMessage", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelPublishedState {
+    Published,
+    Unpublished,
+    Unknown(str),
+}
+
+pub fn ModelPublishedState.wire(value: ModelPublishedState) -> str {
+    match value {
+        .Published => "PUBLISHED",
+        .Unpublished => "UNPUBLISHED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPublishedState {
+    fn to_json(value: ModelPublishedState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPublishedState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPublishedState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPublishedState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPublishedState fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "PUBLISHED" => .Published,
+            "UNPUBLISHED" => .Unpublished,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelAcceptanceType {
+    Passthrough,
+    Explicit,
+    Unknown(str),
+}
+
+pub fn ModelAcceptanceType.wire(value: ModelAcceptanceType) -> str {
+    match value {
+        .Passthrough => "PASSTHROUGH",
+        .Explicit => "EXPLICIT",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelAcceptanceType {
+    fn to_json(value: ModelAcceptanceType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAcceptanceType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelAcceptanceType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAcceptanceType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAcceptanceType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "PASSTHROUGH" => .Passthrough,
+            "EXPLICIT" => .Explicit,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelUploadState {
+    Processing,
+    Complete,
+    Failed,
+    Fault,
+    Unknown(str),
+}
+
+pub fn ModelUploadState.wire(value: ModelUploadState) -> str {
+    match value {
+        .Processing => "PROCESSING",
+        .Complete => "COMPLETE",
+        .Failed => "FAILED",
+        .Fault => "FAULT",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelUploadState {
+    fn to_json(value: ModelUploadState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUploadState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelUploadState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUploadState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUploadState fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "PROCESSING" => .Processing,
+            "COMPLETE" => .Complete,
+            "FAILED" => .Failed,
+            "FAULT" => .Fault,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelGetTermForReportResponse {
+    pub r#document_presigned_url: Option<str> = .None,
+    pub r#term_token: Option<str> = .None,
+}
+
+impl std.Json for ModelGetTermForReportResponse {
+    fn absent() -> ModelGetTermForReportResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetTermForReportResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetTermForReportResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetTermForReportResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetTermForReportResponse {
+            r#document_presigned_url: json_optional<str>(bytes, offsets, depth, "documentPresignedUrl")?,
+            r#term_token: json_optional<str>(bytes, offsets, depth, "termToken")?,
+        }
+    }
+    fn to_json(v: ModelGetTermForReportResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#document_presigned_url, "documentPresignedUrl", mut out, mut at, mut comma)
+        json_write_some(v.r#term_token, "termToken", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListComplianceInquiriesResponse {
+    pub r#compliance_inquiries: Option<Vec<ModelInquirySummary>> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+impl std.Json for ModelListComplianceInquiriesResponse {
+    fn absent() -> ModelListComplianceInquiriesResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListComplianceInquiriesResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListComplianceInquiriesResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListComplianceInquiriesResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListComplianceInquiriesResponse {
+            r#compliance_inquiries: json_optional<Vec<ModelInquirySummary>>(bytes, offsets, depth, "complianceInquiries")?,
+            r#next_token: json_optional<str>(bytes, offsets, depth, "nextToken")?,
+        }
+    }
+    fn to_json(v: ModelListComplianceInquiriesResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#compliance_inquiries, "complianceInquiries", mut out, mut at, mut comma)
+        json_write_some(v.r#next_token, "nextToken", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListComplianceInquiryQueriesResponse {
+    pub r#queries: Option<Vec<ModelQuerySummary>> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+impl std.Json for ModelListComplianceInquiryQueriesResponse {
+    fn absent() -> ModelListComplianceInquiryQueriesResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListComplianceInquiryQueriesResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListComplianceInquiryQueriesResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListComplianceInquiryQueriesResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListComplianceInquiryQueriesResponse {
+            r#queries: json_optional<Vec<ModelQuerySummary>>(bytes, offsets, depth, "queries")?,
+            r#next_token: json_optional<str>(bytes, offsets, depth, "nextToken")?,
+        }
+    }
+    fn to_json(v: ModelListComplianceInquiryQueriesResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#queries, "queries", mut out, mut at, mut comma)
+        json_write_some(v.r#next_token, "nextToken", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelQuerySummary {
+    pub r#query_identifier: i32,
+    pub r#query: str,
+    pub r#response: Option<str> = .None,
+    pub r#review_type: Option<ModelReviewType> = .None,
+    pub r#citations: Option<Vec<ModelCitation>> = .None,
+    pub r#status: ModelQueryStatus,
+    pub r#status_message: ModelQueryStatusMessage,
+    pub r#created_at: JsonDateTime,
+    pub r#updated_response_versions: Option<Vec<ModelResponseVersion>> = .None,
+}
+
+impl std.Json for ModelQuerySummary {
+    fn absent() -> ModelQuerySummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelQuerySummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelQuerySummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelQuerySummary fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelQuerySummary {
+            r#query_identifier: json_required<i32>(bytes, offsets, depth, "queryIdentifier", start)?,
+            r#query: json_required<str>(bytes, offsets, depth, "query", start)?,
+            r#response: json_optional<str>(bytes, offsets, depth, "response")?,
+            r#review_type: json_optional<ModelReviewType>(bytes, offsets, depth, "reviewType")?,
+            r#citations: json_optional<Vec<ModelCitation>>(bytes, offsets, depth, "citations")?,
+            r#status: json_required<ModelQueryStatus>(bytes, offsets, depth, "status", start)?,
+            r#status_message: json_required<ModelQueryStatusMessage>(bytes, offsets, depth, "statusMessage", start)?,
+            r#created_at: json_required<JsonDateTime>(bytes, offsets, depth, "createdAt", start)?,
+            r#updated_response_versions: json_optional<Vec<ModelResponseVersion>>(bytes, offsets, depth, "updatedResponseVersions")?,
+        }
+    }
+    fn to_json(v: ModelQuerySummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#query_identifier, "queryIdentifier", mut out, mut at, mut comma)
+        json_write(v.r#query, "query", mut out, mut at, mut comma)
+        json_write_some(v.r#response, "response", mut out, mut at, mut comma)
+        json_write_some(v.r#review_type, "reviewType", mut out, mut at, mut comma)
+        json_write_some(v.r#citations, "citations", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#status_message, "statusMessage", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#updated_response_versions, "updatedResponseVersions", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelReviewType {
+    Human,
+    Ai,
+    Unknown(str),
+}
+
+pub fn ModelReviewType.wire(value: ModelReviewType) -> str {
+    match value {
+        .Human => "HUMAN",
+        .Ai => "AI",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelReviewType {
+    fn to_json(value: ModelReviewType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelReviewType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelReviewType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelReviewType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelReviewType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "HUMAN" => .Human,
+            "AI" => .Ai,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCitation {
+    pub r#source_label: Option<str> = .None,
+    pub r#source_content: Option<str> = .None,
+    pub r#source_link: Option<str> = .None,
+}
+
+impl std.Json for ModelCitation {
+    fn absent() -> ModelCitation fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCitation", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCitation fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCitation fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCitation {
+            r#source_label: json_optional<str>(bytes, offsets, depth, "sourceLabel")?,
+            r#source_content: json_optional<str>(bytes, offsets, depth, "sourceContent")?,
+            r#source_link: json_optional<str>(bytes, offsets, depth, "sourceLink")?,
+        }
+    }
+    fn to_json(v: ModelCitation, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#source_label, "sourceLabel", mut out, mut at, mut comma)
+        json_write_some(v.r#source_content, "sourceContent", mut out, mut at, mut comma)
+        json_write_some(v.r#source_link, "sourceLink", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelQueryStatus {
+    Processing,
+    Completed,
+    Failed,
+    Unknown(str),
+}
+
+pub fn ModelQueryStatus.wire(value: ModelQueryStatus) -> str {
+    match value {
+        .Processing => "PROCESSING",
+        .Completed => "COMPLETED",
+        .Failed => "FAILED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelQueryStatus {
+    fn to_json(value: ModelQueryStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelQueryStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelQueryStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelQueryStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelQueryStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "PROCESSING" => .Processing,
+            "COMPLETED" => .Completed,
+            "FAILED" => .Failed,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelQueryStatusMessage {
+    Success,
+    InProgress,
+    InternalError,
+    PendingHumanReview,
+    Restricted,
+    Unknown(str),
+}
+
+pub fn ModelQueryStatusMessage.wire(value: ModelQueryStatusMessage) -> str {
+    match value {
+        .Success => "Query processing is complete.",
+        .InProgress => "Query processing is in-progress.",
+        .InternalError => "An internal error occurred while processing the query. Try again at a later time.",
+        .PendingHumanReview => "Query is pending human review.",
+        .Restricted => "Query contains restricted or unsupported content.",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelQueryStatusMessage {
+    fn to_json(value: ModelQueryStatusMessage, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelQueryStatusMessage fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelQueryStatusMessage fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelQueryStatusMessage", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelQueryStatusMessage fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Query processing is complete." => .Success,
+            "Query processing is in-progress." => .InProgress,
+            "An internal error occurred while processing the query. Try again at a later time." => .InternalError,
+            "Query is pending human review." => .PendingHumanReview,
+            "Query contains restricted or unsupported content." => .Restricted,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelResponseVersion {
+    pub r#response_text: str,
+    pub r#timestamp: JsonDateTime,
+}
+
+impl std.Json for ModelResponseVersion {
+    fn absent() -> ModelResponseVersion fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelResponseVersion", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelResponseVersion fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelResponseVersion fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelResponseVersion {
+            r#response_text: json_required<str>(bytes, offsets, depth, "responseText", start)?,
+            r#timestamp: json_required<JsonDateTime>(bytes, offsets, depth, "timestamp", start)?,
+        }
+    }
+    fn to_json(v: ModelResponseVersion, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#response_text, "responseText", mut out, mut at, mut comma)
+        json_write(v.r#timestamp, "timestamp", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListCustomerAgreementsResponse {
+    pub r#customer_agreements: Vec<ModelCustomerAgreementSummary>,
+    pub r#next_token: Option<str> = .None,
+}
+
+impl std.Json for ModelListCustomerAgreementsResponse {
+    fn absent() -> ModelListCustomerAgreementsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListCustomerAgreementsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListCustomerAgreementsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListCustomerAgreementsResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListCustomerAgreementsResponse {
+            r#customer_agreements: json_required<Vec<ModelCustomerAgreementSummary>>(bytes, offsets, depth, "customerAgreements", start)?,
+            r#next_token: json_optional<str>(bytes, offsets, depth, "nextToken")?,
+        }
+    }
+    fn to_json(v: ModelListCustomerAgreementsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#customer_agreements, "customerAgreements", mut out, mut at, mut comma)
+        json_write_some(v.r#next_token, "nextToken", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCustomerAgreementSummary {
+    pub r#name: Option<str> = .None,
+    pub r#arn: Option<str> = .None,
+    pub r#id: Option<str> = .None,
+    pub r#agreement_arn: Option<str> = .None,
+    pub r#aws_account_id: Option<str> = .None,
+    pub r#organization_arn: Option<str> = .None,
+    pub r#effective_start: Option<JsonDateTime> = .None,
+    pub r#effective_end: Option<JsonDateTime> = .None,
+    pub r#state: Option<ModelCustomerAgreementState> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#acceptance_terms: Option<Vec<str>> = .None,
+    pub r#terminate_terms: Option<Vec<str>> = .None,
+    pub r#type: Option<ModelAgreementType> = .None,
+}
+
+impl std.Json for ModelCustomerAgreementSummary {
+    fn absent() -> ModelCustomerAgreementSummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCustomerAgreementSummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCustomerAgreementSummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCustomerAgreementSummary fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCustomerAgreementSummary {
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#arn: json_optional<str>(bytes, offsets, depth, "arn")?,
+            r#id: json_optional<str>(bytes, offsets, depth, "id")?,
+            r#agreement_arn: json_optional<str>(bytes, offsets, depth, "agreementArn")?,
+            r#aws_account_id: json_optional<str>(bytes, offsets, depth, "awsAccountId")?,
+            r#organization_arn: json_optional<str>(bytes, offsets, depth, "organizationArn")?,
+            r#effective_start: json_optional<JsonDateTime>(bytes, offsets, depth, "effectiveStart")?,
+            r#effective_end: json_optional<JsonDateTime>(bytes, offsets, depth, "effectiveEnd")?,
+            r#state: json_optional<ModelCustomerAgreementState>(bytes, offsets, depth, "state")?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#acceptance_terms: json_optional<Vec<str>>(bytes, offsets, depth, "acceptanceTerms")?,
+            r#terminate_terms: json_optional<Vec<str>>(bytes, offsets, depth, "terminateTerms")?,
+            r#type: json_optional<ModelAgreementType>(bytes, offsets, depth, "type")?,
+        }
+    }
+    fn to_json(v: ModelCustomerAgreementSummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#arn, "arn", mut out, mut at, mut comma)
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#agreement_arn, "agreementArn", mut out, mut at, mut comma)
+        json_write_some(v.r#aws_account_id, "awsAccountId", mut out, mut at, mut comma)
+        json_write_some(v.r#organization_arn, "organizationArn", mut out, mut at, mut comma)
+        json_write_some(v.r#effective_start, "effectiveStart", mut out, mut at, mut comma)
+        json_write_some(v.r#effective_end, "effectiveEnd", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "state", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write_some(v.r#acceptance_terms, "acceptanceTerms", mut out, mut at, mut comma)
+        json_write_some(v.r#terminate_terms, "terminateTerms", mut out, mut at, mut comma)
+        json_write_some(v.r#type, "type", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCustomerAgreementState {
+    Active,
+    CustomerTerminated,
+    AwsTerminated,
+    Unknown(str),
+}
+
+pub fn ModelCustomerAgreementState.wire(value: ModelCustomerAgreementState) -> str {
+    match value {
+        .Active => "ACTIVE",
+        .CustomerTerminated => "CUSTOMER_TERMINATED",
+        .AwsTerminated => "AWS_TERMINATED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCustomerAgreementState {
+    fn to_json(value: ModelCustomerAgreementState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCustomerAgreementState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCustomerAgreementState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCustomerAgreementState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCustomerAgreementState fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "ACTIVE" => .Active,
+            "CUSTOMER_TERMINATED" => .CustomerTerminated,
+            "AWS_TERMINATED" => .AwsTerminated,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelAgreementType {
+    Custom,
+    Default,
+    Modified,
+    Unknown(str),
+}
+
+pub fn ModelAgreementType.wire(value: ModelAgreementType) -> str {
+    match value {
+        .Custom => "CUSTOM",
+        .Default => "DEFAULT",
+        .Modified => "MODIFIED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelAgreementType {
+    fn to_json(value: ModelAgreementType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAgreementType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelAgreementType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAgreementType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAgreementType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "CUSTOM" => .Custom,
+            "DEFAULT" => .Default,
+            "MODIFIED" => .Modified,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelListReportsResponse {
+    pub r#reports: Option<Vec<ModelReportSummary>> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+impl std.Json for ModelListReportsResponse {
+    fn absent() -> ModelListReportsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListReportsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListReportsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListReportsResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListReportsResponse {
+            r#reports: json_optional<Vec<ModelReportSummary>>(bytes, offsets, depth, "reports")?,
+            r#next_token: json_optional<str>(bytes, offsets, depth, "nextToken")?,
+        }
+    }
+    fn to_json(v: ModelListReportsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#reports, "reports", mut out, mut at, mut comma)
+        json_write_some(v.r#next_token, "nextToken", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelReportSummary {
+    pub r#id: Option<str> = .None,
+    pub r#name: Option<str> = .None,
+    pub r#state: Option<ModelPublishedState> = .None,
+    pub r#arn: Option<str> = .None,
+    pub r#version: Option<i64> = .None,
+    pub r#upload_state: Option<ModelUploadState> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#period_start: Option<JsonDateTime> = .None,
+    pub r#period_end: Option<JsonDateTime> = .None,
+    pub r#series: Option<str> = .None,
+    pub r#category: Option<str> = .None,
+    pub r#company_name: Option<str> = .None,
+    pub r#product_name: Option<str> = .None,
+    pub r#status_message: Option<str> = .None,
+    pub r#acceptance_type: Option<ModelAcceptanceType> = .None,
+}
+
+impl std.Json for ModelReportSummary {
+    fn absent() -> ModelReportSummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelReportSummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelReportSummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelReportSummary fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelReportSummary {
+            r#id: json_optional<str>(bytes, offsets, depth, "id")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#state: json_optional<ModelPublishedState>(bytes, offsets, depth, "state")?,
+            r#arn: json_optional<str>(bytes, offsets, depth, "arn")?,
+            r#version: json_optional<i64>(bytes, offsets, depth, "version")?,
+            r#upload_state: json_optional<ModelUploadState>(bytes, offsets, depth, "uploadState")?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#period_start: json_optional<JsonDateTime>(bytes, offsets, depth, "periodStart")?,
+            r#period_end: json_optional<JsonDateTime>(bytes, offsets, depth, "periodEnd")?,
+            r#series: json_optional<str>(bytes, offsets, depth, "series")?,
+            r#category: json_optional<str>(bytes, offsets, depth, "category")?,
+            r#company_name: json_optional<str>(bytes, offsets, depth, "companyName")?,
+            r#product_name: json_optional<str>(bytes, offsets, depth, "productName")?,
+            r#status_message: json_optional<str>(bytes, offsets, depth, "statusMessage")?,
+            r#acceptance_type: json_optional<ModelAcceptanceType>(bytes, offsets, depth, "acceptanceType")?,
+        }
+    }
+    fn to_json(v: ModelReportSummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "state", mut out, mut at, mut comma)
+        json_write_some(v.r#arn, "arn", mut out, mut at, mut comma)
+        json_write_some(v.r#version, "version", mut out, mut at, mut comma)
+        json_write_some(v.r#upload_state, "uploadState", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write_some(v.r#period_start, "periodStart", mut out, mut at, mut comma)
+        json_write_some(v.r#period_end, "periodEnd", mut out, mut at, mut comma)
+        json_write_some(v.r#series, "series", mut out, mut at, mut comma)
+        json_write_some(v.r#category, "category", mut out, mut at, mut comma)
+        json_write_some(v.r#company_name, "companyName", mut out, mut at, mut comma)
+        json_write_some(v.r#product_name, "productName", mut out, mut at, mut comma)
+        json_write_some(v.r#status_message, "statusMessage", mut out, mut at, mut comma)
+        json_write_some(v.r#acceptance_type, "acceptanceType", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListReportVersionsResponse {
+    pub r#reports: Vec<ModelReportSummary>,
+    pub r#next_token: Option<str> = .None,
+}
+
+impl std.Json for ModelListReportVersionsResponse {
+    fn absent() -> ModelListReportVersionsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListReportVersionsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListReportVersionsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListReportVersionsResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListReportVersionsResponse {
+            r#reports: json_required<Vec<ModelReportSummary>>(bytes, offsets, depth, "reports", start)?,
+            r#next_token: json_optional<str>(bytes, offsets, depth, "nextToken")?,
+        }
+    }
+    fn to_json(v: ModelListReportVersionsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#reports, "reports", mut out, mut at, mut comma)
+        json_write_some(v.r#next_token, "nextToken", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListTagsForResourceResponse {
+    pub r#tags: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelListTagsForResourceResponse {
+    fn absent() -> ModelListTagsForResourceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListTagsForResourceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListTagsForResourceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListTagsForResourceResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListTagsForResourceResponse {
+            r#tags: json_optional<Map<str, str>>(bytes, offsets, depth, "tags")?,
+        }
+    }
+    fn to_json(v: ModelListTagsForResourceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#tags, "tags", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPutAccountSettingsResponse {
+    pub r#account_settings: Option<ModelAccountSettings> = .None,
+}
+
+impl std.Json for ModelPutAccountSettingsResponse {
+    fn absent() -> ModelPutAccountSettingsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPutAccountSettingsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPutAccountSettingsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPutAccountSettingsResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPutAccountSettingsResponse {
+            r#account_settings: json_optional<ModelAccountSettings>(bytes, offsets, depth, "accountSettings")?,
+        }
+    }
+    fn to_json(v: ModelPutAccountSettingsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#account_settings, "accountSettings", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelFeedbackRating {
+    ThumbsUp,
+    ThumbsDown,
+    Unknown(str),
+}
+
+pub fn ModelFeedbackRating.wire(value: ModelFeedbackRating) -> str {
+    match value {
+        .ThumbsUp => "THUMBS_UP",
+        .ThumbsDown => "THUMBS_DOWN",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelFeedbackRating {
+    fn to_json(value: ModelFeedbackRating, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelFeedbackRating fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelFeedbackRating fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelFeedbackRating", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelFeedbackRating fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "THUMBS_UP" => .ThumbsUp,
+            "THUMBS_DOWN" => .ThumbsDown,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelFeedbackReasonCode {
+    Other,
+    PartialResponse,
+    IrrelevantResponse,
+    Unknown(str),
+}
+
+pub fn ModelFeedbackReasonCode.wire(value: ModelFeedbackReasonCode) -> str {
+    match value {
+        .Other => "OTHER",
+        .PartialResponse => "PARTIAL_RESPONSE",
+        .IrrelevantResponse => "IRRELEVANT_RESPONSE",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelFeedbackReasonCode {
+    fn to_json(value: ModelFeedbackReasonCode, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelFeedbackReasonCode fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelFeedbackReasonCode fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelFeedbackReasonCode", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelFeedbackReasonCode fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "OTHER" => .Other,
+            "PARTIAL_RESPONSE" => .PartialResponse,
+            "IRRELEVANT_RESPONSE" => .IrrelevantResponse,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelPutComplianceInquiryFeedbackResponse {
+    pub r#submitted_at: JsonDateTime,
+}
+
+impl std.Json for ModelPutComplianceInquiryFeedbackResponse {
+    fn absent() -> ModelPutComplianceInquiryFeedbackResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPutComplianceInquiryFeedbackResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPutComplianceInquiryFeedbackResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPutComplianceInquiryFeedbackResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPutComplianceInquiryFeedbackResponse {
+            r#submitted_at: json_required<JsonDateTime>(bytes, offsets, depth, "submittedAt", start)?,
+        }
+    }
+    fn to_json(v: ModelPutComplianceInquiryFeedbackResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#submitted_at, "submittedAt", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTagResourceResponse {
+}
+
+impl std.Json for ModelTagResourceResponse {
+    fn absent() -> ModelTagResourceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTagResourceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTagResourceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTagResourceResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelTagResourceResponse {
+        }
+    }
+    fn to_json(v: ModelTagResourceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUntagResourceResponse {
+}
+
+impl std.Json for ModelUntagResourceResponse {
+    fn absent() -> ModelUntagResourceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUntagResourceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUntagResourceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUntagResourceResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelUntagResourceResponse {
+        }
+    }
+    fn to_json(v: ModelUntagResourceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /v1/compliance-inquiry/create
+pub struct CreateComplianceInquiryRequest {
+    pub r#name: str,
+    pub r#inquiry_content: ModelInquiryContent,
+    pub r#client_token: str,
+    pub r#support_mode: Option<ModelInquirySupportMode> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+}
+
+pub fn prepare_create_compliance_inquiry(input: CreateComplianceInquiryRequest) -> Request {
+    let path = "/v1/compliance-inquiry/create"
+    let body = "{"
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    add_member(mut body, "inquiryContent", std.json.encode(input.r#inquiry_content))
+    add_member(mut body, "clientToken", std.json.encode(input.r#client_token))
+    if input.r#support_mode is .Some(v) { add_member(mut body, "supportMode", std.json.encode(v)) }
+    if input.r#tags is .Some(v) { add_member(mut body, "tags", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateComplianceInquiryError { AccessDeniedException, ConflictException, InternalServerException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws artifact.createComplianceInquiry (POST /v1/compliance-inquiry/create)
+pub fn r#create_compliance_inquiry(client: AwsClient, input: CreateComplianceInquiryRequest) -> ModelCreateComplianceInquiryResponse
+    needs { Transport, std.sys.Clock } fails { CreateComplianceInquiryError } {
+    let req = prepare_create_compliance_inquiry(input)
+    let res = match (try aws_rest_send(client, "artifact", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCreateComplianceInquiryResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v1/compliance-inquiry/export
+pub struct ExportComplianceInquiryRequest {
+    pub r#compliance_inquiry_id: str,
+    pub r#query_identifiers: Option<Vec<i32>> = .None,
+    pub r#include_citations: Option<bool> = .None,
+}
+
+pub fn prepare_export_compliance_inquiry(input: ExportComplianceInquiryRequest) -> Request {
+    let path = "/v1/compliance-inquiry/export"
+    let body = "{"
+    add_member(mut body, "complianceInquiryId", std.json.encode(input.r#compliance_inquiry_id))
+    if input.r#query_identifiers is .Some(v) { add_member(mut body, "queryIdentifiers", std.json.encode(v)) }
+    if input.r#include_citations is .Some(v) { add_member(mut body, "includeCitations", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ExportComplianceInquiryError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws artifact.exportComplianceInquiry (POST /v1/compliance-inquiry/export)
+pub fn r#export_compliance_inquiry(client: AwsClient, input: ExportComplianceInquiryRequest) -> ModelExportComplianceInquiryResponse
+    needs { Transport, std.sys.Clock } fails { ExportComplianceInquiryError } {
+    let req = prepare_export_compliance_inquiry(input)
+    let res = match (try aws_rest_send(client, "artifact", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelExportComplianceInquiryResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/account-settings/get
+pub struct GetAccountSettingsRequest {
+}
+
+pub fn prepare_get_account_settings(input: GetAccountSettingsRequest) -> Request {
+    let path = "/v1/account-settings/get"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetAccountSettingsError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ServiceQuotaExceededException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws artifact.getAccountSettings (GET /v1/account-settings/get)
+pub fn r#get_account_settings(client: AwsClient, input: GetAccountSettingsRequest) -> ModelGetAccountSettingsResponse
+    needs { Transport, std.sys.Clock } fails { GetAccountSettingsError } {
+    let req = prepare_get_account_settings(input)
+    let res = match (try aws_rest_send(client, "artifact", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetAccountSettingsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/compliance-inquiry/getMetadata
+pub struct GetComplianceInquiryMetadataRequest {
+    pub r#compliance_inquiry_id: str,
+}
+
+pub fn prepare_get_compliance_inquiry_metadata(input: GetComplianceInquiryMetadataRequest) -> Request {
+    let path = "/v1/compliance-inquiry/getMetadata"
+    append_query_param(mut path, "complianceInquiryId", input.r#compliance_inquiry_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetComplianceInquiryMetadataError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws artifact.getComplianceInquiryMetadata (GET /v1/compliance-inquiry/getMetadata)
+pub fn r#get_compliance_inquiry_metadata(client: AwsClient, input: GetComplianceInquiryMetadataRequest) -> ModelGetComplianceInquiryMetadataResponse
+    needs { Transport, std.sys.Clock } fails { GetComplianceInquiryMetadataError } {
+    let req = prepare_get_compliance_inquiry_metadata(input)
+    let res = match (try aws_rest_send(client, "artifact", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetComplianceInquiryMetadataResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/report/get
+pub struct GetReportRequest {
+    pub r#report_id: str,
+    pub r#report_version: Option<i64> = .None,
+    pub r#term_token: str,
+}
+
+pub fn prepare_get_report(input: GetReportRequest) -> Request {
+    let path = "/v1/report/get"
+    append_query_param(mut path, "reportId", input.r#report_id)
+    if input.r#report_version is .Some(v) { append_query_param(mut path, "reportVersion", std.json.encode(v)) }
+    append_query_param(mut path, "termToken", input.r#term_token)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetReportError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ServiceQuotaExceededException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws artifact.getReport (GET /v1/report/get)
+pub fn r#get_report(client: AwsClient, input: GetReportRequest) -> ModelGetReportResponse
+    needs { Transport, std.sys.Clock } fails { GetReportError } {
+    let req = prepare_get_report(input)
+    let res = match (try aws_rest_send(client, "artifact", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetReportResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/report/getMetadata
+pub struct GetReportMetadataRequest {
+    pub r#report_id: str,
+    pub r#report_version: Option<i64> = .None,
+}
+
+pub fn prepare_get_report_metadata(input: GetReportMetadataRequest) -> Request {
+    let path = "/v1/report/getMetadata"
+    append_query_param(mut path, "reportId", input.r#report_id)
+    if input.r#report_version is .Some(v) { append_query_param(mut path, "reportVersion", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetReportMetadataError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ServiceQuotaExceededException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws artifact.getReportMetadata (GET /v1/report/getMetadata)
+pub fn r#get_report_metadata(client: AwsClient, input: GetReportMetadataRequest) -> ModelGetReportMetadataResponse
+    needs { Transport, std.sys.Clock } fails { GetReportMetadataError } {
+    let req = prepare_get_report_metadata(input)
+    let res = match (try aws_rest_send(client, "artifact", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetReportMetadataResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/report/getTermForReport
+pub struct GetTermForReportRequest {
+    pub r#report_id: str,
+    pub r#report_version: Option<i64> = .None,
+}
+
+pub fn prepare_get_term_for_report(input: GetTermForReportRequest) -> Request {
+    let path = "/v1/report/getTermForReport"
+    append_query_param(mut path, "reportId", input.r#report_id)
+    if input.r#report_version is .Some(v) { append_query_param(mut path, "reportVersion", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetTermForReportError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ServiceQuotaExceededException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws artifact.getTermForReport (GET /v1/report/getTermForReport)
+pub fn r#get_term_for_report(client: AwsClient, input: GetTermForReportRequest) -> ModelGetTermForReportResponse
+    needs { Transport, std.sys.Clock } fails { GetTermForReportError } {
+    let req = prepare_get_term_for_report(input)
+    let res = match (try aws_rest_send(client, "artifact", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetTermForReportResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/compliance-inquiry/list
+pub struct ListComplianceInquiriesRequest {
+    pub r#max_results: Option<i32> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+pub fn prepare_list_compliance_inquiries(input: ListComplianceInquiriesRequest) -> Request {
+    let path = "/v1/compliance-inquiry/list"
+    if input.r#max_results is .Some(v) { append_query_param(mut path, "maxResults", std.json.encode(v)) }
+    if input.r#next_token is .Some(v) { append_query_param(mut path, "nextToken", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListComplianceInquiriesError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws artifact.listComplianceInquiries (GET /v1/compliance-inquiry/list)
+pub fn r#list_compliance_inquiries(client: AwsClient, input: ListComplianceInquiriesRequest) -> ModelListComplianceInquiriesResponse
+    needs { Transport, std.sys.Clock } fails { ListComplianceInquiriesError } {
+    let req = prepare_list_compliance_inquiries(input)
+    let res = match (try aws_rest_send(client, "artifact", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListComplianceInquiriesResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/compliance-inquiry/listQueries
+pub struct ListComplianceInquiryQueriesRequest {
+    pub r#compliance_inquiry_id: str,
+    pub r#max_results: Option<i32> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+pub fn prepare_list_compliance_inquiry_queries(input: ListComplianceInquiryQueriesRequest) -> Request {
+    let path = "/v1/compliance-inquiry/listQueries"
+    append_query_param(mut path, "complianceInquiryId", input.r#compliance_inquiry_id)
+    if input.r#max_results is .Some(v) { append_query_param(mut path, "maxResults", std.json.encode(v)) }
+    if input.r#next_token is .Some(v) { append_query_param(mut path, "nextToken", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListComplianceInquiryQueriesError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws artifact.listComplianceInquiryQueries (GET /v1/compliance-inquiry/listQueries)
+pub fn r#list_compliance_inquiry_queries(client: AwsClient, input: ListComplianceInquiryQueriesRequest) -> ModelListComplianceInquiryQueriesResponse
+    needs { Transport, std.sys.Clock } fails { ListComplianceInquiryQueriesError } {
+    let req = prepare_list_compliance_inquiry_queries(input)
+    let res = match (try aws_rest_send(client, "artifact", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListComplianceInquiryQueriesResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/customer-agreement/list
+pub struct ListCustomerAgreementsRequest {
+    pub r#max_results: Option<i32> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+pub fn prepare_list_customer_agreements(input: ListCustomerAgreementsRequest) -> Request {
+    let path = "/v1/customer-agreement/list"
+    if input.r#max_results is .Some(v) { append_query_param(mut path, "maxResults", std.json.encode(v)) }
+    if input.r#next_token is .Some(v) { append_query_param(mut path, "nextToken", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListCustomerAgreementsError { AccessDeniedException, InternalServerException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws artifact.listCustomerAgreements (GET /v1/customer-agreement/list)
+pub fn r#list_customer_agreements(client: AwsClient, input: ListCustomerAgreementsRequest) -> ModelListCustomerAgreementsResponse
+    needs { Transport, std.sys.Clock } fails { ListCustomerAgreementsError } {
+    let req = prepare_list_customer_agreements(input)
+    let res = match (try aws_rest_send(client, "artifact", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListCustomerAgreementsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/report/list
+pub struct ListReportsRequest {
+    pub r#max_results: Option<i32> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+pub fn prepare_list_reports(input: ListReportsRequest) -> Request {
+    let path = "/v1/report/list"
+    if input.r#max_results is .Some(v) { append_query_param(mut path, "maxResults", std.json.encode(v)) }
+    if input.r#next_token is .Some(v) { append_query_param(mut path, "nextToken", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListReportsError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ServiceQuotaExceededException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws artifact.listReports (GET /v1/report/list)
+pub fn r#list_reports(client: AwsClient, input: ListReportsRequest) -> ModelListReportsResponse
+    needs { Transport, std.sys.Clock } fails { ListReportsError } {
+    let req = prepare_list_reports(input)
+    let res = match (try aws_rest_send(client, "artifact", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListReportsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/report/listVersions
+pub struct ListReportVersionsRequest {
+    pub r#report_id: str,
+    pub r#max_results: Option<i32> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+pub fn prepare_list_report_versions(input: ListReportVersionsRequest) -> Request {
+    let path = "/v1/report/listVersions"
+    append_query_param(mut path, "reportId", input.r#report_id)
+    if input.r#max_results is .Some(v) { append_query_param(mut path, "maxResults", std.json.encode(v)) }
+    if input.r#next_token is .Some(v) { append_query_param(mut path, "nextToken", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListReportVersionsError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ServiceQuotaExceededException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws artifact.listReportVersions (GET /v1/report/listVersions)
+pub fn r#list_report_versions(client: AwsClient, input: ListReportVersionsRequest) -> ModelListReportVersionsResponse
+    needs { Transport, std.sys.Clock } fails { ListReportVersionsError } {
+    let req = prepare_list_report_versions(input)
+    let res = match (try aws_rest_send(client, "artifact", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListReportVersionsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /tags/{resourceArn}
+pub struct ListTagsForResourceRequest {
+    pub r#resource_arn: str,
+}
+
+pub fn prepare_list_tags_for_resource(input: ListTagsForResourceRequest) -> Request fails { TransportError } {
+    let path = "/tags/{resourceArn}"
+    if input.r#resource_arn.is_empty() { fail .InvalidRequest }
+    path = path.replace("{resourceArn}", escape(input.r#resource_arn))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListTagsForResourceError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws artifact.listTagsForResource (GET /tags/{resourceArn})
+pub fn r#list_tags_for_resource(client: AwsClient, input: ListTagsForResourceRequest) -> ModelListTagsForResourceResponse
+    needs { Transport, std.sys.Clock } fails { ListTagsForResourceError } {
+    let req = match (try prepare_list_tags_for_resource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "artifact", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListTagsForResourceResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /v1/account-settings/put
+pub struct PutAccountSettingsRequest {
+    pub r#notification_subscription_status: Option<ModelNotificationSubscriptionStatus> = .None,
+}
+
+pub fn prepare_put_account_settings(input: PutAccountSettingsRequest) -> Request {
+    let path = "/v1/account-settings/put"
+    let body = "{"
+    if input.r#notification_subscription_status is .Some(v) { add_member(mut body, "notificationSubscriptionStatus", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PutAccountSettingsError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ServiceQuotaExceededException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws artifact.putAccountSettings (PUT /v1/account-settings/put)
+pub fn r#put_account_settings(client: AwsClient, input: PutAccountSettingsRequest) -> ModelPutAccountSettingsResponse
+    needs { Transport, std.sys.Clock } fails { PutAccountSettingsError } {
+    let req = prepare_put_account_settings(input)
+    let res = match (try aws_rest_send(client, "artifact", "PUT", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPutAccountSettingsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /v1/compliance-inquiry/putFeedback
+pub struct PutComplianceInquiryFeedbackRequest {
+    pub r#compliance_inquiry_id: str,
+    pub r#query_identifier: Option<i32> = .None,
+    pub r#rating: ModelFeedbackRating,
+    pub r#response_revision_id: Option<i32> = .None,
+    pub r#reason_codes: Option<Vec<ModelFeedbackReasonCode>> = .None,
+    pub r#comment: Option<str> = .None,
+    pub r#client_token: str,
+}
+
+pub fn prepare_put_compliance_inquiry_feedback(input: PutComplianceInquiryFeedbackRequest) -> Request {
+    let path = "/v1/compliance-inquiry/putFeedback"
+    let body = "{"
+    add_member(mut body, "complianceInquiryId", std.json.encode(input.r#compliance_inquiry_id))
+    if input.r#query_identifier is .Some(v) { add_member(mut body, "queryIdentifier", std.json.encode(v)) }
+    add_member(mut body, "rating", std.json.encode(input.r#rating))
+    if input.r#response_revision_id is .Some(v) { add_member(mut body, "responseRevisionId", std.json.encode(v)) }
+    if input.r#reason_codes is .Some(v) { add_member(mut body, "reasonCodes", std.json.encode(v)) }
+    if input.r#comment is .Some(v) { add_member(mut body, "comment", std.json.encode(v)) }
+    add_member(mut body, "clientToken", std.json.encode(input.r#client_token))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PutComplianceInquiryFeedbackError { AccessDeniedException, ConflictException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws artifact.putComplianceInquiryFeedback (PUT /v1/compliance-inquiry/putFeedback)
+pub fn r#put_compliance_inquiry_feedback(client: AwsClient, input: PutComplianceInquiryFeedbackRequest) -> ModelPutComplianceInquiryFeedbackResponse
+    needs { Transport, std.sys.Clock } fails { PutComplianceInquiryFeedbackError } {
+    let req = prepare_put_compliance_inquiry_feedback(input)
+    let res = match (try aws_rest_send(client, "artifact", "PUT", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPutComplianceInquiryFeedbackResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /tags/{resourceArn}
+pub struct TagResourceRequest {
+    pub r#resource_arn: str,
+    pub r#tags: Map<str, str>,
+}
+
+pub fn prepare_tag_resource(input: TagResourceRequest) -> Request fails { TransportError } {
+    let path = "/tags/{resourceArn}"
+    if input.r#resource_arn.is_empty() { fail .InvalidRequest }
+    path = path.replace("{resourceArn}", escape(input.r#resource_arn))
+    let body = "{"
+    add_member(mut body, "tags", std.json.encode(input.r#tags))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum TagResourceError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws artifact.tagResource (POST /tags/{resourceArn})
+pub fn r#tag_resource(client: AwsClient, input: TagResourceRequest) -> ModelTagResourceResponse
+    needs { Transport, std.sys.Clock } fails { TagResourceError } {
+    let req = match (try prepare_tag_resource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "artifact", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelTagResourceResponse>("{}")? } else { std.json.decode<ModelTagResourceResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /tags/{resourceArn}
+pub struct UntagResourceRequest {
+    pub r#resource_arn: str,
+    pub r#tag_keys: Vec<str>,
+}
+
+pub fn prepare_untag_resource(input: UntagResourceRequest) -> Request fails { TransportError } {
+    let path = "/tags/{resourceArn}"
+    if input.r#resource_arn.is_empty() { fail .InvalidRequest }
+    path = path.replace("{resourceArn}", escape(input.r#resource_arn))
+    for item in input.r#tag_keys { append_query_param(mut path, "tagKeys", item) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UntagResourceError { AccessDeniedException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws artifact.untagResource (DELETE /tags/{resourceArn})
+pub fn r#untag_resource(client: AwsClient, input: UntagResourceRequest) -> ModelUntagResourceResponse
+    needs { Transport, std.sys.Clock } fails { UntagResourceError } {
+    let req = match (try prepare_untag_resource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "artifact", "DELETE", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelUntagResourceResponse>("{}")? } else { std.json.decode<ModelUntagResourceResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

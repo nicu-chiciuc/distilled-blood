@@ -1,0 +1,922 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace netbird.unstable.netbird
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBundleWorkloadRequest {
+    pub r#type: ModelWorkloadType,
+    pub r#parameters: ModelBundleParameters,
+}
+
+impl std.Json for ModelBundleWorkloadRequest {
+    fn absent() -> ModelBundleWorkloadRequest fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBundleWorkloadRequest", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBundleWorkloadRequest fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBundleWorkloadRequest fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBundleWorkloadRequest {
+            r#type: json_required<ModelWorkloadType>(bytes, offsets, depth, "type", start)?,
+            r#parameters: json_required<ModelBundleParameters>(bytes, offsets, depth, "parameters", start)?,
+        }
+    }
+    fn to_json(v: ModelBundleWorkloadRequest, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#parameters, "parameters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelWorkloadType {
+    Bundle,
+    Unknown(str),
+}
+
+pub fn ModelWorkloadType.wire(value: ModelWorkloadType) -> str {
+    match value {
+        .Bundle => "bundle",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelWorkloadType {
+    fn to_json(value: ModelWorkloadType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWorkloadType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelWorkloadType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWorkloadType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWorkloadType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "bundle" => .Bundle,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelBundleParameters {
+    pub r#bundle_for: bool,
+    pub r#bundle_for_time: i32,
+    pub r#log_file_count: i32,
+    pub r#anonymize: bool,
+    pub r#anonymize_level: Option<str> = .None,
+    pub r#upload_url: Option<str> = .None,
+}
+
+impl std.Json for ModelBundleParameters {
+    fn absent() -> ModelBundleParameters fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBundleParameters", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBundleParameters fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBundleParameters fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBundleParameters {
+            r#bundle_for: json_required<bool>(bytes, offsets, depth, "bundle_for", start)?,
+            r#bundle_for_time: json_required<i32>(bytes, offsets, depth, "bundle_for_time", start)?,
+            r#log_file_count: json_required<i32>(bytes, offsets, depth, "log_file_count", start)?,
+            r#anonymize: json_required<bool>(bytes, offsets, depth, "anonymize", start)?,
+            r#anonymize_level: json_optional<str>(bytes, offsets, depth, "anonymize_level")?,
+            r#upload_url: json_optional<str>(bytes, offsets, depth, "upload_url")?,
+        }
+    }
+    fn to_json(v: ModelBundleParameters, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#bundle_for, "bundle_for", mut out, mut at, mut comma)
+        json_write(v.r#bundle_for_time, "bundle_for_time", mut out, mut at, mut comma)
+        json_write(v.r#log_file_count, "log_file_count", mut out, mut at, mut comma)
+        json_write(v.r#anonymize, "anonymize", mut out, mut at, mut comma)
+        json_write_some(v.r#anonymize_level, "anonymize_level", mut out, mut at, mut comma)
+        json_write_some(v.r#upload_url, "upload_url", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelJobResponse {
+    pub r#id: str,
+    pub r#created_at: str,
+    pub r#completed_at: Option<Option<str>> = .None,
+    pub r#triggered_by: str,
+    pub r#status: ModelJobResponseStatus,
+    pub r#failed_reason: Option<Option<str>> = .None,
+    pub r#workload: ModelBundleWorkloadResponse,
+}
+
+impl std.Json for ModelJobResponse {
+    fn absent() -> ModelJobResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelJobResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelJobResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelJobResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelJobResponse {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "created_at", start)?,
+            r#completed_at: json_present<Option<str>>(bytes, offsets, depth, "completed_at")?,
+            r#triggered_by: json_required<str>(bytes, offsets, depth, "triggered_by", start)?,
+            r#status: json_required<ModelJobResponseStatus>(bytes, offsets, depth, "status", start)?,
+            r#failed_reason: json_present<Option<str>>(bytes, offsets, depth, "failed_reason")?,
+            r#workload: json_required<ModelBundleWorkloadResponse>(bytes, offsets, depth, "workload", start)?,
+        }
+    }
+    fn to_json(v: ModelJobResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        json_write_some(v.r#completed_at, "completed_at", mut out, mut at, mut comma)
+        json_write(v.r#triggered_by, "triggered_by", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#failed_reason, "failed_reason", mut out, mut at, mut comma)
+        json_write(v.r#workload, "workload", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelJobResponseStatus {
+    Pending,
+    Succeeded,
+    Failed,
+    Unknown(str),
+}
+
+pub fn ModelJobResponseStatus.wire(value: ModelJobResponseStatus) -> str {
+    match value {
+        .Pending => "pending",
+        .Succeeded => "succeeded",
+        .Failed => "failed",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelJobResponseStatus {
+    fn to_json(value: ModelJobResponseStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelJobResponseStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelJobResponseStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelJobResponseStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelJobResponseStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "pending" => .Pending,
+            "succeeded" => .Succeeded,
+            "failed" => .Failed,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelBundleWorkloadResponse {
+    pub r#type: ModelWorkloadType,
+    pub r#parameters: ModelBundleParameters,
+    pub r#result: ModelBundleResult,
+}
+
+impl std.Json for ModelBundleWorkloadResponse {
+    fn absent() -> ModelBundleWorkloadResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBundleWorkloadResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBundleWorkloadResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBundleWorkloadResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBundleWorkloadResponse {
+            r#type: json_required<ModelWorkloadType>(bytes, offsets, depth, "type", start)?,
+            r#parameters: json_required<ModelBundleParameters>(bytes, offsets, depth, "parameters", start)?,
+            r#result: json_required<ModelBundleResult>(bytes, offsets, depth, "result", start)?,
+        }
+    }
+    fn to_json(v: ModelBundleWorkloadResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#parameters, "parameters", mut out, mut at, mut comma)
+        json_write(v.r#result, "result", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBundleResult {
+    pub r#upload_key: Option<Option<str>> = .None,
+}
+
+impl std.Json for ModelBundleResult {
+    fn absent() -> ModelBundleResult fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBundleResult", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBundleResult fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBundleResult fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBundleResult {
+            r#upload_key: json_present<Option<str>>(bytes, offsets, depth, "upload_key")?,
+        }
+    }
+    fn to_json(v: ModelBundleResult, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#upload_key, "upload_key", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelGetEventNetworkTrafficRequestType {
+    TypeUnknown,
+    TypeStart,
+    TypeEnd,
+    TypeDrop,
+    Unknown(str),
+}
+
+pub fn ModelGetEventNetworkTrafficRequestType.wire(value: ModelGetEventNetworkTrafficRequestType) -> str {
+    match value {
+        .TypeUnknown => "TYPE_UNKNOWN",
+        .TypeStart => "TYPE_START",
+        .TypeEnd => "TYPE_END",
+        .TypeDrop => "TYPE_DROP",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelGetEventNetworkTrafficRequestType {
+    fn to_json(value: ModelGetEventNetworkTrafficRequestType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetEventNetworkTrafficRequestType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelGetEventNetworkTrafficRequestType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetEventNetworkTrafficRequestType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetEventNetworkTrafficRequestType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "TYPE_UNKNOWN" => .TypeUnknown,
+            "TYPE_START" => .TypeStart,
+            "TYPE_END" => .TypeEnd,
+            "TYPE_DROP" => .TypeDrop,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelGetEventNetworkTrafficRequestConnectionType {
+    P2P,
+    Routed,
+    Unknown(str),
+}
+
+pub fn ModelGetEventNetworkTrafficRequestConnectionType.wire(value: ModelGetEventNetworkTrafficRequestConnectionType) -> str {
+    match value {
+        .P2P => "P2P",
+        .Routed => "ROUTED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelGetEventNetworkTrafficRequestConnectionType {
+    fn to_json(value: ModelGetEventNetworkTrafficRequestConnectionType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetEventNetworkTrafficRequestConnectionType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelGetEventNetworkTrafficRequestConnectionType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetEventNetworkTrafficRequestConnectionType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetEventNetworkTrafficRequestConnectionType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "P2P" => .P2P,
+            "ROUTED" => .Routed,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelGetEventNetworkTrafficRequestDirection {
+    Ingress,
+    Egress,
+    DirectionUnknown,
+    Unknown(str),
+}
+
+pub fn ModelGetEventNetworkTrafficRequestDirection.wire(value: ModelGetEventNetworkTrafficRequestDirection) -> str {
+    match value {
+        .Ingress => "INGRESS",
+        .Egress => "EGRESS",
+        .DirectionUnknown => "DIRECTION_UNKNOWN",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelGetEventNetworkTrafficRequestDirection {
+    fn to_json(value: ModelGetEventNetworkTrafficRequestDirection, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetEventNetworkTrafficRequestDirection fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelGetEventNetworkTrafficRequestDirection fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetEventNetworkTrafficRequestDirection", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetEventNetworkTrafficRequestDirection fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "INGRESS" => .Ingress,
+            "EGRESS" => .Egress,
+            "DIRECTION_UNKNOWN" => .DirectionUnknown,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelNetworkTrafficEventsResponse {
+    pub r#data: Vec<ModelNetworkTrafficEvent>,
+    pub r#page: i32,
+    pub r#page_size: i32,
+    pub r#total_records: i32,
+    pub r#total_pages: i32,
+}
+
+impl std.Json for ModelNetworkTrafficEventsResponse {
+    fn absent() -> ModelNetworkTrafficEventsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNetworkTrafficEventsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNetworkTrafficEventsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNetworkTrafficEventsResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNetworkTrafficEventsResponse {
+            r#data: json_required<Vec<ModelNetworkTrafficEvent>>(bytes, offsets, depth, "data", start)?,
+            r#page: json_required<i32>(bytes, offsets, depth, "page", start)?,
+            r#page_size: json_required<i32>(bytes, offsets, depth, "page_size", start)?,
+            r#total_records: json_required<i32>(bytes, offsets, depth, "total_records", start)?,
+            r#total_pages: json_required<i32>(bytes, offsets, depth, "total_pages", start)?,
+        }
+    }
+    fn to_json(v: ModelNetworkTrafficEventsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#data, "data", mut out, mut at, mut comma)
+        json_write(v.r#page, "page", mut out, mut at, mut comma)
+        json_write(v.r#page_size, "page_size", mut out, mut at, mut comma)
+        json_write(v.r#total_records, "total_records", mut out, mut at, mut comma)
+        json_write(v.r#total_pages, "total_pages", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNetworkTrafficEvent {
+    pub r#flow_id: str,
+    pub r#reporter_id: str,
+    pub r#source: ModelNetworkTrafficEndpoint,
+    pub r#destination: ModelNetworkTrafficEndpoint,
+    pub r#user: ModelNetworkTrafficUser,
+    pub r#policy: ModelNetworkTrafficPolicy,
+    pub r#icmp: ModelNetworkTrafficIcmp,
+    pub r#protocol: i32,
+    pub r#direction: str,
+    pub r#rx_bytes: i32,
+    pub r#rx_packets: i32,
+    pub r#tx_bytes: i32,
+    pub r#tx_packets: i32,
+    pub r#num_of_starts: i32,
+    pub r#num_of_ends: i32,
+    pub r#num_of_drops: i32,
+    pub r#window_start: str,
+    pub r#window_end: str,
+    pub r#events: Vec<ModelNetworkTrafficSubEvent>,
+}
+
+impl std.Json for ModelNetworkTrafficEvent {
+    fn absent() -> ModelNetworkTrafficEvent fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNetworkTrafficEvent", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNetworkTrafficEvent fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNetworkTrafficEvent fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNetworkTrafficEvent {
+            r#flow_id: json_required<str>(bytes, offsets, depth, "flow_id", start)?,
+            r#reporter_id: json_required<str>(bytes, offsets, depth, "reporter_id", start)?,
+            r#source: json_required<ModelNetworkTrafficEndpoint>(bytes, offsets, depth, "source", start)?,
+            r#destination: json_required<ModelNetworkTrafficEndpoint>(bytes, offsets, depth, "destination", start)?,
+            r#user: json_required<ModelNetworkTrafficUser>(bytes, offsets, depth, "user", start)?,
+            r#policy: json_required<ModelNetworkTrafficPolicy>(bytes, offsets, depth, "policy", start)?,
+            r#icmp: json_required<ModelNetworkTrafficIcmp>(bytes, offsets, depth, "icmp", start)?,
+            r#protocol: json_required<i32>(bytes, offsets, depth, "protocol", start)?,
+            r#direction: json_required<str>(bytes, offsets, depth, "direction", start)?,
+            r#rx_bytes: json_required<i32>(bytes, offsets, depth, "rx_bytes", start)?,
+            r#rx_packets: json_required<i32>(bytes, offsets, depth, "rx_packets", start)?,
+            r#tx_bytes: json_required<i32>(bytes, offsets, depth, "tx_bytes", start)?,
+            r#tx_packets: json_required<i32>(bytes, offsets, depth, "tx_packets", start)?,
+            r#num_of_starts: json_required<i32>(bytes, offsets, depth, "num_of_starts", start)?,
+            r#num_of_ends: json_required<i32>(bytes, offsets, depth, "num_of_ends", start)?,
+            r#num_of_drops: json_required<i32>(bytes, offsets, depth, "num_of_drops", start)?,
+            r#window_start: json_required<str>(bytes, offsets, depth, "window_start", start)?,
+            r#window_end: json_required<str>(bytes, offsets, depth, "window_end", start)?,
+            r#events: json_required<Vec<ModelNetworkTrafficSubEvent>>(bytes, offsets, depth, "events", start)?,
+        }
+    }
+    fn to_json(v: ModelNetworkTrafficEvent, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#flow_id, "flow_id", mut out, mut at, mut comma)
+        json_write(v.r#reporter_id, "reporter_id", mut out, mut at, mut comma)
+        json_write(v.r#source, "source", mut out, mut at, mut comma)
+        json_write(v.r#destination, "destination", mut out, mut at, mut comma)
+        json_write(v.r#user, "user", mut out, mut at, mut comma)
+        json_write(v.r#policy, "policy", mut out, mut at, mut comma)
+        json_write(v.r#icmp, "icmp", mut out, mut at, mut comma)
+        json_write(v.r#protocol, "protocol", mut out, mut at, mut comma)
+        json_write(v.r#direction, "direction", mut out, mut at, mut comma)
+        json_write(v.r#rx_bytes, "rx_bytes", mut out, mut at, mut comma)
+        json_write(v.r#rx_packets, "rx_packets", mut out, mut at, mut comma)
+        json_write(v.r#tx_bytes, "tx_bytes", mut out, mut at, mut comma)
+        json_write(v.r#tx_packets, "tx_packets", mut out, mut at, mut comma)
+        json_write(v.r#num_of_starts, "num_of_starts", mut out, mut at, mut comma)
+        json_write(v.r#num_of_ends, "num_of_ends", mut out, mut at, mut comma)
+        json_write(v.r#num_of_drops, "num_of_drops", mut out, mut at, mut comma)
+        json_write(v.r#window_start, "window_start", mut out, mut at, mut comma)
+        json_write(v.r#window_end, "window_end", mut out, mut at, mut comma)
+        json_write(v.r#events, "events", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNetworkTrafficEndpoint {
+    pub r#id: str,
+    pub r#type: str,
+    pub r#name: str,
+    pub r#geo_location: ModelNetworkTrafficLocation,
+    pub r#os: Option<str>,
+    pub r#address: str,
+    pub r#dns_label: Option<str>,
+}
+
+impl std.Json for ModelNetworkTrafficEndpoint {
+    fn absent() -> ModelNetworkTrafficEndpoint fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNetworkTrafficEndpoint", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNetworkTrafficEndpoint fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNetworkTrafficEndpoint fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNetworkTrafficEndpoint {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#type: json_required<str>(bytes, offsets, depth, "type", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#geo_location: json_required<ModelNetworkTrafficLocation>(bytes, offsets, depth, "geo_location", start)?,
+            r#os: json_required<Option<str>>(bytes, offsets, depth, "os", start)?,
+            r#address: json_required<str>(bytes, offsets, depth, "address", start)?,
+            r#dns_label: json_required<Option<str>>(bytes, offsets, depth, "dns_label", start)?,
+        }
+    }
+    fn to_json(v: ModelNetworkTrafficEndpoint, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#geo_location, "geo_location", mut out, mut at, mut comma)
+        json_write(v.r#os, "os", mut out, mut at, mut comma)
+        json_write(v.r#address, "address", mut out, mut at, mut comma)
+        json_write(v.r#dns_label, "dns_label", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNetworkTrafficLocation {
+    pub r#city_name: str,
+    pub r#country_code: str,
+}
+
+impl std.Json for ModelNetworkTrafficLocation {
+    fn absent() -> ModelNetworkTrafficLocation fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNetworkTrafficLocation", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNetworkTrafficLocation fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNetworkTrafficLocation fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNetworkTrafficLocation {
+            r#city_name: json_required<str>(bytes, offsets, depth, "city_name", start)?,
+            r#country_code: json_required<str>(bytes, offsets, depth, "country_code", start)?,
+        }
+    }
+    fn to_json(v: ModelNetworkTrafficLocation, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#city_name, "city_name", mut out, mut at, mut comma)
+        json_write(v.r#country_code, "country_code", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNetworkTrafficUser {
+    pub r#id: str,
+    pub r#email: str,
+    pub r#name: str,
+}
+
+impl std.Json for ModelNetworkTrafficUser {
+    fn absent() -> ModelNetworkTrafficUser fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNetworkTrafficUser", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNetworkTrafficUser fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNetworkTrafficUser fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNetworkTrafficUser {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#email: json_required<str>(bytes, offsets, depth, "email", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+        }
+    }
+    fn to_json(v: ModelNetworkTrafficUser, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#email, "email", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNetworkTrafficPolicy {
+    pub r#id: str,
+    pub r#name: str,
+}
+
+impl std.Json for ModelNetworkTrafficPolicy {
+    fn absent() -> ModelNetworkTrafficPolicy fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNetworkTrafficPolicy", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNetworkTrafficPolicy fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNetworkTrafficPolicy fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNetworkTrafficPolicy {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+        }
+    }
+    fn to_json(v: ModelNetworkTrafficPolicy, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNetworkTrafficIcmp {
+    pub r#type: i32,
+    pub r#code: i32,
+}
+
+impl std.Json for ModelNetworkTrafficIcmp {
+    fn absent() -> ModelNetworkTrafficIcmp fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNetworkTrafficIcmp", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNetworkTrafficIcmp fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNetworkTrafficIcmp fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNetworkTrafficIcmp {
+            r#type: json_required<i32>(bytes, offsets, depth, "type", start)?,
+            r#code: json_required<i32>(bytes, offsets, depth, "code", start)?,
+        }
+    }
+    fn to_json(v: ModelNetworkTrafficIcmp, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#code, "code", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNetworkTrafficSubEvent {
+    pub r#type: str,
+    pub r#timestamp: str,
+}
+
+impl std.Json for ModelNetworkTrafficSubEvent {
+    fn absent() -> ModelNetworkTrafficSubEvent fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNetworkTrafficSubEvent", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNetworkTrafficSubEvent fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNetworkTrafficSubEvent fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNetworkTrafficSubEvent {
+            r#type: json_required<str>(bytes, offsets, depth, "type", start)?,
+            r#timestamp: json_required<str>(bytes, offsets, depth, "timestamp", start)?,
+        }
+    }
+    fn to_json(v: ModelNetworkTrafficSubEvent, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#timestamp, "timestamp", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /api/peers/{peerId}/jobs
+pub struct CreatePeerJobRequest {
+    pub r#peer_id: str,
+    pub r#workload: ModelBundleWorkloadRequest,
+}
+
+pub fn prepare_create_peer_job(input: CreatePeerJobRequest) -> Request fails { TransportError } {
+    let path = "/api/peers/{peerId}/jobs"
+    if input.r#peer_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{peerId}", escape(input.r#peer_id))
+    let body = "{"
+    add_member(mut body, "workload", std.json.encode(input.r#workload))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreatePeerJobError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// netbird netbird.createPeerJob (POST /api/peers/{peerId}/jobs)
+pub fn r#create_peer_job(client: Client, input: CreatePeerJobRequest) -> ModelJobResponse
+    needs { Transport } fails { CreatePeerJobError } {
+    let req = match (try prepare_create_peer_job(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelJobResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/events/network-traffic
+pub struct GetEventNetworkTrafficRequest {
+    pub r#page: Option<i32> = .None,
+    pub r#page_size: Option<i32> = .None,
+    pub r#user_id: Option<str> = .None,
+    pub r#reporter_id: Option<str> = .None,
+    pub r#source_id: Option<str> = .None,
+    pub r#destination_id: Option<str> = .None,
+    pub r#protocol: Option<i32> = .None,
+    pub r#type: Option<ModelGetEventNetworkTrafficRequestType> = .None,
+    pub r#connection_type: Option<ModelGetEventNetworkTrafficRequestConnectionType> = .None,
+    pub r#direction: Option<ModelGetEventNetworkTrafficRequestDirection> = .None,
+    pub r#search: Option<str> = .None,
+    pub r#start_date: Option<str> = .None,
+    pub r#end_date: Option<str> = .None,
+}
+
+pub fn prepare_get_event_network_traffic(input: GetEventNetworkTrafficRequest) -> Request {
+    let path = "/api/events/network-traffic"
+    if input.r#page is .Some(v) { append_query_param(mut path, "page", std.json.encode(v)) }
+    if input.r#page_size is .Some(v) { append_query_param(mut path, "page_size", std.json.encode(v)) }
+    if input.r#user_id is .Some(v) { append_query_param(mut path, "user_id", v) }
+    if input.r#reporter_id is .Some(v) { append_query_param(mut path, "reporter_id", v) }
+    if input.r#source_id is .Some(v) { append_query_param(mut path, "source_id", v) }
+    if input.r#destination_id is .Some(v) { append_query_param(mut path, "destination_id", v) }
+    if input.r#protocol is .Some(v) { append_query_param(mut path, "protocol", std.json.encode(v)) }
+    if input.r#type is .Some(v) { append_query_param(mut path, "type", ModelGetEventNetworkTrafficRequestType.wire(v)) }
+    if input.r#connection_type is .Some(v) { append_query_param(mut path, "connection_type", ModelGetEventNetworkTrafficRequestConnectionType.wire(v)) }
+    if input.r#direction is .Some(v) { append_query_param(mut path, "direction", ModelGetEventNetworkTrafficRequestDirection.wire(v)) }
+    if input.r#search is .Some(v) { append_query_param(mut path, "search", v) }
+    if input.r#start_date is .Some(v) { append_query_param(mut path, "start_date", v) }
+    if input.r#end_date is .Some(v) { append_query_param(mut path, "end_date", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetEventNetworkTrafficError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// netbird netbird.getEventNetworkTraffic (GET /api/events/network-traffic)
+pub fn r#get_event_network_traffic(client: Client, input: GetEventNetworkTrafficRequest) -> ModelNetworkTrafficEventsResponse
+    needs { Transport } fails { GetEventNetworkTrafficError } {
+    let req = prepare_get_event_network_traffic(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelNetworkTrafficEventsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/peers/{peerId}/jobs/{jobId}
+pub struct GetPeerJobRequest {
+    pub r#peer_id: str,
+    pub r#job_id: str,
+}
+
+pub fn prepare_get_peer_job(input: GetPeerJobRequest) -> Request fails { TransportError } {
+    let path = "/api/peers/{peerId}/jobs/{jobId}"
+    if input.r#peer_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{peerId}", escape(input.r#peer_id))
+    if input.r#job_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{jobId}", escape(input.r#job_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetPeerJobError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// netbird netbird.getPeerJob (GET /api/peers/{peerId}/jobs/{jobId})
+pub fn r#get_peer_job(client: Client, input: GetPeerJobRequest) -> ModelJobResponse
+    needs { Transport } fails { GetPeerJobError } {
+    let req = match (try prepare_get_peer_job(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelJobResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/peers/{peerId}/jobs
+pub struct ListPeerJobsRequest {
+    pub r#peer_id: str,
+}
+
+pub fn prepare_list_peer_jobs(input: ListPeerJobsRequest) -> Request fails { TransportError } {
+    let path = "/api/peers/{peerId}/jobs"
+    if input.r#peer_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{peerId}", escape(input.r#peer_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListPeerJobsError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// netbird netbird.listPeerJobs (GET /api/peers/{peerId}/jobs)
+pub fn r#list_peer_jobs(client: Client, input: ListPeerJobsRequest) -> Vec<ModelJobResponse>
+    needs { Transport } fails { ListPeerJobsError } {
+    let req = match (try prepare_list_peer_jobs(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<Vec<ModelJobResponse>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

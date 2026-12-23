@@ -1,0 +1,792 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace s2.basins
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBasinConfig {
+    pub r#create_stream_on_append: Option<bool> = .None,
+    pub r#create_stream_on_read: Option<bool> = .None,
+    pub r#default_stream_config: Option<Option<ModelStreamConfig>> = .None,
+    pub r#stream_cipher: Option<Option<ModelEncryptionAlgorithm>> = .None,
+}
+
+impl std.Json for ModelBasinConfig {
+    fn absent() -> ModelBasinConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBasinConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBasinConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBasinConfig fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBasinConfig {
+            r#create_stream_on_append: json_optional<bool>(bytes, offsets, depth, "create_stream_on_append")?,
+            r#create_stream_on_read: json_optional<bool>(bytes, offsets, depth, "create_stream_on_read")?,
+            r#default_stream_config: json_present<Option<ModelStreamConfig>>(bytes, offsets, depth, "default_stream_config")?,
+            r#stream_cipher: json_present<Option<ModelEncryptionAlgorithm>>(bytes, offsets, depth, "stream_cipher")?,
+        }
+    }
+    fn to_json(v: ModelBasinConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#create_stream_on_append, "create_stream_on_append", mut out, mut at, mut comma)
+        json_write_some(v.r#create_stream_on_read, "create_stream_on_read", mut out, mut at, mut comma)
+        json_write_some(v.r#default_stream_config, "default_stream_config", mut out, mut at, mut comma)
+        json_write_some(v.r#stream_cipher, "stream_cipher", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelStreamConfig {
+    pub r#delete_on_empty: Option<Option<ModelDeleteOnEmptyConfig>> = .None,
+    pub r#retention_policy: Option<Option<ModelRetentionPolicy>> = .None,
+    pub r#storage_class: Option<Option<str>> = .None,
+    pub r#timestamping: Option<Option<ModelTimestampingConfig>> = .None,
+}
+
+impl std.Json for ModelStreamConfig {
+    fn absent() -> ModelStreamConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelStreamConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelStreamConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelStreamConfig fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelStreamConfig {
+            r#delete_on_empty: json_present<Option<ModelDeleteOnEmptyConfig>>(bytes, offsets, depth, "delete_on_empty")?,
+            r#retention_policy: json_present<Option<ModelRetentionPolicy>>(bytes, offsets, depth, "retention_policy")?,
+            r#storage_class: json_present<Option<str>>(bytes, offsets, depth, "storage_class")?,
+            r#timestamping: json_present<Option<ModelTimestampingConfig>>(bytes, offsets, depth, "timestamping")?,
+        }
+    }
+    fn to_json(v: ModelStreamConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#delete_on_empty, "delete_on_empty", mut out, mut at, mut comma)
+        json_write_some(v.r#retention_policy, "retention_policy", mut out, mut at, mut comma)
+        json_write_some(v.r#storage_class, "storage_class", mut out, mut at, mut comma)
+        json_write_some(v.r#timestamping, "timestamping", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteOnEmptyConfig {
+    pub r#min_age_secs: Option<i32> = .None,
+}
+
+impl std.Json for ModelDeleteOnEmptyConfig {
+    fn absent() -> ModelDeleteOnEmptyConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteOnEmptyConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteOnEmptyConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteOnEmptyConfig fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteOnEmptyConfig {
+            r#min_age_secs: json_optional<i32>(bytes, offsets, depth, "min_age_secs")?,
+        }
+    }
+    fn to_json(v: ModelDeleteOnEmptyConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#min_age_secs, "min_age_secs", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelRetentionPolicy {
+    Case0(ModelRetentionPolicyCase0),
+    Case1(ModelRetentionPolicyCase1),
+}
+
+impl std.Json for ModelRetentionPolicy {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRetentionPolicy", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Case0(v) => std.Json.to_json(v, mut out, mut at),
+            .Case1(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelRetentionPolicy>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let chosen_0: Option<ModelRetentionPolicy> = .None
+            if (try c.decode<ModelRetentionPolicyCase0>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelRetentionPolicy", found: .Other } }
+                chosen_0 = .Some(.Case0(move v))
+            }
+            if (try c.decode<ModelRetentionPolicyCase1>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelRetentionPolicy", found: .Other } }
+                chosen_0 = .Some(.Case1(move v))
+            }
+            if move chosen_0 is .Some(v) { at = end; return move v }
+        }
+        fail std.json.Bad { at, expected: "ModelRetentionPolicy", found: .Other }
+    }
+}
+
+pub struct ModelRetentionPolicyCase0 {
+    pub r#age: i32,
+}
+
+impl std.Json for ModelRetentionPolicyCase0 {
+    fn absent() -> ModelRetentionPolicyCase0 fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRetentionPolicyCase0", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRetentionPolicyCase0 fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRetentionPolicyCase0 fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelRetentionPolicyCase0 {
+            r#age: json_required<i32>(bytes, offsets, depth, "age", start)?,
+        }
+    }
+    fn to_json(v: ModelRetentionPolicyCase0, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#age, "age", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelRetentionPolicyCase1 {
+    pub r#infinite: std.json.Value,
+}
+
+impl std.Json for ModelRetentionPolicyCase1 {
+    fn absent() -> ModelRetentionPolicyCase1 fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRetentionPolicyCase1", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRetentionPolicyCase1 fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRetentionPolicyCase1 fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelRetentionPolicyCase1 {
+            r#infinite: json_required<std.json.Value>(bytes, offsets, depth, "infinite", start)?,
+        }
+    }
+    fn to_json(v: ModelRetentionPolicyCase1, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#infinite, "infinite", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTimestampingConfig {
+    pub r#mode: Option<Option<ModelTimestampingMode>> = .None,
+    pub r#uncapped: Option<Option<bool>> = .None,
+}
+
+impl std.Json for ModelTimestampingConfig {
+    fn absent() -> ModelTimestampingConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTimestampingConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTimestampingConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTimestampingConfig fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTimestampingConfig {
+            r#mode: json_present<Option<ModelTimestampingMode>>(bytes, offsets, depth, "mode")?,
+            r#uncapped: json_present<Option<bool>>(bytes, offsets, depth, "uncapped")?,
+        }
+    }
+    fn to_json(v: ModelTimestampingConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#mode, "mode", mut out, mut at, mut comma)
+        json_write_some(v.r#uncapped, "uncapped", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelTimestampingMode {
+    ClientPrefer,
+    ClientRequire,
+    Arrival,
+    Unknown(str),
+}
+
+pub fn ModelTimestampingMode.wire(value: ModelTimestampingMode) -> str {
+    match value {
+        .ClientPrefer => "client-prefer",
+        .ClientRequire => "client-require",
+        .Arrival => "arrival",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelTimestampingMode {
+    fn to_json(value: ModelTimestampingMode, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTimestampingMode fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelTimestampingMode fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTimestampingMode", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTimestampingMode fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "client-prefer" => .ClientPrefer,
+            "client-require" => .ClientRequire,
+            "arrival" => .Arrival,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelEncryptionAlgorithm {
+    Aegis256,
+    Aes256Gcm,
+    Unknown(str),
+}
+
+pub fn ModelEncryptionAlgorithm.wire(value: ModelEncryptionAlgorithm) -> str {
+    match value {
+        .Aegis256 => "aegis-256",
+        .Aes256Gcm => "aes-256-gcm",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelEncryptionAlgorithm {
+    fn to_json(value: ModelEncryptionAlgorithm, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEncryptionAlgorithm fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelEncryptionAlgorithm fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEncryptionAlgorithm", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEncryptionAlgorithm fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "aegis-256" => .Aegis256,
+            "aes-256-gcm" => .Aes256Gcm,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelBasinInfo {
+    pub r#created_at: str,
+    pub r#deleted_at: Option<Option<str>> = .None,
+    pub r#location: Option<Option<str>> = .None,
+    pub r#name: str,
+}
+
+impl std.Json for ModelBasinInfo {
+    fn absent() -> ModelBasinInfo fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBasinInfo", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBasinInfo fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBasinInfo fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBasinInfo {
+            r#created_at: json_required<str>(bytes, offsets, depth, "created_at", start)?,
+            r#deleted_at: json_present<Option<str>>(bytes, offsets, depth, "deleted_at")?,
+            r#location: json_present<Option<str>>(bytes, offsets, depth, "location")?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+        }
+    }
+    fn to_json(v: ModelBasinInfo, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        json_write_some(v.r#deleted_at, "deleted_at", mut out, mut at, mut comma)
+        json_write_some(v.r#location, "location", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteBasinResponse {
+}
+
+impl std.Json for ModelDeleteBasinResponse {
+    fn absent() -> ModelDeleteBasinResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteBasinResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteBasinResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteBasinResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteBasinResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteBasinResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEnsureBasinRequest {
+    pub r#config: Option<Option<ModelBasinConfig>> = .None,
+    pub r#location: Option<Option<str>> = .None,
+}
+
+impl std.Json for ModelEnsureBasinRequest {
+    fn absent() -> ModelEnsureBasinRequest fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnsureBasinRequest", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnsureBasinRequest fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnsureBasinRequest fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEnsureBasinRequest {
+            r#config: json_present<Option<ModelBasinConfig>>(bytes, offsets, depth, "config")?,
+            r#location: json_present<Option<str>>(bytes, offsets, depth, "location")?,
+        }
+    }
+    fn to_json(v: ModelEnsureBasinRequest, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#config, "config", mut out, mut at, mut comma)
+        json_write_some(v.r#location, "location", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListBasinsResponse {
+    pub r#basins: Vec<ModelBasinInfo>,
+    pub r#has_more: bool,
+}
+
+impl std.Json for ModelListBasinsResponse {
+    fn absent() -> ModelListBasinsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListBasinsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListBasinsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListBasinsResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListBasinsResponse {
+            r#basins: json_required<Vec<ModelBasinInfo>>(bytes, offsets, depth, "basins", start)?,
+            r#has_more: json_required<bool>(bytes, offsets, depth, "has_more", start)?,
+        }
+    }
+    fn to_json(v: ModelListBasinsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#basins, "basins", mut out, mut at, mut comma)
+        json_write(v.r#has_more, "has_more", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelStreamReconfiguration {
+    pub r#delete_on_empty: Option<Option<ModelDeleteOnEmptyReconfiguration>> = .None,
+    pub r#retention_policy: Option<Option<ModelRetentionPolicy>> = .None,
+    pub r#storage_class: Option<Option<str>> = .None,
+    pub r#timestamping: Option<Option<ModelTimestampingReconfiguration>> = .None,
+}
+
+impl std.Json for ModelStreamReconfiguration {
+    fn absent() -> ModelStreamReconfiguration fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelStreamReconfiguration", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelStreamReconfiguration fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelStreamReconfiguration fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelStreamReconfiguration {
+            r#delete_on_empty: json_present<Option<ModelDeleteOnEmptyReconfiguration>>(bytes, offsets, depth, "delete_on_empty")?,
+            r#retention_policy: json_present<Option<ModelRetentionPolicy>>(bytes, offsets, depth, "retention_policy")?,
+            r#storage_class: json_present<Option<str>>(bytes, offsets, depth, "storage_class")?,
+            r#timestamping: json_present<Option<ModelTimestampingReconfiguration>>(bytes, offsets, depth, "timestamping")?,
+        }
+    }
+    fn to_json(v: ModelStreamReconfiguration, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#delete_on_empty, "delete_on_empty", mut out, mut at, mut comma)
+        json_write_some(v.r#retention_policy, "retention_policy", mut out, mut at, mut comma)
+        json_write_some(v.r#storage_class, "storage_class", mut out, mut at, mut comma)
+        json_write_some(v.r#timestamping, "timestamping", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteOnEmptyReconfiguration {
+    pub r#min_age_secs: Option<Option<i32>> = .None,
+}
+
+impl std.Json for ModelDeleteOnEmptyReconfiguration {
+    fn absent() -> ModelDeleteOnEmptyReconfiguration fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteOnEmptyReconfiguration", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteOnEmptyReconfiguration fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteOnEmptyReconfiguration fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteOnEmptyReconfiguration {
+            r#min_age_secs: json_present<Option<i32>>(bytes, offsets, depth, "min_age_secs")?,
+        }
+    }
+    fn to_json(v: ModelDeleteOnEmptyReconfiguration, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#min_age_secs, "min_age_secs", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTimestampingReconfiguration {
+    pub r#mode: Option<Option<ModelTimestampingMode>> = .None,
+    pub r#uncapped: Option<Option<bool>> = .None,
+}
+
+impl std.Json for ModelTimestampingReconfiguration {
+    fn absent() -> ModelTimestampingReconfiguration fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTimestampingReconfiguration", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTimestampingReconfiguration fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTimestampingReconfiguration fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTimestampingReconfiguration {
+            r#mode: json_present<Option<ModelTimestampingMode>>(bytes, offsets, depth, "mode")?,
+            r#uncapped: json_present<Option<bool>>(bytes, offsets, depth, "uncapped")?,
+        }
+    }
+    fn to_json(v: ModelTimestampingReconfiguration, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#mode, "mode", mut out, mut at, mut comma)
+        json_write_some(v.r#uncapped, "uncapped", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /basins
+pub struct CreateBasinRequest {
+    pub r#s2_request_token: Option<str> = .None,
+    pub r#basin: str,
+    pub r#config: Option<Option<ModelBasinConfig>> = .None,
+    pub r#location: Option<Option<str>> = .None,
+}
+
+pub fn prepare_create_basin(input: CreateBasinRequest) -> Request {
+    let path = "/basins"
+    let headers: Vec<Header> = []
+    if input.r#s2_request_token is .Some(v) { headers.push(Header { name: "s2-request-token", value: v.clone() }) }
+    let body = "{"
+    add_member(mut body, "basin", std.json.encode(input.r#basin))
+    if input.r#config is .Some(v) { add_member(mut body, "config", std.json.encode(v)) }
+    if input.r#location is .Some(v) { add_member(mut body, "location", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum CreateBasinError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// s2 basins.createBasin (POST /basins)
+pub fn r#create_basin(client: Client, input: CreateBasinRequest) -> ModelBasinInfo
+    needs { Transport } fails { CreateBasinError } {
+    let req = prepare_create_basin(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBasinInfo>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /basins/{basin}
+pub struct DeleteBasinRequest {
+    pub r#basin: str,
+}
+
+pub fn prepare_delete_basin(input: DeleteBasinRequest) -> Request fails { TransportError } {
+    let path = "/basins/{basin}"
+    if input.r#basin.is_empty() { fail .InvalidRequest }
+    path = path.replace("{basin}", escape(input.r#basin))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteBasinError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// s2 basins.deleteBasin (DELETE /basins/{basin})
+pub fn r#delete_basin(client: Client, input: DeleteBasinRequest) -> ModelDeleteBasinResponse
+    needs { Transport } fails { DeleteBasinError } {
+    let req = match (try prepare_delete_basin(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteBasinResponse>("{}")? } else { std.json.decode<ModelDeleteBasinResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /basins/{basin}
+pub struct EnsureBasinRequest {
+    pub r#basin: str,
+    pub r#body: Option<Option<ModelEnsureBasinRequest>> = .None,
+}
+
+pub fn prepare_ensure_basin(input: EnsureBasinRequest) -> Request fails { TransportError } {
+    let path = "/basins/{basin}"
+    if input.r#basin.is_empty() { fail .InvalidRequest }
+    path = path.replace("{basin}", escape(input.r#basin))
+    let body = if input.r#body is .Some(v) { std.json.encode(v) } else { "" }
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum EnsureBasinError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// s2 basins.ensureBasin (PUT /basins/{basin})
+pub fn r#ensure_basin(client: Client, input: EnsureBasinRequest) -> ModelBasinInfo
+    needs { Transport } fails { EnsureBasinError } {
+    let req = match (try prepare_ensure_basin(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBasinInfo>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /basins/{basin}
+pub struct GetBasinConfigRequest {
+    pub r#basin: str,
+}
+
+pub fn prepare_get_basin_config(input: GetBasinConfigRequest) -> Request fails { TransportError } {
+    let path = "/basins/{basin}"
+    if input.r#basin.is_empty() { fail .InvalidRequest }
+    path = path.replace("{basin}", escape(input.r#basin))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetBasinConfigError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// s2 basins.getBasinConfig (GET /basins/{basin})
+pub fn r#get_basin_config(client: Client, input: GetBasinConfigRequest) -> ModelBasinConfig
+    needs { Transport } fails { GetBasinConfigError } {
+    let req = match (try prepare_get_basin_config(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBasinConfig>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /basins
+pub struct ListBasinsRequest {
+    pub r#prefix: Option<str> = .None,
+    pub r#start_after: Option<str> = .None,
+    pub r#limit: Option<i32> = .None,
+}
+
+pub fn prepare_list_basins(input: ListBasinsRequest) -> Request {
+    let path = "/basins"
+    if input.r#prefix is .Some(v) { append_query_param(mut path, "prefix", v) }
+    if input.r#start_after is .Some(v) { append_query_param(mut path, "start_after", v) }
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListBasinsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// s2 basins.listBasins (GET /basins)
+pub fn r#list_basins(client: Client, input: ListBasinsRequest) -> ModelListBasinsResponse
+    needs { Transport } fails { ListBasinsError } {
+    let req = prepare_list_basins(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListBasinsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /basins/{basin}
+pub struct ReconfigureBasinRequest {
+    pub r#basin: str,
+    pub r#create_stream_on_append: Option<Option<bool>> = .None,
+    pub r#create_stream_on_read: Option<Option<bool>> = .None,
+    pub r#default_stream_config: Option<Option<ModelStreamReconfiguration>> = .None,
+    pub r#stream_cipher: Option<Option<ModelEncryptionAlgorithm>> = .None,
+}
+
+pub fn prepare_reconfigure_basin(input: ReconfigureBasinRequest) -> Request fails { TransportError } {
+    let path = "/basins/{basin}"
+    if input.r#basin.is_empty() { fail .InvalidRequest }
+    path = path.replace("{basin}", escape(input.r#basin))
+    let body = "{"
+    if input.r#create_stream_on_append is .Some(v) { add_member(mut body, "create_stream_on_append", std.json.encode(v)) }
+    if input.r#create_stream_on_read is .Some(v) { add_member(mut body, "create_stream_on_read", std.json.encode(v)) }
+    if input.r#default_stream_config is .Some(v) { add_member(mut body, "default_stream_config", std.json.encode(v)) }
+    if input.r#stream_cipher is .Some(v) { add_member(mut body, "stream_cipher", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ReconfigureBasinError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// s2 basins.reconfigureBasin (PATCH /basins/{basin})
+pub fn r#reconfigure_basin(client: Client, input: ReconfigureBasinRequest) -> ModelBasinConfig
+    needs { Transport } fails { ReconfigureBasinError } {
+    let req = match (try prepare_reconfigure_basin(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBasinConfig>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { structCode, structRuntime, type StructField } from "../src/struct.ts";
-import { cache } from "../src/upstream.ts";
+import { structCode, structRuntime, type StructField } from "../generator/struct.ts";
+import { cache } from "../generator/upstream.ts";
 import { fixtures } from "./blood.ts";
 
 const blood = resolve(process.env.BLOOD_BIN ?? join(cache, "blood/blood"));

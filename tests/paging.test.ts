@@ -1,10 +1,10 @@
 import { test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { render, writePackage, blood } from "../src/generate.ts";
-import { cache } from "../src/upstream.ts";
+import { render, writePackage, blood } from "../generator/generate.ts";
+import { cache } from "../generator/upstream.ts";
 import { fixtures } from "./blood.ts";
-import type { Model } from "../src/model.ts";
+import type { Model } from "../generator/model.ts";
 
 test.skipIf(!existsSync(blood))(
   "a continuation stays inside the configured endpoint, preserves an explicit version and ignores other arguments",

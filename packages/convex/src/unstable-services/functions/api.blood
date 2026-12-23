@@ -1,0 +1,2576 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace convex.unstable.functions
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAppDefinitionConfig {
+    pub r#definition: Option<Option<ModelModuleConfig>> = .None,
+    pub r#dependencies: Vec<str>,
+    pub r#schema: Option<Option<ModelModuleConfig>> = .None,
+    pub r#changed_modules: Vec<ModelModuleConfig>,
+    pub r#unchanged_module_hashes: Option<Vec<ModelModuleHashConfig>> = .None,
+    pub r#udf_server_version: str,
+}
+
+impl std.Json for ModelAppDefinitionConfig {
+    fn absent() -> ModelAppDefinitionConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAppDefinitionConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAppDefinitionConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAppDefinitionConfig fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAppDefinitionConfig {
+            r#definition: json_present<Option<ModelModuleConfig>>(bytes, offsets, depth, "definition")?,
+            r#dependencies: json_required<Vec<str>>(bytes, offsets, depth, "dependencies", start)?,
+            r#schema: json_present<Option<ModelModuleConfig>>(bytes, offsets, depth, "schema")?,
+            r#changed_modules: json_required<Vec<ModelModuleConfig>>(bytes, offsets, depth, "changedModules", start)?,
+            r#unchanged_module_hashes: json_optional<Vec<ModelModuleHashConfig>>(bytes, offsets, depth, "unchangedModuleHashes")?,
+            r#udf_server_version: json_required<str>(bytes, offsets, depth, "udfServerVersion", start)?,
+        }
+    }
+    fn to_json(v: ModelAppDefinitionConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#definition, "definition", mut out, mut at, mut comma)
+        json_write(v.r#dependencies, "dependencies", mut out, mut at, mut comma)
+        json_write_some(v.r#schema, "schema", mut out, mut at, mut comma)
+        json_write(v.r#changed_modules, "changedModules", mut out, mut at, mut comma)
+        json_write_some(v.r#unchanged_module_hashes, "unchangedModuleHashes", mut out, mut at, mut comma)
+        json_write(v.r#udf_server_version, "udfServerVersion", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelModuleConfig {
+    pub r#path: str,
+    pub r#source: str,
+    pub r#source_map: Option<Option<str>> = .None,
+    pub r#environment: Option<Option<ModelModuleEnvironment>> = .None,
+}
+
+impl std.Json for ModelModuleConfig {
+    fn absent() -> ModelModuleConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelModuleConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelModuleConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelModuleConfig fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelModuleConfig {
+            r#path: json_required<str>(bytes, offsets, depth, "path", start)?,
+            r#source: json_required<str>(bytes, offsets, depth, "source", start)?,
+            r#source_map: json_present<Option<str>>(bytes, offsets, depth, "sourceMap")?,
+            r#environment: json_present<Option<ModelModuleEnvironment>>(bytes, offsets, depth, "environment")?,
+        }
+    }
+    fn to_json(v: ModelModuleConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#path, "path", mut out, mut at, mut comma)
+        json_write(v.r#source, "source", mut out, mut at, mut comma)
+        json_write_some(v.r#source_map, "sourceMap", mut out, mut at, mut comma)
+        json_write_some(v.r#environment, "environment", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelModuleEnvironment {
+    Isolate,
+    Node,
+    Unknown(str),
+}
+
+pub fn ModelModuleEnvironment.wire(value: ModelModuleEnvironment) -> str {
+    match value {
+        .Isolate => "isolate",
+        .Node => "node",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelModuleEnvironment {
+    fn to_json(value: ModelModuleEnvironment, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelModuleEnvironment fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelModuleEnvironment fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelModuleEnvironment", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelModuleEnvironment fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "isolate" => .Isolate,
+            "node" => .Node,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelModuleHashConfig {
+    pub r#path: str,
+    pub r#environment: Option<Option<ModelModuleEnvironment>> = .None,
+    pub r#sha256: str,
+}
+
+impl std.Json for ModelModuleHashConfig {
+    fn absent() -> ModelModuleHashConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelModuleHashConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelModuleHashConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelModuleHashConfig fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelModuleHashConfig {
+            r#path: json_required<str>(bytes, offsets, depth, "path", start)?,
+            r#environment: json_present<Option<ModelModuleEnvironment>>(bytes, offsets, depth, "environment")?,
+            r#sha256: json_required<str>(bytes, offsets, depth, "sha256", start)?,
+        }
+    }
+    fn to_json(v: ModelModuleHashConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#path, "path", mut out, mut at, mut comma)
+        json_write_some(v.r#environment, "environment", mut out, mut at, mut comma)
+        json_write(v.r#sha256, "sha256", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelComponentDefinitionConfig {
+    pub r#definition_path: str,
+    pub r#definition: ModelModuleConfig,
+    pub r#dependencies: Vec<str>,
+    pub r#schema: Option<Option<ModelModuleConfig>> = .None,
+    pub r#functions: Vec<ModelModuleConfig>,
+    pub r#udf_server_version: str,
+}
+
+impl std.Json for ModelComponentDefinitionConfig {
+    fn absent() -> ModelComponentDefinitionConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelComponentDefinitionConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelComponentDefinitionConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelComponentDefinitionConfig fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelComponentDefinitionConfig {
+            r#definition_path: json_required<str>(bytes, offsets, depth, "definitionPath", start)?,
+            r#definition: json_required<ModelModuleConfig>(bytes, offsets, depth, "definition", start)?,
+            r#dependencies: json_required<Vec<str>>(bytes, offsets, depth, "dependencies", start)?,
+            r#schema: json_present<Option<ModelModuleConfig>>(bytes, offsets, depth, "schema")?,
+            r#functions: json_required<Vec<ModelModuleConfig>>(bytes, offsets, depth, "functions", start)?,
+            r#udf_server_version: json_required<str>(bytes, offsets, depth, "udfServerVersion", start)?,
+        }
+    }
+    fn to_json(v: ModelComponentDefinitionConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#definition_path, "definitionPath", mut out, mut at, mut comma)
+        json_write(v.r#definition, "definition", mut out, mut at, mut comma)
+        json_write(v.r#dependencies, "dependencies", mut out, mut at, mut comma)
+        json_write_some(v.r#schema, "schema", mut out, mut at, mut comma)
+        json_write(v.r#functions, "functions", mut out, mut at, mut comma)
+        json_write(v.r#udf_server_version, "udfServerVersion", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNodeDependency {
+    pub r#name: str,
+    pub r#version: str,
+}
+
+impl std.Json for ModelNodeDependency {
+    fn absent() -> ModelNodeDependency fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNodeDependency", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNodeDependency fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNodeDependency fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNodeDependency {
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#version: json_required<str>(bytes, offsets, depth, "version", start)?,
+        }
+    }
+    fn to_json(v: ModelNodeDependency, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#version, "version", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEvaluatePushResponse {
+    pub r#schema_change: ModelSchemaChange,
+}
+
+impl std.Json for ModelEvaluatePushResponse {
+    fn absent() -> ModelEvaluatePushResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEvaluatePushResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEvaluatePushResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEvaluatePushResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEvaluatePushResponse {
+            r#schema_change: json_required<ModelSchemaChange>(bytes, offsets, depth, "schemaChange", start)?,
+        }
+    }
+    fn to_json(v: ModelEvaluatePushResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#schema_change, "schemaChange", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSchemaChange {
+    pub r#allocated_component_ids: std.json.Value,
+    pub r#schema_ids: std.json.Value,
+    pub r#index_diffs: Option<Map<str, ModelIndexDiff>> = .None,
+    pub r#extra: Map<str, std.json.Value> = Map.new(),
+}
+
+priv fn ModelSchemaChange.json_declared(key: str) -> bool {
+    match key {
+        "allocatedComponentIds" => true,
+        "schemaIds" => true,
+        "indexDiffs" => true,
+        _ => false,
+    }
+}
+
+impl std.Json for ModelSchemaChange {
+    fn absent() -> ModelSchemaChange fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSchemaChange", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSchemaChange fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSchemaChange fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        let extra: Map<str, std.json.Value> = Map.new()
+        for i in 0..offsets.len() {
+            if ModelSchemaChange.json_declared(offsets.keys_view()[i]) { continue }
+            let key = offsets.keys_view()[i].clone()
+            let value = json_property<std.json.Value>(bytes, offsets.values_view()[i], depth, key)?
+            extra.insert(move key, move value)
+        }
+        ModelSchemaChange {
+            r#allocated_component_ids: json_required<std.json.Value>(bytes, offsets, depth, "allocatedComponentIds", start)?,
+            r#schema_ids: json_required<std.json.Value>(bytes, offsets, depth, "schemaIds", start)?,
+            r#index_diffs: json_optional<Map<str, ModelIndexDiff>>(bytes, offsets, depth, "indexDiffs")?,
+            r#extra: move extra,
+        }
+    }
+    fn to_json(v: ModelSchemaChange, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#allocated_component_ids, "allocatedComponentIds", mut out, mut at, mut comma)
+        json_write(v.r#schema_ids, "schemaIds", mut out, mut at, mut comma)
+        json_write_some(v.r#index_diffs, "indexDiffs", mut out, mut at, mut comma)
+        for i in 0..v.r#extra.len() {
+            if ModelSchemaChange.json_declared(v.r#extra.keys_view()[i]) { continue }
+            json_write(v.r#extra.values_view()[i], v.r#extra.keys_view()[i], mut out, mut at, mut comma)
+        }
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelIndexDiff {
+    pub r#added_indexes: Vec<ModelDeveloperIndexConfig>,
+    pub r#removed_indexes: Vec<ModelDeveloperIndexConfig>,
+    pub r#enabled_indexes: Option<Vec<ModelDeveloperIndexConfig>> = .None,
+    pub r#disabled_indexes: Option<Vec<ModelDeveloperIndexConfig>> = .None,
+    pub r#extra: Map<str, std.json.Value> = Map.new(),
+}
+
+priv fn ModelIndexDiff.json_declared(key: str) -> bool {
+    match key {
+        "added_indexes" => true,
+        "removed_indexes" => true,
+        "enabled_indexes" => true,
+        "disabled_indexes" => true,
+        _ => false,
+    }
+}
+
+impl std.Json for ModelIndexDiff {
+    fn absent() -> ModelIndexDiff fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelIndexDiff", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelIndexDiff fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelIndexDiff fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        let extra: Map<str, std.json.Value> = Map.new()
+        for i in 0..offsets.len() {
+            if ModelIndexDiff.json_declared(offsets.keys_view()[i]) { continue }
+            let key = offsets.keys_view()[i].clone()
+            let value = json_property<std.json.Value>(bytes, offsets.values_view()[i], depth, key)?
+            extra.insert(move key, move value)
+        }
+        ModelIndexDiff {
+            r#added_indexes: json_required<Vec<ModelDeveloperIndexConfig>>(bytes, offsets, depth, "added_indexes", start)?,
+            r#removed_indexes: json_required<Vec<ModelDeveloperIndexConfig>>(bytes, offsets, depth, "removed_indexes", start)?,
+            r#enabled_indexes: json_optional<Vec<ModelDeveloperIndexConfig>>(bytes, offsets, depth, "enabled_indexes")?,
+            r#disabled_indexes: json_optional<Vec<ModelDeveloperIndexConfig>>(bytes, offsets, depth, "disabled_indexes")?,
+            r#extra: move extra,
+        }
+    }
+    fn to_json(v: ModelIndexDiff, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#added_indexes, "added_indexes", mut out, mut at, mut comma)
+        json_write(v.r#removed_indexes, "removed_indexes", mut out, mut at, mut comma)
+        json_write_some(v.r#enabled_indexes, "enabled_indexes", mut out, mut at, mut comma)
+        json_write_some(v.r#disabled_indexes, "disabled_indexes", mut out, mut at, mut comma)
+        for i in 0..v.r#extra.len() {
+            if ModelIndexDiff.json_declared(v.r#extra.keys_view()[i]) { continue }
+            json_write(v.r#extra.values_view()[i], v.r#extra.keys_view()[i], mut out, mut at, mut comma)
+        }
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelDeveloperIndexConfig {
+    Database(ModelDatabaseIndexConfig),
+    Search(ModelSearchIndexConfig),
+    Vector(ModelVectorIndexConfig),
+}
+
+impl std.Json for ModelDeveloperIndexConfig {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeveloperIndexConfig", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Database(v) => std.Json.to_json(v, mut out, mut at),
+            .Search(v) => std.Json.to_json(v, mut out, mut at),
+            .Vector(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelDeveloperIndexConfig>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let tag = c.field("type")?.as_str()?
+            if tag == "database" { return .Database(std.Json.from_json_at<ModelDatabaseIndexConfig>(bytes, mut at, depth)?) }
+            if tag == "search" { return .Search(std.Json.from_json_at<ModelSearchIndexConfig>(bytes, mut at, depth)?) }
+            if tag == "vector" { return .Vector(std.Json.from_json_at<ModelVectorIndexConfig>(bytes, mut at, depth)?) }
+        }
+        fail std.json.Bad { at, expected: "ModelDeveloperIndexConfig", found: .Other }
+    }
+}
+
+pub struct ModelDatabaseIndexConfig {
+    pub r#name: str,
+    pub r#type: ModelDatabaseIndexConfigType,
+    pub r#fields: Vec<str>,
+    pub r#staged: Option<bool> = .None,
+}
+
+impl std.Json for ModelDatabaseIndexConfig {
+    fn absent() -> ModelDatabaseIndexConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDatabaseIndexConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDatabaseIndexConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDatabaseIndexConfig fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDatabaseIndexConfig {
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#type: json_required<ModelDatabaseIndexConfigType>(bytes, offsets, depth, "type", start)?,
+            r#fields: json_required<Vec<str>>(bytes, offsets, depth, "fields", start)?,
+            r#staged: json_optional<bool>(bytes, offsets, depth, "staged")?,
+        }
+    }
+    fn to_json(v: ModelDatabaseIndexConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#fields, "fields", mut out, mut at, mut comma)
+        json_write_some(v.r#staged, "staged", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelDatabaseIndexConfigType {
+    Database,
+}
+
+pub fn ModelDatabaseIndexConfigType.wire(value: ModelDatabaseIndexConfigType) -> str {
+    match value {
+        .Database => "database",
+    }
+}
+
+impl std.Json for ModelDatabaseIndexConfigType {
+    fn to_json(value: ModelDatabaseIndexConfigType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDatabaseIndexConfigType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelDatabaseIndexConfigType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDatabaseIndexConfigType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDatabaseIndexConfigType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "database" => .Database,
+            _ => fail std.json.Bad { at: start, expected: "ModelDatabaseIndexConfigType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelSearchIndexConfig {
+    pub r#name: str,
+    pub r#type: ModelSearchIndexConfigType,
+    pub r#search_field: str,
+    pub r#filter_fields: Vec<str>,
+    pub r#staged: Option<bool> = .None,
+}
+
+impl std.Json for ModelSearchIndexConfig {
+    fn absent() -> ModelSearchIndexConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchIndexConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchIndexConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchIndexConfig fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSearchIndexConfig {
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#type: json_required<ModelSearchIndexConfigType>(bytes, offsets, depth, "type", start)?,
+            r#search_field: json_required<str>(bytes, offsets, depth, "searchField", start)?,
+            r#filter_fields: json_required<Vec<str>>(bytes, offsets, depth, "filterFields", start)?,
+            r#staged: json_optional<bool>(bytes, offsets, depth, "staged")?,
+        }
+    }
+    fn to_json(v: ModelSearchIndexConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#search_field, "searchField", mut out, mut at, mut comma)
+        json_write(v.r#filter_fields, "filterFields", mut out, mut at, mut comma)
+        json_write_some(v.r#staged, "staged", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSearchIndexConfigType {
+    Search,
+}
+
+pub fn ModelSearchIndexConfigType.wire(value: ModelSearchIndexConfigType) -> str {
+    match value {
+        .Search => "search",
+    }
+}
+
+impl std.Json for ModelSearchIndexConfigType {
+    fn to_json(value: ModelSearchIndexConfigType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchIndexConfigType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSearchIndexConfigType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchIndexConfigType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchIndexConfigType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "search" => .Search,
+            _ => fail std.json.Bad { at: start, expected: "ModelSearchIndexConfigType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelVectorIndexConfig {
+    pub r#name: str,
+    pub r#type: ModelVectorIndexConfigType,
+    pub r#dimensions: i32,
+    pub r#vector_field: str,
+    pub r#filter_fields: Vec<str>,
+    pub r#staged: Option<bool> = .None,
+}
+
+impl std.Json for ModelVectorIndexConfig {
+    fn absent() -> ModelVectorIndexConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelVectorIndexConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelVectorIndexConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelVectorIndexConfig fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelVectorIndexConfig {
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#type: json_required<ModelVectorIndexConfigType>(bytes, offsets, depth, "type", start)?,
+            r#dimensions: json_required<i32>(bytes, offsets, depth, "dimensions", start)?,
+            r#vector_field: json_required<str>(bytes, offsets, depth, "vectorField", start)?,
+            r#filter_fields: json_required<Vec<str>>(bytes, offsets, depth, "filterFields", start)?,
+            r#staged: json_optional<bool>(bytes, offsets, depth, "staged")?,
+        }
+    }
+    fn to_json(v: ModelVectorIndexConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#dimensions, "dimensions", mut out, mut at, mut comma)
+        json_write(v.r#vector_field, "vectorField", mut out, mut at, mut comma)
+        json_write(v.r#filter_fields, "filterFields", mut out, mut at, mut comma)
+        json_write_some(v.r#staged, "staged", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelVectorIndexConfigType {
+    Vector,
+}
+
+pub fn ModelVectorIndexConfigType.wire(value: ModelVectorIndexConfigType) -> str {
+    match value {
+        .Vector => "vector",
+    }
+}
+
+impl std.Json for ModelVectorIndexConfigType {
+    fn to_json(value: ModelVectorIndexConfigType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelVectorIndexConfigType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelVectorIndexConfigType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelVectorIndexConfigType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelVectorIndexConfigType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "vector" => .Vector,
+            _ => fail std.json.Bad { at: start, expected: "ModelVectorIndexConfigType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelEvaluateSchemaResponse {
+    pub r#component_schema_evaluations: Map<str, ModelComponentSchemaPrediction>,
+    pub r#new_component_definitions: Vec<str>,
+}
+
+impl std.Json for ModelEvaluateSchemaResponse {
+    fn absent() -> ModelEvaluateSchemaResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEvaluateSchemaResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEvaluateSchemaResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEvaluateSchemaResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEvaluateSchemaResponse {
+            r#component_schema_evaluations: json_required<Map<str, ModelComponentSchemaPrediction>>(bytes, offsets, depth, "componentSchemaEvaluations", start)?,
+            r#new_component_definitions: json_required<Vec<str>>(bytes, offsets, depth, "newComponentDefinitions", start)?,
+        }
+    }
+    fn to_json(v: ModelEvaluateSchemaResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#component_schema_evaluations, "componentSchemaEvaluations", mut out, mut at, mut comma)
+        json_write(v.r#new_component_definitions, "newComponentDefinitions", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelComponentSchemaPrediction {
+    pub r#definition_path: str,
+    pub r#schema_validation: bool,
+    pub r#tables: Vec<ModelTablePrediction>,
+    pub r#indexes: Vec<ModelIndexPrediction>,
+    pub r#discarded_staged_validators: Option<Vec<ModelDiscardedStagedValidator>> = .None,
+}
+
+impl std.Json for ModelComponentSchemaPrediction {
+    fn absent() -> ModelComponentSchemaPrediction fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelComponentSchemaPrediction", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelComponentSchemaPrediction fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelComponentSchemaPrediction fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelComponentSchemaPrediction {
+            r#definition_path: json_required<str>(bytes, offsets, depth, "definitionPath", start)?,
+            r#schema_validation: json_required<bool>(bytes, offsets, depth, "schemaValidation", start)?,
+            r#tables: json_required<Vec<ModelTablePrediction>>(bytes, offsets, depth, "tables", start)?,
+            r#indexes: json_required<Vec<ModelIndexPrediction>>(bytes, offsets, depth, "indexes", start)?,
+            r#discarded_staged_validators: json_optional<Vec<ModelDiscardedStagedValidator>>(bytes, offsets, depth, "discardedStagedValidators")?,
+        }
+    }
+    fn to_json(v: ModelComponentSchemaPrediction, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#definition_path, "definitionPath", mut out, mut at, mut comma)
+        json_write(v.r#schema_validation, "schemaValidation", mut out, mut at, mut comma)
+        json_write(v.r#tables, "tables", mut out, mut at, mut comma)
+        json_write(v.r#indexes, "indexes", mut out, mut at, mut comma)
+        json_write_some(v.r#discarded_staged_validators, "discardedStagedValidators", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTablePrediction {
+    pub r#name: str,
+    pub r#outcome: ModelTableValidationOutcome,
+    pub r#num_docs: i64,
+    pub r#size_bytes: i64,
+    pub r#staged: Option<ModelStagedValidatorState> = .None,
+    pub r#can_skip_after_staged_validation: Option<bool> = .None,
+}
+
+impl std.Json for ModelTablePrediction {
+    fn absent() -> ModelTablePrediction fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTablePrediction", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTablePrediction fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTablePrediction fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTablePrediction {
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#outcome: json_required<ModelTableValidationOutcome>(bytes, offsets, depth, "outcome", start)?,
+            r#num_docs: json_required<i64>(bytes, offsets, depth, "numDocs", start)?,
+            r#size_bytes: json_required<i64>(bytes, offsets, depth, "sizeBytes", start)?,
+            r#staged: json_optional<ModelStagedValidatorState>(bytes, offsets, depth, "staged")?,
+            r#can_skip_after_staged_validation: json_optional<bool>(bytes, offsets, depth, "canSkipAfterStagedValidation")?,
+        }
+    }
+    fn to_json(v: ModelTablePrediction, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#outcome, "outcome", mut out, mut at, mut comma)
+        json_write(v.r#num_docs, "numDocs", mut out, mut at, mut comma)
+        json_write(v.r#size_bytes, "sizeBytes", mut out, mut at, mut comma)
+        json_write_some(v.r#staged, "staged", mut out, mut at, mut comma)
+        json_write_some(v.r#can_skip_after_staged_validation, "canSkipAfterStagedValidation", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelTableValidationOutcome {
+    NotValidated,
+    SupersetOfEnforced,
+    SupersetOfStagedValidated,
+    SupersetOfShape,
+    MustWalk,
+    Unknown(str),
+}
+
+pub fn ModelTableValidationOutcome.wire(value: ModelTableValidationOutcome) -> str {
+    match value {
+        .NotValidated => "notValidated",
+        .SupersetOfEnforced => "supersetOfEnforced",
+        .SupersetOfStagedValidated => "supersetOfStagedValidated",
+        .SupersetOfShape => "supersetOfShape",
+        .MustWalk => "mustWalk",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelTableValidationOutcome {
+    fn to_json(value: ModelTableValidationOutcome, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTableValidationOutcome fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelTableValidationOutcome fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTableValidationOutcome", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTableValidationOutcome fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "notValidated" => .NotValidated,
+            "supersetOfEnforced" => .SupersetOfEnforced,
+            "supersetOfStagedValidated" => .SupersetOfStagedValidated,
+            "supersetOfShape" => .SupersetOfShape,
+            "mustWalk" => .MustWalk,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelStagedValidatorState {
+    Pending(ModelStagedValidatorPending),
+    Valid(ModelStagedValidatorValid),
+    Failed(ModelStagedValidatorFailed),
+}
+
+impl std.Json for ModelStagedValidatorState {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelStagedValidatorState", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Pending(v) => std.Json.to_json(v, mut out, mut at),
+            .Valid(v) => std.Json.to_json(v, mut out, mut at),
+            .Failed(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelStagedValidatorState>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let tag = c.field("state")?.as_str()?
+            if tag == "pending" { return .Pending(std.Json.from_json_at<ModelStagedValidatorPending>(bytes, mut at, depth)?) }
+            if tag == "valid" { return .Valid(std.Json.from_json_at<ModelStagedValidatorValid>(bytes, mut at, depth)?) }
+            if tag == "failed" { return .Failed(std.Json.from_json_at<ModelStagedValidatorFailed>(bytes, mut at, depth)?) }
+        }
+        fail std.json.Bad { at, expected: "ModelStagedValidatorState", found: .Other }
+    }
+}
+
+pub struct ModelStagedValidatorPending {
+    pub r#state: ModelStagedValidatorPendingState,
+    pub r#num_docs_validated: i64,
+    pub r#total_docs: Option<Option<i64>> = .None,
+}
+
+impl std.Json for ModelStagedValidatorPending {
+    fn absent() -> ModelStagedValidatorPending fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelStagedValidatorPending", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelStagedValidatorPending fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelStagedValidatorPending fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelStagedValidatorPending {
+            r#state: json_required<ModelStagedValidatorPendingState>(bytes, offsets, depth, "state", start)?,
+            r#num_docs_validated: json_required<i64>(bytes, offsets, depth, "numDocsValidated", start)?,
+            r#total_docs: json_present<Option<i64>>(bytes, offsets, depth, "totalDocs")?,
+        }
+    }
+    fn to_json(v: ModelStagedValidatorPending, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        json_write(v.r#num_docs_validated, "numDocsValidated", mut out, mut at, mut comma)
+        json_write_some(v.r#total_docs, "totalDocs", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelStagedValidatorPendingState {
+    Pending,
+}
+
+pub fn ModelStagedValidatorPendingState.wire(value: ModelStagedValidatorPendingState) -> str {
+    match value {
+        .Pending => "pending",
+    }
+}
+
+impl std.Json for ModelStagedValidatorPendingState {
+    fn to_json(value: ModelStagedValidatorPendingState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelStagedValidatorPendingState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelStagedValidatorPendingState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelStagedValidatorPendingState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelStagedValidatorPendingState fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "pending" => .Pending,
+            _ => fail std.json.Bad { at: start, expected: "ModelStagedValidatorPendingState", found: .Str },
+        }
+    }
+}
+
+pub struct ModelStagedValidatorValid {
+    pub r#state: ModelStagedValidatorValidState,
+}
+
+impl std.Json for ModelStagedValidatorValid {
+    fn absent() -> ModelStagedValidatorValid fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelStagedValidatorValid", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelStagedValidatorValid fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelStagedValidatorValid fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelStagedValidatorValid {
+            r#state: json_required<ModelStagedValidatorValidState>(bytes, offsets, depth, "state", start)?,
+        }
+    }
+    fn to_json(v: ModelStagedValidatorValid, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelStagedValidatorValidState {
+    Valid,
+}
+
+pub fn ModelStagedValidatorValidState.wire(value: ModelStagedValidatorValidState) -> str {
+    match value {
+        .Valid => "valid",
+    }
+}
+
+impl std.Json for ModelStagedValidatorValidState {
+    fn to_json(value: ModelStagedValidatorValidState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelStagedValidatorValidState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelStagedValidatorValidState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelStagedValidatorValidState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelStagedValidatorValidState fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "valid" => .Valid,
+            _ => fail std.json.Bad { at: start, expected: "ModelStagedValidatorValidState", found: .Str },
+        }
+    }
+}
+
+pub struct ModelStagedValidatorFailed {
+    pub r#state: ModelStagedValidatorFailedState,
+    pub r#error: str,
+}
+
+impl std.Json for ModelStagedValidatorFailed {
+    fn absent() -> ModelStagedValidatorFailed fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelStagedValidatorFailed", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelStagedValidatorFailed fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelStagedValidatorFailed fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelStagedValidatorFailed {
+            r#state: json_required<ModelStagedValidatorFailedState>(bytes, offsets, depth, "state", start)?,
+            r#error: json_required<str>(bytes, offsets, depth, "error", start)?,
+        }
+    }
+    fn to_json(v: ModelStagedValidatorFailed, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        json_write(v.r#error, "error", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelStagedValidatorFailedState {
+    Failed,
+}
+
+pub fn ModelStagedValidatorFailedState.wire(value: ModelStagedValidatorFailedState) -> str {
+    match value {
+        .Failed => "failed",
+    }
+}
+
+impl std.Json for ModelStagedValidatorFailedState {
+    fn to_json(value: ModelStagedValidatorFailedState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelStagedValidatorFailedState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelStagedValidatorFailedState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelStagedValidatorFailedState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelStagedValidatorFailedState fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "failed" => .Failed,
+            _ => fail std.json.Bad { at: start, expected: "ModelStagedValidatorFailedState", found: .Str },
+        }
+    }
+}
+
+pub enum ModelIndexPrediction {
+    Database(ModelDatabaseIndexPrediction),
+    Search(ModelSearchIndexPrediction),
+    Vector(ModelVectorIndexPrediction),
+}
+
+impl std.Json for ModelIndexPrediction {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelIndexPrediction", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Database(v) => std.Json.to_json(v, mut out, mut at),
+            .Search(v) => std.Json.to_json(v, mut out, mut at),
+            .Vector(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelIndexPrediction>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let tag = c.field("type")?.as_str()?
+            if tag == "database" { return .Database(std.Json.from_json_at<ModelDatabaseIndexPrediction>(bytes, mut at, depth)?) }
+            if tag == "search" { return .Search(std.Json.from_json_at<ModelSearchIndexPrediction>(bytes, mut at, depth)?) }
+            if tag == "vector" { return .Vector(std.Json.from_json_at<ModelVectorIndexPrediction>(bytes, mut at, depth)?) }
+        }
+        fail std.json.Bad { at, expected: "ModelIndexPrediction", found: .Other }
+    }
+}
+
+pub struct ModelDatabaseIndexPrediction {
+    pub r#name: str,
+    pub r#type: ModelDatabaseIndexConfigType,
+    pub r#fields: Vec<str>,
+    pub r#staged: Option<bool> = .None,
+    pub r#change: ModelIndexChangePrediction,
+    pub r#needs_backfill: bool,
+    pub r#num_docs: i64,
+}
+
+impl std.Json for ModelDatabaseIndexPrediction {
+    fn absent() -> ModelDatabaseIndexPrediction fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDatabaseIndexPrediction", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDatabaseIndexPrediction fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDatabaseIndexPrediction fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDatabaseIndexPrediction {
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#type: json_required<ModelDatabaseIndexConfigType>(bytes, offsets, depth, "type", start)?,
+            r#fields: json_required<Vec<str>>(bytes, offsets, depth, "fields", start)?,
+            r#staged: json_optional<bool>(bytes, offsets, depth, "staged")?,
+            r#change: json_required<ModelIndexChangePrediction>(bytes, offsets, depth, "change", start)?,
+            r#needs_backfill: json_required<bool>(bytes, offsets, depth, "needsBackfill", start)?,
+            r#num_docs: json_required<i64>(bytes, offsets, depth, "numDocs", start)?,
+        }
+    }
+    fn to_json(v: ModelDatabaseIndexPrediction, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#fields, "fields", mut out, mut at, mut comma)
+        json_write_some(v.r#staged, "staged", mut out, mut at, mut comma)
+        json_write(v.r#change, "change", mut out, mut at, mut comma)
+        json_write(v.r#needs_backfill, "needsBackfill", mut out, mut at, mut comma)
+        json_write(v.r#num_docs, "numDocs", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelIndexChangePrediction {
+    Added,
+    Identical,
+    Enabled,
+    Disabled,
+    Dropped,
+    Unknown(str),
+}
+
+pub fn ModelIndexChangePrediction.wire(value: ModelIndexChangePrediction) -> str {
+    match value {
+        .Added => "added",
+        .Identical => "identical",
+        .Enabled => "enabled",
+        .Disabled => "disabled",
+        .Dropped => "dropped",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelIndexChangePrediction {
+    fn to_json(value: ModelIndexChangePrediction, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelIndexChangePrediction fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelIndexChangePrediction fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelIndexChangePrediction", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelIndexChangePrediction fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "added" => .Added,
+            "identical" => .Identical,
+            "enabled" => .Enabled,
+            "disabled" => .Disabled,
+            "dropped" => .Dropped,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelSearchIndexPrediction {
+    pub r#name: str,
+    pub r#type: ModelSearchIndexConfigType,
+    pub r#search_field: str,
+    pub r#filter_fields: Vec<str>,
+    pub r#staged: Option<bool> = .None,
+    pub r#change: ModelIndexChangePrediction,
+    pub r#needs_backfill: bool,
+    pub r#num_docs: i64,
+}
+
+impl std.Json for ModelSearchIndexPrediction {
+    fn absent() -> ModelSearchIndexPrediction fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSearchIndexPrediction", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSearchIndexPrediction fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSearchIndexPrediction fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSearchIndexPrediction {
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#type: json_required<ModelSearchIndexConfigType>(bytes, offsets, depth, "type", start)?,
+            r#search_field: json_required<str>(bytes, offsets, depth, "searchField", start)?,
+            r#filter_fields: json_required<Vec<str>>(bytes, offsets, depth, "filterFields", start)?,
+            r#staged: json_optional<bool>(bytes, offsets, depth, "staged")?,
+            r#change: json_required<ModelIndexChangePrediction>(bytes, offsets, depth, "change", start)?,
+            r#needs_backfill: json_required<bool>(bytes, offsets, depth, "needsBackfill", start)?,
+            r#num_docs: json_required<i64>(bytes, offsets, depth, "numDocs", start)?,
+        }
+    }
+    fn to_json(v: ModelSearchIndexPrediction, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#search_field, "searchField", mut out, mut at, mut comma)
+        json_write(v.r#filter_fields, "filterFields", mut out, mut at, mut comma)
+        json_write_some(v.r#staged, "staged", mut out, mut at, mut comma)
+        json_write(v.r#change, "change", mut out, mut at, mut comma)
+        json_write(v.r#needs_backfill, "needsBackfill", mut out, mut at, mut comma)
+        json_write(v.r#num_docs, "numDocs", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelVectorIndexPrediction {
+    pub r#name: str,
+    pub r#type: ModelVectorIndexConfigType,
+    pub r#dimensions: i32,
+    pub r#vector_field: str,
+    pub r#filter_fields: Vec<str>,
+    pub r#staged: Option<bool> = .None,
+    pub r#change: ModelIndexChangePrediction,
+    pub r#needs_backfill: bool,
+    pub r#num_docs: i64,
+}
+
+impl std.Json for ModelVectorIndexPrediction {
+    fn absent() -> ModelVectorIndexPrediction fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelVectorIndexPrediction", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelVectorIndexPrediction fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelVectorIndexPrediction fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelVectorIndexPrediction {
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#type: json_required<ModelVectorIndexConfigType>(bytes, offsets, depth, "type", start)?,
+            r#dimensions: json_required<i32>(bytes, offsets, depth, "dimensions", start)?,
+            r#vector_field: json_required<str>(bytes, offsets, depth, "vectorField", start)?,
+            r#filter_fields: json_required<Vec<str>>(bytes, offsets, depth, "filterFields", start)?,
+            r#staged: json_optional<bool>(bytes, offsets, depth, "staged")?,
+            r#change: json_required<ModelIndexChangePrediction>(bytes, offsets, depth, "change", start)?,
+            r#needs_backfill: json_required<bool>(bytes, offsets, depth, "needsBackfill", start)?,
+            r#num_docs: json_required<i64>(bytes, offsets, depth, "numDocs", start)?,
+        }
+    }
+    fn to_json(v: ModelVectorIndexPrediction, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#dimensions, "dimensions", mut out, mut at, mut comma)
+        json_write(v.r#vector_field, "vectorField", mut out, mut at, mut comma)
+        json_write(v.r#filter_fields, "filterFields", mut out, mut at, mut comma)
+        json_write_some(v.r#staged, "staged", mut out, mut at, mut comma)
+        json_write(v.r#change, "change", mut out, mut at, mut comma)
+        json_write(v.r#needs_backfill, "needsBackfill", mut out, mut at, mut comma)
+        json_write(v.r#num_docs, "numDocs", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDiscardedStagedValidator {
+    pub r#table_name: str,
+    pub r#state: ModelDiscardedStagedValidatorState,
+    pub r#replaced: bool,
+}
+
+impl std.Json for ModelDiscardedStagedValidator {
+    fn absent() -> ModelDiscardedStagedValidator fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDiscardedStagedValidator", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDiscardedStagedValidator fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDiscardedStagedValidator fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDiscardedStagedValidator {
+            r#table_name: json_required<str>(bytes, offsets, depth, "tableName", start)?,
+            r#state: json_required<ModelDiscardedStagedValidatorState>(bytes, offsets, depth, "state", start)?,
+            r#replaced: json_required<bool>(bytes, offsets, depth, "replaced", start)?,
+        }
+    }
+    fn to_json(v: ModelDiscardedStagedValidator, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#table_name, "tableName", mut out, mut at, mut comma)
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        json_write(v.r#replaced, "replaced", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelDiscardedStagedValidatorState {
+    Pending(ModelStagedValidatorPending),
+    Valid(ModelStagedValidatorValid),
+}
+
+impl std.Json for ModelDiscardedStagedValidatorState {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDiscardedStagedValidatorState", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Pending(v) => std.Json.to_json(v, mut out, mut at),
+            .Valid(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelDiscardedStagedValidatorState>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let tag = c.field("state")?.as_str()?
+            if tag == "pending" { return .Pending(std.Json.from_json_at<ModelStagedValidatorPending>(bytes, mut at, depth)?) }
+            if tag == "valid" { return .Valid(std.Json.from_json_at<ModelStagedValidatorValid>(bytes, mut at, depth)?) }
+        }
+        fail std.json.Bad { at, expected: "ModelDiscardedStagedValidatorState", found: .Other }
+    }
+}
+
+pub struct ModelStartPushResponse {
+    pub r#environment_variables: Map<str, str>,
+    pub r#external_deps_id: Option<str>,
+    pub r#component_definition_packages: std.json.Value,
+    pub r#app_auth: Vec<ModelPushAuthProvider>,
+    pub r#analysis: std.json.Value,
+    pub r#app: std.json.Value,
+    pub r#schema_change: ModelSchemaChange,
+    pub r#extra: Map<str, std.json.Value> = Map.new(),
+}
+
+priv fn ModelStartPushResponse.json_declared(key: str) -> bool {
+    match key {
+        "environmentVariables" => true,
+        "externalDepsId" => true,
+        "componentDefinitionPackages" => true,
+        "appAuth" => true,
+        "analysis" => true,
+        "app" => true,
+        "schemaChange" => true,
+        _ => false,
+    }
+}
+
+impl std.Json for ModelStartPushResponse {
+    fn absent() -> ModelStartPushResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelStartPushResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelStartPushResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelStartPushResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        let extra: Map<str, std.json.Value> = Map.new()
+        for i in 0..offsets.len() {
+            if ModelStartPushResponse.json_declared(offsets.keys_view()[i]) { continue }
+            let key = offsets.keys_view()[i].clone()
+            let value = json_property<std.json.Value>(bytes, offsets.values_view()[i], depth, key)?
+            extra.insert(move key, move value)
+        }
+        ModelStartPushResponse {
+            r#environment_variables: json_required<Map<str, str>>(bytes, offsets, depth, "environmentVariables", start)?,
+            r#external_deps_id: json_required<Option<str>>(bytes, offsets, depth, "externalDepsId", start)?,
+            r#component_definition_packages: json_required<std.json.Value>(bytes, offsets, depth, "componentDefinitionPackages", start)?,
+            r#app_auth: json_required<Vec<ModelPushAuthProvider>>(bytes, offsets, depth, "appAuth", start)?,
+            r#analysis: json_required<std.json.Value>(bytes, offsets, depth, "analysis", start)?,
+            r#app: json_required<std.json.Value>(bytes, offsets, depth, "app", start)?,
+            r#schema_change: json_required<ModelSchemaChange>(bytes, offsets, depth, "schemaChange", start)?,
+            r#extra: move extra,
+        }
+    }
+    fn to_json(v: ModelStartPushResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#environment_variables, "environmentVariables", mut out, mut at, mut comma)
+        json_write(v.r#external_deps_id, "externalDepsId", mut out, mut at, mut comma)
+        json_write(v.r#component_definition_packages, "componentDefinitionPackages", mut out, mut at, mut comma)
+        json_write(v.r#app_auth, "appAuth", mut out, mut at, mut comma)
+        json_write(v.r#analysis, "analysis", mut out, mut at, mut comma)
+        json_write(v.r#app, "app", mut out, mut at, mut comma)
+        json_write(v.r#schema_change, "schemaChange", mut out, mut at, mut comma)
+        for i in 0..v.r#extra.len() {
+            if ModelStartPushResponse.json_declared(v.r#extra.keys_view()[i]) { continue }
+            json_write(v.r#extra.values_view()[i], v.r#extra.keys_view()[i], mut out, mut at, mut comma)
+        }
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPushAuthProvider {
+    pub r#type: Option<str> = .None,
+    pub r#application_id: Option<str>,
+    pub r#domain: Option<str> = .None,
+    pub r#issuer: Option<str> = .None,
+    pub r#jwks: Option<str> = .None,
+    pub r#algorithm: Option<str> = .None,
+    pub r#extra: Map<str, std.json.Value> = Map.new(),
+}
+
+priv fn ModelPushAuthProvider.json_declared(key: str) -> bool {
+    match key {
+        "type" => true,
+        "applicationID" => true,
+        "domain" => true,
+        "issuer" => true,
+        "jwks" => true,
+        "algorithm" => true,
+        _ => false,
+    }
+}
+
+impl std.Json for ModelPushAuthProvider {
+    fn absent() -> ModelPushAuthProvider fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPushAuthProvider", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPushAuthProvider fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPushAuthProvider fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        let extra: Map<str, std.json.Value> = Map.new()
+        for i in 0..offsets.len() {
+            if ModelPushAuthProvider.json_declared(offsets.keys_view()[i]) { continue }
+            let key = offsets.keys_view()[i].clone()
+            let value = json_property<std.json.Value>(bytes, offsets.values_view()[i], depth, key)?
+            extra.insert(move key, move value)
+        }
+        ModelPushAuthProvider {
+            r#type: json_optional<str>(bytes, offsets, depth, "type")?,
+            r#application_id: json_required<Option<str>>(bytes, offsets, depth, "applicationID", start)?,
+            r#domain: json_optional<str>(bytes, offsets, depth, "domain")?,
+            r#issuer: json_optional<str>(bytes, offsets, depth, "issuer")?,
+            r#jwks: json_optional<str>(bytes, offsets, depth, "jwks")?,
+            r#algorithm: json_optional<str>(bytes, offsets, depth, "algorithm")?,
+            r#extra: move extra,
+        }
+    }
+    fn to_json(v: ModelPushAuthProvider, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#application_id, "applicationID", mut out, mut at, mut comma)
+        json_write_some(v.r#domain, "domain", mut out, mut at, mut comma)
+        json_write_some(v.r#issuer, "issuer", mut out, mut at, mut comma)
+        json_write_some(v.r#jwks, "jwks", mut out, mut at, mut comma)
+        json_write_some(v.r#algorithm, "algorithm", mut out, mut at, mut comma)
+        for i in 0..v.r#extra.len() {
+            if ModelPushAuthProvider.json_declared(v.r#extra.keys_view()[i]) { continue }
+            json_write(v.r#extra.values_view()[i], v.r#extra.keys_view()[i], mut out, mut at, mut comma)
+        }
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelFinishPushResponse {
+    pub r#auth_diff: ModelAuthDiff,
+    pub r#definition_diffs: Map<str, ModelComponentDefinitionDiff>,
+    pub r#component_diffs: Map<str, ModelComponentDiff>,
+}
+
+impl std.Json for ModelFinishPushResponse {
+    fn absent() -> ModelFinishPushResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelFinishPushResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelFinishPushResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelFinishPushResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelFinishPushResponse {
+            r#auth_diff: json_required<ModelAuthDiff>(bytes, offsets, depth, "authDiff", start)?,
+            r#definition_diffs: json_required<Map<str, ModelComponentDefinitionDiff>>(bytes, offsets, depth, "definitionDiffs", start)?,
+            r#component_diffs: json_required<Map<str, ModelComponentDiff>>(bytes, offsets, depth, "componentDiffs", start)?,
+        }
+    }
+    fn to_json(v: ModelFinishPushResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#auth_diff, "authDiff", mut out, mut at, mut comma)
+        json_write(v.r#definition_diffs, "definitionDiffs", mut out, mut at, mut comma)
+        json_write(v.r#component_diffs, "componentDiffs", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAuthDiff {
+    pub r#added: Vec<str>,
+    pub r#removed: Vec<str>,
+}
+
+impl std.Json for ModelAuthDiff {
+    fn absent() -> ModelAuthDiff fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAuthDiff", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAuthDiff fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAuthDiff fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAuthDiff {
+            r#added: json_required<Vec<str>>(bytes, offsets, depth, "added", start)?,
+            r#removed: json_required<Vec<str>>(bytes, offsets, depth, "removed", start)?,
+        }
+    }
+    fn to_json(v: ModelAuthDiff, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#added, "added", mut out, mut at, mut comma)
+        json_write(v.r#removed, "removed", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelComponentDefinitionDiff {
+    pub r#extra: Map<str, std.json.Value> = Map.new(),
+}
+
+priv fn ModelComponentDefinitionDiff.json_declared(_key: str) -> bool {
+    false
+}
+
+impl std.Json for ModelComponentDefinitionDiff {
+    fn absent() -> ModelComponentDefinitionDiff fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelComponentDefinitionDiff", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelComponentDefinitionDiff fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelComponentDefinitionDiff fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        let extra: Map<str, std.json.Value> = Map.new()
+        for i in 0..offsets.len() {
+            if ModelComponentDefinitionDiff.json_declared(offsets.keys_view()[i]) { continue }
+            let key = offsets.keys_view()[i].clone()
+            let value = json_property<std.json.Value>(bytes, offsets.values_view()[i], depth, key)?
+            extra.insert(move key, move value)
+        }
+        ModelComponentDefinitionDiff {
+            r#extra: move extra,
+        }
+    }
+    fn to_json(v: ModelComponentDefinitionDiff, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        for i in 0..v.r#extra.len() {
+            if ModelComponentDefinitionDiff.json_declared(v.r#extra.keys_view()[i]) { continue }
+            json_write(v.r#extra.values_view()[i], v.r#extra.keys_view()[i], mut out, mut at, mut comma)
+        }
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelComponentDiff {
+    pub r#diff_type: ModelComponentDiffType,
+    pub r#module_diff: ModelModuleDiff,
+    pub r#udf_config_diff: Option<ModelUdfConfigDiff>,
+    pub r#cron_diff: ModelCronDiff,
+    pub r#index_diff: ModelIndexDiff,
+    pub r#schema_diff: Option<ModelSchemaDiff>,
+}
+
+impl std.Json for ModelComponentDiff {
+    fn absent() -> ModelComponentDiff fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelComponentDiff", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelComponentDiff fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelComponentDiff fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelComponentDiff {
+            r#diff_type: json_required<ModelComponentDiffType>(bytes, offsets, depth, "diffType", start)?,
+            r#module_diff: json_required<ModelModuleDiff>(bytes, offsets, depth, "moduleDiff", start)?,
+            r#udf_config_diff: json_required<Option<ModelUdfConfigDiff>>(bytes, offsets, depth, "udfConfigDiff", start)?,
+            r#cron_diff: json_required<ModelCronDiff>(bytes, offsets, depth, "cronDiff", start)?,
+            r#index_diff: json_required<ModelIndexDiff>(bytes, offsets, depth, "indexDiff", start)?,
+            r#schema_diff: json_required<Option<ModelSchemaDiff>>(bytes, offsets, depth, "schemaDiff", start)?,
+        }
+    }
+    fn to_json(v: ModelComponentDiff, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#diff_type, "diffType", mut out, mut at, mut comma)
+        json_write(v.r#module_diff, "moduleDiff", mut out, mut at, mut comma)
+        json_write(v.r#udf_config_diff, "udfConfigDiff", mut out, mut at, mut comma)
+        json_write(v.r#cron_diff, "cronDiff", mut out, mut at, mut comma)
+        json_write(v.r#index_diff, "indexDiff", mut out, mut at, mut comma)
+        json_write(v.r#schema_diff, "schemaDiff", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelComponentDiffType {
+    pub r#type: ModelComponentDiffTypeType,
+}
+
+impl std.Json for ModelComponentDiffType {
+    fn absent() -> ModelComponentDiffType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelComponentDiffType", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelComponentDiffType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelComponentDiffType fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelComponentDiffType {
+            r#type: json_required<ModelComponentDiffTypeType>(bytes, offsets, depth, "type", start)?,
+        }
+    }
+    fn to_json(v: ModelComponentDiffType, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelComponentDiffTypeType {
+    Create,
+    Modify,
+    Unmount,
+    Remount,
+    Unknown(str),
+}
+
+pub fn ModelComponentDiffTypeType.wire(value: ModelComponentDiffTypeType) -> str {
+    match value {
+        .Create => "create",
+        .Modify => "modify",
+        .Unmount => "unmount",
+        .Remount => "remount",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelComponentDiffTypeType {
+    fn to_json(value: ModelComponentDiffTypeType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelComponentDiffTypeType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelComponentDiffTypeType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelComponentDiffTypeType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelComponentDiffTypeType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "create" => .Create,
+            "modify" => .Modify,
+            "unmount" => .Unmount,
+            "remount" => .Remount,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelModuleDiff {
+    pub r#added: Vec<str>,
+    pub r#removed: Vec<str>,
+}
+
+impl std.Json for ModelModuleDiff {
+    fn absent() -> ModelModuleDiff fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelModuleDiff", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelModuleDiff fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelModuleDiff fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelModuleDiff {
+            r#added: json_required<Vec<str>>(bytes, offsets, depth, "added", start)?,
+            r#removed: json_required<Vec<str>>(bytes, offsets, depth, "removed", start)?,
+        }
+    }
+    fn to_json(v: ModelModuleDiff, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#added, "added", mut out, mut at, mut comma)
+        json_write(v.r#removed, "removed", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUdfConfigDiff {
+    pub r#previous_version: str,
+    pub r#next_version: str,
+}
+
+impl std.Json for ModelUdfConfigDiff {
+    fn absent() -> ModelUdfConfigDiff fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUdfConfigDiff", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUdfConfigDiff fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUdfConfigDiff fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUdfConfigDiff {
+            r#previous_version: json_required<str>(bytes, offsets, depth, "previous_version", start)?,
+            r#next_version: json_required<str>(bytes, offsets, depth, "next_version", start)?,
+        }
+    }
+    fn to_json(v: ModelUdfConfigDiff, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#previous_version, "previous_version", mut out, mut at, mut comma)
+        json_write(v.r#next_version, "next_version", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCronDiff {
+    pub r#added: Vec<str>,
+    pub r#updated: Vec<str>,
+    pub r#deleted: Vec<str>,
+}
+
+impl std.Json for ModelCronDiff {
+    fn absent() -> ModelCronDiff fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCronDiff", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCronDiff fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCronDiff fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCronDiff {
+            r#added: json_required<Vec<str>>(bytes, offsets, depth, "added", start)?,
+            r#updated: json_required<Vec<str>>(bytes, offsets, depth, "updated", start)?,
+            r#deleted: json_required<Vec<str>>(bytes, offsets, depth, "deleted", start)?,
+        }
+    }
+    fn to_json(v: ModelCronDiff, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#added, "added", mut out, mut at, mut comma)
+        json_write(v.r#updated, "updated", mut out, mut at, mut comma)
+        json_write(v.r#deleted, "deleted", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSchemaDiff {
+    pub r#previous_schema: Option<str>,
+    pub r#next_schema: Option<str>,
+}
+
+impl std.Json for ModelSchemaDiff {
+    fn absent() -> ModelSchemaDiff fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSchemaDiff", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSchemaDiff fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSchemaDiff fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSchemaDiff {
+            r#previous_schema: json_required<Option<str>>(bytes, offsets, depth, "previous_schema", start)?,
+            r#next_schema: json_required<Option<str>>(bytes, offsets, depth, "next_schema", start)?,
+        }
+    }
+    fn to_json(v: ModelSchemaDiff, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#previous_schema, "previous_schema", mut out, mut at, mut comma)
+        json_write(v.r#next_schema, "next_schema", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetConfigHashesResponse {
+    pub r#config: std.json.Value,
+    pub r#module_hashes: Vec<ModelModuleHash>,
+    pub r#udf_server_version: Option<str>,
+    pub r#node_version: Option<str>,
+    pub r#node_default_memory_mb: Option<i32>,
+}
+
+impl std.Json for ModelGetConfigHashesResponse {
+    fn absent() -> ModelGetConfigHashesResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetConfigHashesResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetConfigHashesResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetConfigHashesResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetConfigHashesResponse {
+            r#config: json_required<std.json.Value>(bytes, offsets, depth, "config", start)?,
+            r#module_hashes: json_required<Vec<ModelModuleHash>>(bytes, offsets, depth, "moduleHashes", start)?,
+            r#udf_server_version: json_required<Option<str>>(bytes, offsets, depth, "udfServerVersion", start)?,
+            r#node_version: json_required<Option<str>>(bytes, offsets, depth, "nodeVersion", start)?,
+            r#node_default_memory_mb: json_required<Option<i32>>(bytes, offsets, depth, "nodeDefaultMemoryMb", start)?,
+        }
+    }
+    fn to_json(v: ModelGetConfigHashesResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#config, "config", mut out, mut at, mut comma)
+        json_write(v.r#module_hashes, "moduleHashes", mut out, mut at, mut comma)
+        json_write(v.r#udf_server_version, "udfServerVersion", mut out, mut at, mut comma)
+        json_write(v.r#node_version, "nodeVersion", mut out, mut at, mut comma)
+        json_write(v.r#node_default_memory_mb, "nodeDefaultMemoryMb", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelModuleHash {
+    pub r#path: str,
+    pub r#hash: str,
+    pub r#environment: Option<str>,
+}
+
+impl std.Json for ModelModuleHash {
+    fn absent() -> ModelModuleHash fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelModuleHash", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelModuleHash fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelModuleHash fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelModuleHash {
+            r#path: json_required<str>(bytes, offsets, depth, "path", start)?,
+            r#hash: json_required<str>(bytes, offsets, depth, "hash", start)?,
+            r#environment: json_required<Option<str>>(bytes, offsets, depth, "environment", start)?,
+        }
+    }
+    fn to_json(v: ModelModuleHash, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#path, "path", mut out, mut at, mut comma)
+        json_write(v.r#hash, "hash", mut out, mut at, mut comma)
+        json_write(v.r#environment, "environment", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPushSpan {
+    pub r#trace_id: str,
+    pub r#parent_id: str,
+    pub r#span_id: str,
+    pub r#begin_time_unix_ns: str,
+    pub r#duration_ns: str,
+    pub r#name: str,
+    pub r#properties: Map<str, str>,
+    pub r#events: Vec<ModelPushSpanEvent>,
+}
+
+impl std.Json for ModelPushSpan {
+    fn absent() -> ModelPushSpan fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPushSpan", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPushSpan fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPushSpan fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPushSpan {
+            r#trace_id: json_required<str>(bytes, offsets, depth, "traceId", start)?,
+            r#parent_id: json_required<str>(bytes, offsets, depth, "parentId", start)?,
+            r#span_id: json_required<str>(bytes, offsets, depth, "spanId", start)?,
+            r#begin_time_unix_ns: json_required<str>(bytes, offsets, depth, "beginTimeUnixNs", start)?,
+            r#duration_ns: json_required<str>(bytes, offsets, depth, "durationNs", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#properties: json_required<Map<str, str>>(bytes, offsets, depth, "properties", start)?,
+            r#events: json_required<Vec<ModelPushSpanEvent>>(bytes, offsets, depth, "events", start)?,
+        }
+    }
+    fn to_json(v: ModelPushSpan, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#trace_id, "traceId", mut out, mut at, mut comma)
+        json_write(v.r#parent_id, "parentId", mut out, mut at, mut comma)
+        json_write(v.r#span_id, "spanId", mut out, mut at, mut comma)
+        json_write(v.r#begin_time_unix_ns, "beginTimeUnixNs", mut out, mut at, mut comma)
+        json_write(v.r#duration_ns, "durationNs", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#properties, "properties", mut out, mut at, mut comma)
+        json_write(v.r#events, "events", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPushSpanEvent {
+    pub r#name: str,
+    pub r#timestamp_unix_ns: str,
+    pub r#properties: Map<str, str>,
+}
+
+impl std.Json for ModelPushSpanEvent {
+    fn absent() -> ModelPushSpanEvent fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPushSpanEvent", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPushSpanEvent fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPushSpanEvent fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPushSpanEvent {
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#timestamp_unix_ns: json_required<str>(bytes, offsets, depth, "timestampUnixNs", start)?,
+            r#properties: json_required<Map<str, str>>(bytes, offsets, depth, "properties", start)?,
+        }
+    }
+    fn to_json(v: ModelPushSpanEvent, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#timestamp_unix_ns, "timestampUnixNs", mut out, mut at, mut comma)
+        json_write(v.r#properties, "properties", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSchemaStatus {
+    InProgress(ModelSchemaStatusInProgress),
+    Failed(ModelSchemaStatusFailed),
+    RaceDetected(ModelSchemaStatusRaceDetected),
+    Complete(ModelSchemaStatusComplete),
+}
+
+impl std.Json for ModelSchemaStatus {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSchemaStatus", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .InProgress(v) => std.Json.to_json(v, mut out, mut at),
+            .Failed(v) => std.Json.to_json(v, mut out, mut at),
+            .RaceDetected(v) => std.Json.to_json(v, mut out, mut at),
+            .Complete(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelSchemaStatus>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let tag = c.field("type")?.as_str()?
+            if tag == "inProgress" { return .InProgress(std.Json.from_json_at<ModelSchemaStatusInProgress>(bytes, mut at, depth)?) }
+            if tag == "failed" { return .Failed(std.Json.from_json_at<ModelSchemaStatusFailed>(bytes, mut at, depth)?) }
+            if tag == "raceDetected" { return .RaceDetected(std.Json.from_json_at<ModelSchemaStatusRaceDetected>(bytes, mut at, depth)?) }
+            if tag == "complete" { return .Complete(std.Json.from_json_at<ModelSchemaStatusComplete>(bytes, mut at, depth)?) }
+        }
+        fail std.json.Bad { at, expected: "ModelSchemaStatus", found: .Other }
+    }
+}
+
+pub struct ModelSchemaStatusInProgress {
+    pub r#type: ModelSchemaStatusInProgressType,
+    pub r#components: Map<str, ModelComponentSchemaStatus>,
+}
+
+impl std.Json for ModelSchemaStatusInProgress {
+    fn absent() -> ModelSchemaStatusInProgress fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSchemaStatusInProgress", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSchemaStatusInProgress fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSchemaStatusInProgress fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSchemaStatusInProgress {
+            r#type: json_required<ModelSchemaStatusInProgressType>(bytes, offsets, depth, "type", start)?,
+            r#components: json_required<Map<str, ModelComponentSchemaStatus>>(bytes, offsets, depth, "components", start)?,
+        }
+    }
+    fn to_json(v: ModelSchemaStatusInProgress, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#components, "components", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSchemaStatusInProgressType {
+    InProgress,
+}
+
+pub fn ModelSchemaStatusInProgressType.wire(value: ModelSchemaStatusInProgressType) -> str {
+    match value {
+        .InProgress => "inProgress",
+    }
+}
+
+impl std.Json for ModelSchemaStatusInProgressType {
+    fn to_json(value: ModelSchemaStatusInProgressType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSchemaStatusInProgressType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSchemaStatusInProgressType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSchemaStatusInProgressType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSchemaStatusInProgressType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "inProgress" => .InProgress,
+            _ => fail std.json.Bad { at: start, expected: "ModelSchemaStatusInProgressType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelComponentSchemaStatus {
+    pub r#schema_validation_complete: bool,
+    pub r#indexes_complete: i32,
+    pub r#indexes_total: i32,
+}
+
+impl std.Json for ModelComponentSchemaStatus {
+    fn absent() -> ModelComponentSchemaStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelComponentSchemaStatus", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelComponentSchemaStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelComponentSchemaStatus fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelComponentSchemaStatus {
+            r#schema_validation_complete: json_required<bool>(bytes, offsets, depth, "schemaValidationComplete", start)?,
+            r#indexes_complete: json_required<i32>(bytes, offsets, depth, "indexesComplete", start)?,
+            r#indexes_total: json_required<i32>(bytes, offsets, depth, "indexesTotal", start)?,
+        }
+    }
+    fn to_json(v: ModelComponentSchemaStatus, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#schema_validation_complete, "schemaValidationComplete", mut out, mut at, mut comma)
+        json_write(v.r#indexes_complete, "indexesComplete", mut out, mut at, mut comma)
+        json_write(v.r#indexes_total, "indexesTotal", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSchemaStatusFailed {
+    pub r#type: ModelSchemaStatusFailedType,
+    pub r#error: str,
+    pub r#component_path: str,
+    pub r#table_name: Option<str>,
+}
+
+impl std.Json for ModelSchemaStatusFailed {
+    fn absent() -> ModelSchemaStatusFailed fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSchemaStatusFailed", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSchemaStatusFailed fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSchemaStatusFailed fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSchemaStatusFailed {
+            r#type: json_required<ModelSchemaStatusFailedType>(bytes, offsets, depth, "type", start)?,
+            r#error: json_required<str>(bytes, offsets, depth, "error", start)?,
+            r#component_path: json_required<str>(bytes, offsets, depth, "componentPath", start)?,
+            r#table_name: json_required<Option<str>>(bytes, offsets, depth, "tableName", start)?,
+        }
+    }
+    fn to_json(v: ModelSchemaStatusFailed, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#error, "error", mut out, mut at, mut comma)
+        json_write(v.r#component_path, "componentPath", mut out, mut at, mut comma)
+        json_write(v.r#table_name, "tableName", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSchemaStatusFailedType {
+    Failed,
+}
+
+pub fn ModelSchemaStatusFailedType.wire(value: ModelSchemaStatusFailedType) -> str {
+    match value {
+        .Failed => "failed",
+    }
+}
+
+impl std.Json for ModelSchemaStatusFailedType {
+    fn to_json(value: ModelSchemaStatusFailedType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSchemaStatusFailedType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSchemaStatusFailedType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSchemaStatusFailedType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSchemaStatusFailedType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "failed" => .Failed,
+            _ => fail std.json.Bad { at: start, expected: "ModelSchemaStatusFailedType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelSchemaStatusRaceDetected {
+    pub r#type: ModelSchemaStatusRaceDetectedType,
+}
+
+impl std.Json for ModelSchemaStatusRaceDetected {
+    fn absent() -> ModelSchemaStatusRaceDetected fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSchemaStatusRaceDetected", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSchemaStatusRaceDetected fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSchemaStatusRaceDetected fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSchemaStatusRaceDetected {
+            r#type: json_required<ModelSchemaStatusRaceDetectedType>(bytes, offsets, depth, "type", start)?,
+        }
+    }
+    fn to_json(v: ModelSchemaStatusRaceDetected, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSchemaStatusRaceDetectedType {
+    RaceDetected,
+}
+
+pub fn ModelSchemaStatusRaceDetectedType.wire(value: ModelSchemaStatusRaceDetectedType) -> str {
+    match value {
+        .RaceDetected => "raceDetected",
+    }
+}
+
+impl std.Json for ModelSchemaStatusRaceDetectedType {
+    fn to_json(value: ModelSchemaStatusRaceDetectedType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSchemaStatusRaceDetectedType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSchemaStatusRaceDetectedType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSchemaStatusRaceDetectedType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSchemaStatusRaceDetectedType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "raceDetected" => .RaceDetected,
+            _ => fail std.json.Bad { at: start, expected: "ModelSchemaStatusRaceDetectedType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelSchemaStatusComplete {
+    pub r#type: ModelSchemaStatusCompleteType,
+}
+
+impl std.Json for ModelSchemaStatusComplete {
+    fn absent() -> ModelSchemaStatusComplete fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSchemaStatusComplete", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSchemaStatusComplete fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSchemaStatusComplete fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSchemaStatusComplete {
+            r#type: json_required<ModelSchemaStatusCompleteType>(bytes, offsets, depth, "type", start)?,
+        }
+    }
+    fn to_json(v: ModelSchemaStatusComplete, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSchemaStatusCompleteType {
+    Complete,
+}
+
+pub fn ModelSchemaStatusCompleteType.wire(value: ModelSchemaStatusCompleteType) -> str {
+    match value {
+        .Complete => "complete",
+    }
+}
+
+impl std.Json for ModelSchemaStatusCompleteType {
+    fn to_json(value: ModelSchemaStatusCompleteType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSchemaStatusCompleteType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSchemaStatusCompleteType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSchemaStatusCompleteType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSchemaStatusCompleteType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "complete" => .Complete,
+            _ => fail std.json.Bad { at: start, expected: "ModelSchemaStatusCompleteType", found: .Str },
+        }
+    }
+}
+
+/// POST /deploy2/evaluate_push
+pub struct EvaluatePushRequest {
+    pub r#admin_key: str,
+    pub r#functions: str,
+    pub r#app_definition: ModelAppDefinitionConfig,
+    pub r#component_definitions: Vec<ModelComponentDefinitionConfig>,
+    pub r#node_dependencies: Vec<ModelNodeDependency>,
+    pub r#node_version: Option<Option<str>> = .None,
+    pub r#node_default_memory_mb: Option<Option<i32>> = .None,
+    pub r#dry_run: Option<bool> = .None,
+    pub r#for_codegen: Option<bool> = .None,
+}
+
+pub fn prepare_evaluate_push(input: EvaluatePushRequest) -> Request {
+    let path = "/deploy2/evaluate_push"
+    let body = "{"
+    add_member(mut body, "adminKey", std.json.encode(input.r#admin_key))
+    add_member(mut body, "functions", std.json.encode(input.r#functions))
+    add_member(mut body, "appDefinition", std.json.encode(input.r#app_definition))
+    add_member(mut body, "componentDefinitions", std.json.encode(input.r#component_definitions))
+    add_member(mut body, "nodeDependencies", std.json.encode(input.r#node_dependencies))
+    if input.r#node_version is .Some(v) { add_member(mut body, "nodeVersion", std.json.encode(v)) }
+    if input.r#node_default_memory_mb is .Some(v) { add_member(mut body, "nodeDefaultMemoryMb", std.json.encode(v)) }
+    if input.r#dry_run is .Some(v) { add_member(mut body, "dryRun", std.json.encode(v)) }
+    if input.r#for_codegen is .Some(v) { add_member(mut body, "forCodegen", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum EvaluatePushError { BadAdminKey, MalformedAccessToken, OperationNotPermitted, BadJsonBody, InvalidConfig, AuthConfigMissingEnvironmentVariable, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// convex functions.evaluatePush (POST /deploy2/evaluate_push)
+pub fn r#evaluate_push(client: Client, input: EvaluatePushRequest) -> ModelEvaluatePushResponse
+    needs { Transport } fails { EvaluatePushError } {
+    let req = prepare_evaluate_push(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if fault_matches(fault_text(details, ["/code"]), "BadAdminKey", false) { fail .BadAdminKey }
+            if fault_matches(fault_text(details, ["/code"]), "MalformedAccessToken", false) { fail .MalformedAccessToken }
+            if fault_matches(fault_text(details, ["/code"]), "OperationNotPermitted", false) { fail .OperationNotPermitted }
+            if fault_matches(fault_text(details, ["/code"]), "BadJsonBody", false) { fail .BadJsonBody }
+            if fault_matches(fault_text(details, ["/code"]), "InvalidConfig", false) { fail .InvalidConfig }
+            if fault_matches(fault_text(details, ["/code"]), "AuthConfigMissingEnvironmentVariable", false) { fail .AuthConfigMissingEnvironmentVariable }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEvaluatePushResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /deploy2/evaluate_schema
+pub struct EvaluateSchemaRequest {
+    pub r#admin_key: str,
+    pub r#functions: str,
+    pub r#app_definition: ModelAppDefinitionConfig,
+    pub r#component_definitions: Vec<ModelComponentDefinitionConfig>,
+    pub r#node_dependencies: Vec<ModelNodeDependency>,
+    pub r#node_version: Option<Option<str>> = .None,
+    pub r#node_default_memory_mb: Option<Option<i32>> = .None,
+    pub r#dry_run: Option<bool> = .None,
+    pub r#for_codegen: Option<bool> = .None,
+}
+
+pub fn prepare_evaluate_schema(input: EvaluateSchemaRequest) -> Request {
+    let path = "/deploy2/evaluate_schema"
+    let body = "{"
+    add_member(mut body, "adminKey", std.json.encode(input.r#admin_key))
+    add_member(mut body, "functions", std.json.encode(input.r#functions))
+    add_member(mut body, "appDefinition", std.json.encode(input.r#app_definition))
+    add_member(mut body, "componentDefinitions", std.json.encode(input.r#component_definitions))
+    add_member(mut body, "nodeDependencies", std.json.encode(input.r#node_dependencies))
+    if input.r#node_version is .Some(v) { add_member(mut body, "nodeVersion", std.json.encode(v)) }
+    if input.r#node_default_memory_mb is .Some(v) { add_member(mut body, "nodeDefaultMemoryMb", std.json.encode(v)) }
+    if input.r#dry_run is .Some(v) { add_member(mut body, "dryRun", std.json.encode(v)) }
+    if input.r#for_codegen is .Some(v) { add_member(mut body, "forCodegen", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum EvaluateSchemaError { BadAdminKey, MalformedAccessToken, OperationNotPermitted, BadJsonBody, InvalidConfig, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// convex functions.evaluateSchema (POST /deploy2/evaluate_schema)
+pub fn r#evaluate_schema(client: Client, input: EvaluateSchemaRequest) -> ModelEvaluateSchemaResponse
+    needs { Transport } fails { EvaluateSchemaError } {
+    let req = prepare_evaluate_schema(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if fault_matches(fault_text(details, ["/code"]), "BadAdminKey", false) { fail .BadAdminKey }
+            if fault_matches(fault_text(details, ["/code"]), "MalformedAccessToken", false) { fail .MalformedAccessToken }
+            if fault_matches(fault_text(details, ["/code"]), "OperationNotPermitted", false) { fail .OperationNotPermitted }
+            if fault_matches(fault_text(details, ["/code"]), "BadJsonBody", false) { fail .BadJsonBody }
+            if fault_matches(fault_text(details, ["/code"]), "InvalidConfig", false) { fail .InvalidConfig }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEvaluateSchemaResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /deploy2/finish_push
+pub struct FinishPushRequest {
+    pub r#admin_key: str,
+    pub r#start_push: ModelStartPushResponse,
+    pub r#dry_run: bool,
+    pub r#message: Option<Option<str>> = .None,
+}
+
+pub fn prepare_finish_push(input: FinishPushRequest) -> Request {
+    let path = "/deploy2/finish_push"
+    let body = "{"
+    add_member(mut body, "adminKey", std.json.encode(input.r#admin_key))
+    add_member(mut body, "startPush", std.json.encode(input.r#start_push))
+    add_member(mut body, "dryRun", std.json.encode(input.r#dry_run))
+    if input.r#message is .Some(v) { add_member(mut body, "message", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum FinishPushError { BadAdminKey, MalformedAccessToken, OperationNotPermitted, BadJsonBody, PushMessageTooLong, SchemaAlreadyOverwritten, RaceDetected, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// convex functions.finishPush (POST /deploy2/finish_push)
+pub fn r#finish_push(client: Client, input: FinishPushRequest) -> ModelFinishPushResponse
+    needs { Transport } fails { FinishPushError } {
+    let req = prepare_finish_push(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if fault_matches(fault_text(details, ["/code"]), "BadAdminKey", false) { fail .BadAdminKey }
+            if fault_matches(fault_text(details, ["/code"]), "MalformedAccessToken", false) { fail .MalformedAccessToken }
+            if fault_matches(fault_text(details, ["/code"]), "OperationNotPermitted", false) { fail .OperationNotPermitted }
+            if fault_matches(fault_text(details, ["/code"]), "BadJsonBody", false) { fail .BadJsonBody }
+            if fault_matches(fault_text(details, ["/code"]), "PushMessageTooLong", false) { fail .PushMessageTooLong }
+            if fault_matches(fault_text(details, ["/code"]), "SchemaAlreadyOverwritten", false) { fail .SchemaAlreadyOverwritten }
+            if fault_matches(fault_text(details, ["/code"]), "RaceDetected", false) { fail .RaceDetected }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelFinishPushResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /get_config_hashes
+pub struct GetConfigHashesRequest {
+    pub r#admin_key: str,
+}
+
+pub fn prepare_get_config_hashes(input: GetConfigHashesRequest) -> Request {
+    let path = "/get_config_hashes"
+    let body = "{"
+    add_member(mut body, "adminKey", std.json.encode(input.r#admin_key))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetConfigHashesError { BadAdminKey, MalformedAccessToken, OperationNotPermitted, BadJsonBody, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// convex functions.getConfigHashes (POST /get_config_hashes)
+pub fn r#get_config_hashes(client: Client, input: GetConfigHashesRequest) -> ModelGetConfigHashesResponse
+    needs { Transport } fails { GetConfigHashesError } {
+    let req = prepare_get_config_hashes(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if fault_matches(fault_text(details, ["/code"]), "BadAdminKey", false) { fail .BadAdminKey }
+            if fault_matches(fault_text(details, ["/code"]), "MalformedAccessToken", false) { fail .MalformedAccessToken }
+            if fault_matches(fault_text(details, ["/code"]), "OperationNotPermitted", false) { fail .OperationNotPermitted }
+            if fault_matches(fault_text(details, ["/code"]), "BadJsonBody", false) { fail .BadJsonBody }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetConfigHashesResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /deploy2/report_push_completed
+pub struct ReportPushCompletedRequest {
+    pub r#admin_key: str,
+    pub r#spans: Vec<ModelPushSpan>,
+}
+
+pub fn prepare_report_push_completed(input: ReportPushCompletedRequest) -> Request {
+    let path = "/deploy2/report_push_completed"
+    let body = "{"
+    add_member(mut body, "adminKey", std.json.encode(input.r#admin_key))
+    add_member(mut body, "spans", std.json.encode(input.r#spans))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ReportPushCompletedError { BadAdminKey, MalformedAccessToken, OperationNotPermitted, BadJsonBody, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// convex functions.reportPushCompleted (POST /deploy2/report_push_completed)
+pub fn r#report_push_completed(client: Client, input: ReportPushCompletedRequest) -> std.json.Value
+    needs { Transport } fails { ReportPushCompletedError } {
+    let req = prepare_report_push_completed(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if fault_matches(fault_text(details, ["/code"]), "BadAdminKey", false) { fail .BadAdminKey }
+            if fault_matches(fault_text(details, ["/code"]), "MalformedAccessToken", false) { fail .MalformedAccessToken }
+            if fault_matches(fault_text(details, ["/code"]), "OperationNotPermitted", false) { fail .OperationNotPermitted }
+            if fault_matches(fault_text(details, ["/code"]), "BadJsonBody", false) { fail .BadJsonBody }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /deploy2/start_push
+pub struct StartPushRequest {
+    pub r#admin_key: str,
+    pub r#functions: str,
+    pub r#app_definition: ModelAppDefinitionConfig,
+    pub r#component_definitions: Vec<ModelComponentDefinitionConfig>,
+    pub r#node_dependencies: Vec<ModelNodeDependency>,
+    pub r#node_version: Option<Option<str>> = .None,
+    pub r#node_default_memory_mb: Option<Option<i32>> = .None,
+    pub r#dry_run: Option<bool> = .None,
+    pub r#for_codegen: Option<bool> = .None,
+}
+
+pub fn prepare_start_push(input: StartPushRequest) -> Request {
+    let path = "/deploy2/start_push"
+    let body = "{"
+    add_member(mut body, "adminKey", std.json.encode(input.r#admin_key))
+    add_member(mut body, "functions", std.json.encode(input.r#functions))
+    add_member(mut body, "appDefinition", std.json.encode(input.r#app_definition))
+    add_member(mut body, "componentDefinitions", std.json.encode(input.r#component_definitions))
+    add_member(mut body, "nodeDependencies", std.json.encode(input.r#node_dependencies))
+    if input.r#node_version is .Some(v) { add_member(mut body, "nodeVersion", std.json.encode(v)) }
+    if input.r#node_default_memory_mb is .Some(v) { add_member(mut body, "nodeDefaultMemoryMb", std.json.encode(v)) }
+    if input.r#dry_run is .Some(v) { add_member(mut body, "dryRun", std.json.encode(v)) }
+    if input.r#for_codegen is .Some(v) { add_member(mut body, "forCodegen", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum StartPushError { BadAdminKey, MalformedAccessToken, OperationNotPermitted, BadJsonBody, InvalidConfig, AuthConfigMissingEnvironmentVariable, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// convex functions.startPush (POST /deploy2/start_push)
+pub fn r#start_push(client: Client, input: StartPushRequest) -> ModelStartPushResponse
+    needs { Transport } fails { StartPushError } {
+    let req = prepare_start_push(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if fault_matches(fault_text(details, ["/code"]), "BadAdminKey", false) { fail .BadAdminKey }
+            if fault_matches(fault_text(details, ["/code"]), "MalformedAccessToken", false) { fail .MalformedAccessToken }
+            if fault_matches(fault_text(details, ["/code"]), "OperationNotPermitted", false) { fail .OperationNotPermitted }
+            if fault_matches(fault_text(details, ["/code"]), "BadJsonBody", false) { fail .BadJsonBody }
+            if fault_matches(fault_text(details, ["/code"]), "InvalidConfig", false) { fail .InvalidConfig }
+            if fault_matches(fault_text(details, ["/code"]), "AuthConfigMissingEnvironmentVariable", false) { fail .AuthConfigMissingEnvironmentVariable }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelStartPushResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /deploy2/wait_for_schema
+pub struct WaitForSchemaRequest {
+    pub r#admin_key: str,
+    pub r#schema_change: ModelSchemaChange,
+    pub r#timeout_ms: Option<Option<i32>> = .None,
+}
+
+pub fn prepare_wait_for_schema(input: WaitForSchemaRequest) -> Request {
+    let path = "/deploy2/wait_for_schema"
+    let body = "{"
+    add_member(mut body, "adminKey", std.json.encode(input.r#admin_key))
+    add_member(mut body, "schemaChange", std.json.encode(input.r#schema_change))
+    if input.r#timeout_ms is .Some(v) { add_member(mut body, "timeoutMs", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum WaitForSchemaError { BadAdminKey, MalformedAccessToken, OperationNotPermitted, BadJsonBody, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// convex functions.waitForSchema (POST /deploy2/wait_for_schema)
+pub fn r#wait_for_schema(client: Client, input: WaitForSchemaRequest) -> ModelSchemaStatus
+    needs { Transport } fails { WaitForSchemaError } {
+    let req = prepare_wait_for_schema(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if fault_matches(fault_text(details, ["/code"]), "BadAdminKey", false) { fail .BadAdminKey }
+            if fault_matches(fault_text(details, ["/code"]), "MalformedAccessToken", false) { fail .MalformedAccessToken }
+            if fault_matches(fault_text(details, ["/code"]), "OperationNotPermitted", false) { fail .OperationNotPermitted }
+            if fault_matches(fault_text(details, ["/code"]), "BadJsonBody", false) { fail .BadJsonBody }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelSchemaStatus>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

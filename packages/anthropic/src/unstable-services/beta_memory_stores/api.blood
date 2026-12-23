@@ -1,0 +1,1563 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace anthropic.unstable.beta_memory_stores
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelAnthropicBeta {
+    ComputerUse20241022,
+    ComputerUse20250124,
+    Output128K20250219,
+    McpClient20250404,
+    McpClient20251120,
+    DevFullThinking20250514,
+    InterleavedThinking20250514,
+    CodeExecution20250522,
+    Context1M20250807,
+    ContextManagement20250627,
+    ModelContextWindowExceeded20250826,
+    FastMode20260201,
+    Output300K20260324,
+    UserProfiles20260324,
+    UserProfiles20260818,
+    UserProfiles20260904,
+    AdvisorTool20260301,
+    ManagedAgents20260401,
+    Dreaming20260421,
+    ThinkingTokenCount20260513,
+    ServerSideFallback20260601,
+    ServerSideFallback20260701,
+    FallbackCredit20260601,
+    FallbackCredit20260701,
+    AgentMemory20260722,
+    MidConversationToolChanges20260701,
+    Compact20260112,
+    ComputerUse20251124,
+    McpTunnels20260622,
+    StructuredOutputs20251113,
+    TaskBudgets20260313,
+    ThinkingDisplayUpdates20260818,
+    MidConversationOutputConfig20260701,
+    ThinkingBindingControls20260801,
+    MidConversationSystemClearAt20260821,
+    Compact20260904,
+    InlineTools20260915,
+    McpClient20260915,
+    CePlugins20260901,
+    SpendLimitReads20260926,
+    TelemetryDestinations20260811,
+    Webhooks20261007,
+    AdminUserSignOut20261008,
+    MessageThreads20260812,
+    AnalyticsUsageCost20260824,
+    ExperimentalClaudeTag20261021,
+    AdminIpAllowlist20261022,
+    CeClaudeCodeManagedSettings20261006,
+    CeConnectors20260916,
+    CeProjectTags20261009,
+    Efs20261001,
+    GoogleManagedDataControls20260901,
+    McpClient20261121,
+    PlatformEfsAttestation20261105,
+    ThinkingDisplayTitles20261201,
+    UserProfilesBilling20261001,
+    Unknown(str),
+}
+
+pub fn ModelAnthropicBeta.wire(value: ModelAnthropicBeta) -> str {
+    match value {
+        .ComputerUse20241022 => "computer-use-2024-10-22",
+        .ComputerUse20250124 => "computer-use-2025-01-24",
+        .Output128K20250219 => "output-128k-2025-02-19",
+        .McpClient20250404 => "mcp-client-2025-04-04",
+        .McpClient20251120 => "mcp-client-2025-11-20",
+        .DevFullThinking20250514 => "dev-full-thinking-2025-05-14",
+        .InterleavedThinking20250514 => "interleaved-thinking-2025-05-14",
+        .CodeExecution20250522 => "code-execution-2025-05-22",
+        .Context1M20250807 => "context-1m-2025-08-07",
+        .ContextManagement20250627 => "context-management-2025-06-27",
+        .ModelContextWindowExceeded20250826 => "model-context-window-exceeded-2025-08-26",
+        .FastMode20260201 => "fast-mode-2026-02-01",
+        .Output300K20260324 => "output-300k-2026-03-24",
+        .UserProfiles20260324 => "user-profiles-2026-03-24",
+        .UserProfiles20260818 => "user-profiles-2026-08-18",
+        .UserProfiles20260904 => "user-profiles-2026-09-04",
+        .AdvisorTool20260301 => "advisor-tool-2026-03-01",
+        .ManagedAgents20260401 => "managed-agents-2026-04-01",
+        .Dreaming20260421 => "dreaming-2026-04-21",
+        .ThinkingTokenCount20260513 => "thinking-token-count-2026-05-13",
+        .ServerSideFallback20260601 => "server-side-fallback-2026-06-01",
+        .ServerSideFallback20260701 => "server-side-fallback-2026-07-01",
+        .FallbackCredit20260601 => "fallback-credit-2026-06-01",
+        .FallbackCredit20260701 => "fallback-credit-2026-07-01",
+        .AgentMemory20260722 => "agent-memory-2026-07-22",
+        .MidConversationToolChanges20260701 => "mid-conversation-tool-changes-2026-07-01",
+        .Compact20260112 => "compact-2026-01-12",
+        .ComputerUse20251124 => "computer-use-2025-11-24",
+        .McpTunnels20260622 => "mcp-tunnels-2026-06-22",
+        .StructuredOutputs20251113 => "structured-outputs-2025-11-13",
+        .TaskBudgets20260313 => "task-budgets-2026-03-13",
+        .ThinkingDisplayUpdates20260818 => "thinking-display-updates-2026-08-18",
+        .MidConversationOutputConfig20260701 => "mid-conversation-output-config-2026-07-01",
+        .ThinkingBindingControls20260801 => "thinking-binding-controls-2026-08-01",
+        .MidConversationSystemClearAt20260821 => "mid-conversation-system-clear-at-2026-08-21",
+        .Compact20260904 => "compact-2026-09-04",
+        .InlineTools20260915 => "inline-tools-2026-09-15",
+        .McpClient20260915 => "mcp-client-2026-09-15",
+        .CePlugins20260901 => "ce-plugins-2026-09-01",
+        .SpendLimitReads20260926 => "spend-limit-reads-2026-09-26",
+        .TelemetryDestinations20260811 => "telemetry-destinations-2026-08-11",
+        .Webhooks20261007 => "webhooks-2026-10-07",
+        .AdminUserSignOut20261008 => "admin-user-sign-out-2026-10-08",
+        .MessageThreads20260812 => "message-threads-2026-08-12",
+        .AnalyticsUsageCost20260824 => "analytics-usage-cost-2026-08-24",
+        .ExperimentalClaudeTag20261021 => "experimental-claude-tag-2026-10-21",
+        .AdminIpAllowlist20261022 => "admin-ip-allowlist-2026-10-22",
+        .CeClaudeCodeManagedSettings20261006 => "ce-claude-code-managed-settings-2026-10-06",
+        .CeConnectors20260916 => "ce-connectors-2026-09-16",
+        .CeProjectTags20261009 => "ce-project-tags-2026-10-09",
+        .Efs20261001 => "efs-2026-10-01",
+        .GoogleManagedDataControls20260901 => "google-managed-data-controls-2026-09-01",
+        .McpClient20261121 => "mcp-client-2026-11-21",
+        .PlatformEfsAttestation20261105 => "platform-efs-attestation-2026-11-05",
+        .ThinkingDisplayTitles20261201 => "thinking-display-titles-2026-12-01",
+        .UserProfilesBilling20261001 => "user-profiles-billing-2026-10-01",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelAnthropicBeta {
+    fn to_json(value: ModelAnthropicBeta, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAnthropicBeta fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelAnthropicBeta fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAnthropicBeta", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAnthropicBeta fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "computer-use-2024-10-22" => .ComputerUse20241022,
+            "computer-use-2025-01-24" => .ComputerUse20250124,
+            "output-128k-2025-02-19" => .Output128K20250219,
+            "mcp-client-2025-04-04" => .McpClient20250404,
+            "mcp-client-2025-11-20" => .McpClient20251120,
+            "dev-full-thinking-2025-05-14" => .DevFullThinking20250514,
+            "interleaved-thinking-2025-05-14" => .InterleavedThinking20250514,
+            "code-execution-2025-05-22" => .CodeExecution20250522,
+            "context-1m-2025-08-07" => .Context1M20250807,
+            "context-management-2025-06-27" => .ContextManagement20250627,
+            "model-context-window-exceeded-2025-08-26" => .ModelContextWindowExceeded20250826,
+            "fast-mode-2026-02-01" => .FastMode20260201,
+            "output-300k-2026-03-24" => .Output300K20260324,
+            "user-profiles-2026-03-24" => .UserProfiles20260324,
+            "user-profiles-2026-08-18" => .UserProfiles20260818,
+            "user-profiles-2026-09-04" => .UserProfiles20260904,
+            "advisor-tool-2026-03-01" => .AdvisorTool20260301,
+            "managed-agents-2026-04-01" => .ManagedAgents20260401,
+            "dreaming-2026-04-21" => .Dreaming20260421,
+            "thinking-token-count-2026-05-13" => .ThinkingTokenCount20260513,
+            "server-side-fallback-2026-06-01" => .ServerSideFallback20260601,
+            "server-side-fallback-2026-07-01" => .ServerSideFallback20260701,
+            "fallback-credit-2026-06-01" => .FallbackCredit20260601,
+            "fallback-credit-2026-07-01" => .FallbackCredit20260701,
+            "agent-memory-2026-07-22" => .AgentMemory20260722,
+            "mid-conversation-tool-changes-2026-07-01" => .MidConversationToolChanges20260701,
+            "compact-2026-01-12" => .Compact20260112,
+            "computer-use-2025-11-24" => .ComputerUse20251124,
+            "mcp-tunnels-2026-06-22" => .McpTunnels20260622,
+            "structured-outputs-2025-11-13" => .StructuredOutputs20251113,
+            "task-budgets-2026-03-13" => .TaskBudgets20260313,
+            "thinking-display-updates-2026-08-18" => .ThinkingDisplayUpdates20260818,
+            "mid-conversation-output-config-2026-07-01" => .MidConversationOutputConfig20260701,
+            "thinking-binding-controls-2026-08-01" => .ThinkingBindingControls20260801,
+            "mid-conversation-system-clear-at-2026-08-21" => .MidConversationSystemClearAt20260821,
+            "compact-2026-09-04" => .Compact20260904,
+            "inline-tools-2026-09-15" => .InlineTools20260915,
+            "mcp-client-2026-09-15" => .McpClient20260915,
+            "ce-plugins-2026-09-01" => .CePlugins20260901,
+            "spend-limit-reads-2026-09-26" => .SpendLimitReads20260926,
+            "telemetry-destinations-2026-08-11" => .TelemetryDestinations20260811,
+            "webhooks-2026-10-07" => .Webhooks20261007,
+            "admin-user-sign-out-2026-10-08" => .AdminUserSignOut20261008,
+            "message-threads-2026-08-12" => .MessageThreads20260812,
+            "analytics-usage-cost-2026-08-24" => .AnalyticsUsageCost20260824,
+            "experimental-claude-tag-2026-10-21" => .ExperimentalClaudeTag20261021,
+            "admin-ip-allowlist-2026-10-22" => .AdminIpAllowlist20261022,
+            "ce-claude-code-managed-settings-2026-10-06" => .CeClaudeCodeManagedSettings20261006,
+            "ce-connectors-2026-09-16" => .CeConnectors20260916,
+            "ce-project-tags-2026-10-09" => .CeProjectTags20261009,
+            "efs-2026-10-01" => .Efs20261001,
+            "google-managed-data-controls-2026-09-01" => .GoogleManagedDataControls20260901,
+            "mcp-client-2026-11-21" => .McpClient20261121,
+            "platform-efs-attestation-2026-11-05" => .PlatformEfsAttestation20261105,
+            "thinking-display-titles-2026-12-01" => .ThinkingDisplayTitles20261201,
+            "user-profiles-billing-2026-10-01" => .UserProfilesBilling20261001,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelBetaManagedAgentsMemoryStore {
+    pub r#type: str,
+    pub r#id: str,
+    pub r#name: str,
+    pub r#description: str,
+    pub r#created_at: str,
+    pub r#updated_at: str,
+    pub r#metadata: Map<str, str>,
+    pub r#archived_at: Option<str>,
+}
+
+impl std.Json for ModelBetaManagedAgentsMemoryStore {
+    fn absent() -> ModelBetaManagedAgentsMemoryStore fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBetaManagedAgentsMemoryStore", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBetaManagedAgentsMemoryStore fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBetaManagedAgentsMemoryStore fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBetaManagedAgentsMemoryStore {
+            r#type: json_required<str>(bytes, offsets, depth, "type", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#description: json_required<str>(bytes, offsets, depth, "description", start)?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "created_at", start)?,
+            r#updated_at: json_required<str>(bytes, offsets, depth, "updated_at", start)?,
+            r#metadata: json_required<Map<str, str>>(bytes, offsets, depth, "metadata", start)?,
+            r#archived_at: json_required<Option<str>>(bytes, offsets, depth, "archived_at", start)?,
+        }
+    }
+    fn to_json(v: ModelBetaManagedAgentsMemoryStore, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        json_write(v.r#updated_at, "updated_at", mut out, mut at, mut comma)
+        json_write(v.r#metadata, "metadata", mut out, mut at, mut comma)
+        json_write(v.r#archived_at, "archived_at", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelBetaManagedAgentsMemoryView {
+    Basic,
+    Full,
+    Unknown(str),
+}
+
+pub fn ModelBetaManagedAgentsMemoryView.wire(value: ModelBetaManagedAgentsMemoryView) -> str {
+    match value {
+        .Basic => "basic",
+        .Full => "full",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelBetaManagedAgentsMemoryView {
+    fn to_json(value: ModelBetaManagedAgentsMemoryView, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBetaManagedAgentsMemoryView fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelBetaManagedAgentsMemoryView fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBetaManagedAgentsMemoryView", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBetaManagedAgentsMemoryView fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "basic" => .Basic,
+            "full" => .Full,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelBetaManagedAgentsMemory {
+    pub r#type: str,
+    pub r#id: str,
+    pub r#memory_store_id: str,
+    pub r#path: str,
+    pub r#content: Option<Option<str>> = .None,
+    pub r#content_size_bytes: i32,
+    pub r#content_sha256: str,
+    pub r#memory_version_id: str,
+    pub r#created_at: str,
+    pub r#updated_at: str,
+}
+
+impl std.Json for ModelBetaManagedAgentsMemory {
+    fn absent() -> ModelBetaManagedAgentsMemory fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBetaManagedAgentsMemory", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBetaManagedAgentsMemory fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBetaManagedAgentsMemory fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBetaManagedAgentsMemory {
+            r#type: json_required<str>(bytes, offsets, depth, "type", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#memory_store_id: json_required<str>(bytes, offsets, depth, "memory_store_id", start)?,
+            r#path: json_required<str>(bytes, offsets, depth, "path", start)?,
+            r#content: json_present<Option<str>>(bytes, offsets, depth, "content")?,
+            r#content_size_bytes: json_required<i32>(bytes, offsets, depth, "content_size_bytes", start)?,
+            r#content_sha256: json_required<str>(bytes, offsets, depth, "content_sha256", start)?,
+            r#memory_version_id: json_required<str>(bytes, offsets, depth, "memory_version_id", start)?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "created_at", start)?,
+            r#updated_at: json_required<str>(bytes, offsets, depth, "updated_at", start)?,
+        }
+    }
+    fn to_json(v: ModelBetaManagedAgentsMemory, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#memory_store_id, "memory_store_id", mut out, mut at, mut comma)
+        json_write(v.r#path, "path", mut out, mut at, mut comma)
+        json_write_some(v.r#content, "content", mut out, mut at, mut comma)
+        json_write(v.r#content_size_bytes, "content_size_bytes", mut out, mut at, mut comma)
+        json_write(v.r#content_sha256, "content_sha256", mut out, mut at, mut comma)
+        json_write(v.r#memory_version_id, "memory_version_id", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        json_write(v.r#updated_at, "updated_at", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBetaManagedAgentsDeletedMemory {
+    pub r#type: str,
+    pub r#id: str,
+}
+
+impl std.Json for ModelBetaManagedAgentsDeletedMemory {
+    fn absent() -> ModelBetaManagedAgentsDeletedMemory fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBetaManagedAgentsDeletedMemory", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBetaManagedAgentsDeletedMemory fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBetaManagedAgentsDeletedMemory fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBetaManagedAgentsDeletedMemory {
+            r#type: json_required<str>(bytes, offsets, depth, "type", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+        }
+    }
+    fn to_json(v: ModelBetaManagedAgentsDeletedMemory, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBetaManagedAgentsDeletedMemoryStore {
+    pub r#type: str,
+    pub r#id: str,
+}
+
+impl std.Json for ModelBetaManagedAgentsDeletedMemoryStore {
+    fn absent() -> ModelBetaManagedAgentsDeletedMemoryStore fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBetaManagedAgentsDeletedMemoryStore", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBetaManagedAgentsDeletedMemoryStore fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBetaManagedAgentsDeletedMemoryStore fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBetaManagedAgentsDeletedMemoryStore {
+            r#type: json_required<str>(bytes, offsets, depth, "type", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+        }
+    }
+    fn to_json(v: ModelBetaManagedAgentsDeletedMemoryStore, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBetaManagedAgentsMemoryVersion {
+    pub r#type: str,
+    pub r#id: str,
+    pub r#memory_store_id: str,
+    pub r#memory_id: str,
+    pub r#path: Option<Option<str>> = .None,
+    pub r#operation: ModelBetaManagedAgentsMemoryVersionOperation,
+    pub r#content: Option<Option<str>> = .None,
+    pub r#content_size_bytes: Option<Option<i32>> = .None,
+    pub r#content_sha256: Option<Option<str>> = .None,
+    pub r#created_by: Option<ModelBetaManagedAgentsActor> = .None,
+    pub r#created_at: str,
+    pub r#redacted_at: Option<Option<str>> = .None,
+    pub r#redacted_by: Option<ModelBetaManagedAgentsActor> = .None,
+}
+
+impl std.Json for ModelBetaManagedAgentsMemoryVersion {
+    fn absent() -> ModelBetaManagedAgentsMemoryVersion fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBetaManagedAgentsMemoryVersion", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBetaManagedAgentsMemoryVersion fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBetaManagedAgentsMemoryVersion fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBetaManagedAgentsMemoryVersion {
+            r#type: json_required<str>(bytes, offsets, depth, "type", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#memory_store_id: json_required<str>(bytes, offsets, depth, "memory_store_id", start)?,
+            r#memory_id: json_required<str>(bytes, offsets, depth, "memory_id", start)?,
+            r#path: json_present<Option<str>>(bytes, offsets, depth, "path")?,
+            r#operation: json_required<ModelBetaManagedAgentsMemoryVersionOperation>(bytes, offsets, depth, "operation", start)?,
+            r#content: json_present<Option<str>>(bytes, offsets, depth, "content")?,
+            r#content_size_bytes: json_present<Option<i32>>(bytes, offsets, depth, "content_size_bytes")?,
+            r#content_sha256: json_present<Option<str>>(bytes, offsets, depth, "content_sha256")?,
+            r#created_by: json_optional<ModelBetaManagedAgentsActor>(bytes, offsets, depth, "created_by")?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "created_at", start)?,
+            r#redacted_at: json_present<Option<str>>(bytes, offsets, depth, "redacted_at")?,
+            r#redacted_by: json_optional<ModelBetaManagedAgentsActor>(bytes, offsets, depth, "redacted_by")?,
+        }
+    }
+    fn to_json(v: ModelBetaManagedAgentsMemoryVersion, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#memory_store_id, "memory_store_id", mut out, mut at, mut comma)
+        json_write(v.r#memory_id, "memory_id", mut out, mut at, mut comma)
+        json_write_some(v.r#path, "path", mut out, mut at, mut comma)
+        json_write(v.r#operation, "operation", mut out, mut at, mut comma)
+        json_write_some(v.r#content, "content", mut out, mut at, mut comma)
+        json_write_some(v.r#content_size_bytes, "content_size_bytes", mut out, mut at, mut comma)
+        json_write_some(v.r#content_sha256, "content_sha256", mut out, mut at, mut comma)
+        json_write_some(v.r#created_by, "created_by", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        json_write_some(v.r#redacted_at, "redacted_at", mut out, mut at, mut comma)
+        json_write_some(v.r#redacted_by, "redacted_by", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelBetaManagedAgentsMemoryVersionOperation {
+    Created,
+    Modified,
+    Deleted,
+    Unknown(str),
+}
+
+pub fn ModelBetaManagedAgentsMemoryVersionOperation.wire(value: ModelBetaManagedAgentsMemoryVersionOperation) -> str {
+    match value {
+        .Created => "created",
+        .Modified => "modified",
+        .Deleted => "deleted",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelBetaManagedAgentsMemoryVersionOperation {
+    fn to_json(value: ModelBetaManagedAgentsMemoryVersionOperation, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBetaManagedAgentsMemoryVersionOperation fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelBetaManagedAgentsMemoryVersionOperation fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBetaManagedAgentsMemoryVersionOperation", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBetaManagedAgentsMemoryVersionOperation fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "created" => .Created,
+            "modified" => .Modified,
+            "deleted" => .Deleted,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelBetaManagedAgentsActor {
+    BetaManagedAgentsSessionActor(ModelBetaManagedAgentsSessionActor),
+    BetaManagedAgentsApiActor(ModelBetaManagedAgentsApiActor),
+    BetaManagedAgentsUserActor(ModelBetaManagedAgentsUserActor),
+    BetaManagedAgentsServiceAccountActor(ModelBetaManagedAgentsServiceAccountActor),
+}
+
+impl std.Json for ModelBetaManagedAgentsActor {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBetaManagedAgentsActor", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .BetaManagedAgentsSessionActor(v) => std.Json.to_json(v, mut out, mut at),
+            .BetaManagedAgentsApiActor(v) => std.Json.to_json(v, mut out, mut at),
+            .BetaManagedAgentsUserActor(v) => std.Json.to_json(v, mut out, mut at),
+            .BetaManagedAgentsServiceAccountActor(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelBetaManagedAgentsActor>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let chosen_0: Option<ModelBetaManagedAgentsActor> = .None
+            if (try c.decode<ModelBetaManagedAgentsSessionActor>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelBetaManagedAgentsActor", found: .Other } }
+                chosen_0 = .Some(.BetaManagedAgentsSessionActor(move v))
+            }
+            if (try c.decode<ModelBetaManagedAgentsApiActor>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelBetaManagedAgentsActor", found: .Other } }
+                chosen_0 = .Some(.BetaManagedAgentsApiActor(move v))
+            }
+            if (try c.decode<ModelBetaManagedAgentsUserActor>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelBetaManagedAgentsActor", found: .Other } }
+                chosen_0 = .Some(.BetaManagedAgentsUserActor(move v))
+            }
+            if (try c.decode<ModelBetaManagedAgentsServiceAccountActor>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelBetaManagedAgentsActor", found: .Other } }
+                chosen_0 = .Some(.BetaManagedAgentsServiceAccountActor(move v))
+            }
+            if move chosen_0 is .Some(v) { at = end; return move v }
+        }
+        fail std.json.Bad { at, expected: "ModelBetaManagedAgentsActor", found: .Other }
+    }
+}
+
+pub struct ModelBetaManagedAgentsSessionActor {
+    pub r#type: str,
+    pub r#session_id: str,
+}
+
+impl std.Json for ModelBetaManagedAgentsSessionActor {
+    fn absent() -> ModelBetaManagedAgentsSessionActor fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBetaManagedAgentsSessionActor", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBetaManagedAgentsSessionActor fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBetaManagedAgentsSessionActor fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBetaManagedAgentsSessionActor {
+            r#type: json_required<str>(bytes, offsets, depth, "type", start)?,
+            r#session_id: json_required<str>(bytes, offsets, depth, "session_id", start)?,
+        }
+    }
+    fn to_json(v: ModelBetaManagedAgentsSessionActor, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#session_id, "session_id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBetaManagedAgentsApiActor {
+    pub r#type: str,
+    pub r#api_key_id: str,
+}
+
+impl std.Json for ModelBetaManagedAgentsApiActor {
+    fn absent() -> ModelBetaManagedAgentsApiActor fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBetaManagedAgentsApiActor", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBetaManagedAgentsApiActor fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBetaManagedAgentsApiActor fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBetaManagedAgentsApiActor {
+            r#type: json_required<str>(bytes, offsets, depth, "type", start)?,
+            r#api_key_id: json_required<str>(bytes, offsets, depth, "api_key_id", start)?,
+        }
+    }
+    fn to_json(v: ModelBetaManagedAgentsApiActor, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#api_key_id, "api_key_id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBetaManagedAgentsUserActor {
+    pub r#type: str,
+    pub r#user_id: str,
+}
+
+impl std.Json for ModelBetaManagedAgentsUserActor {
+    fn absent() -> ModelBetaManagedAgentsUserActor fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBetaManagedAgentsUserActor", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBetaManagedAgentsUserActor fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBetaManagedAgentsUserActor fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBetaManagedAgentsUserActor {
+            r#type: json_required<str>(bytes, offsets, depth, "type", start)?,
+            r#user_id: json_required<str>(bytes, offsets, depth, "user_id", start)?,
+        }
+    }
+    fn to_json(v: ModelBetaManagedAgentsUserActor, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#user_id, "user_id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBetaManagedAgentsServiceAccountActor {
+    pub r#type: str,
+    pub r#service_account_id: str,
+}
+
+impl std.Json for ModelBetaManagedAgentsServiceAccountActor {
+    fn absent() -> ModelBetaManagedAgentsServiceAccountActor fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBetaManagedAgentsServiceAccountActor", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBetaManagedAgentsServiceAccountActor fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBetaManagedAgentsServiceAccountActor fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBetaManagedAgentsServiceAccountActor {
+            r#type: json_required<str>(bytes, offsets, depth, "type", start)?,
+            r#service_account_id: json_required<str>(bytes, offsets, depth, "service_account_id", start)?,
+        }
+    }
+    fn to_json(v: ModelBetaManagedAgentsServiceAccountActor, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#service_account_id, "service_account_id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBetaManagedAgentsListMemoriesResult {
+    pub r#data: Option<Vec<ModelBetaManagedAgentsMemoryListItem>> = .None,
+    pub r#next_page: Option<Option<str>> = .None,
+}
+
+impl std.Json for ModelBetaManagedAgentsListMemoriesResult {
+    fn absent() -> ModelBetaManagedAgentsListMemoriesResult fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBetaManagedAgentsListMemoriesResult", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBetaManagedAgentsListMemoriesResult fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBetaManagedAgentsListMemoriesResult fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBetaManagedAgentsListMemoriesResult {
+            r#data: json_optional<Vec<ModelBetaManagedAgentsMemoryListItem>>(bytes, offsets, depth, "data")?,
+            r#next_page: json_present<Option<str>>(bytes, offsets, depth, "next_page")?,
+        }
+    }
+    fn to_json(v: ModelBetaManagedAgentsListMemoriesResult, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#data, "data", mut out, mut at, mut comma)
+        json_write_some(v.r#next_page, "next_page", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelBetaManagedAgentsMemoryListItem {
+    BetaManagedAgentsMemory(ModelBetaManagedAgentsMemory),
+    BetaManagedAgentsMemoryPrefix(ModelBetaManagedAgentsMemoryPrefix),
+}
+
+impl std.Json for ModelBetaManagedAgentsMemoryListItem {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBetaManagedAgentsMemoryListItem", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .BetaManagedAgentsMemory(v) => std.Json.to_json(v, mut out, mut at),
+            .BetaManagedAgentsMemoryPrefix(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelBetaManagedAgentsMemoryListItem>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let chosen_0: Option<ModelBetaManagedAgentsMemoryListItem> = .None
+            if (try c.decode<ModelBetaManagedAgentsMemory>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelBetaManagedAgentsMemoryListItem", found: .Other } }
+                chosen_0 = .Some(.BetaManagedAgentsMemory(move v))
+            }
+            if (try c.decode<ModelBetaManagedAgentsMemoryPrefix>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelBetaManagedAgentsMemoryListItem", found: .Other } }
+                chosen_0 = .Some(.BetaManagedAgentsMemoryPrefix(move v))
+            }
+            if move chosen_0 is .Some(v) { at = end; return move v }
+        }
+        fail std.json.Bad { at, expected: "ModelBetaManagedAgentsMemoryListItem", found: .Other }
+    }
+}
+
+pub struct ModelBetaManagedAgentsMemoryPrefix {
+    pub r#type: str,
+    pub r#path: str,
+}
+
+impl std.Json for ModelBetaManagedAgentsMemoryPrefix {
+    fn absent() -> ModelBetaManagedAgentsMemoryPrefix fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBetaManagedAgentsMemoryPrefix", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBetaManagedAgentsMemoryPrefix fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBetaManagedAgentsMemoryPrefix fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBetaManagedAgentsMemoryPrefix {
+            r#type: json_required<str>(bytes, offsets, depth, "type", start)?,
+            r#path: json_required<str>(bytes, offsets, depth, "path", start)?,
+        }
+    }
+    fn to_json(v: ModelBetaManagedAgentsMemoryPrefix, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#path, "path", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBetaManagedAgentsListMemoryStoresResponse {
+    pub r#data: Option<Vec<ModelBetaManagedAgentsMemoryStore>> = .None,
+    pub r#next_page: Option<Option<str>> = .None,
+}
+
+impl std.Json for ModelBetaManagedAgentsListMemoryStoresResponse {
+    fn absent() -> ModelBetaManagedAgentsListMemoryStoresResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBetaManagedAgentsListMemoryStoresResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBetaManagedAgentsListMemoryStoresResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBetaManagedAgentsListMemoryStoresResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBetaManagedAgentsListMemoryStoresResponse {
+            r#data: json_optional<Vec<ModelBetaManagedAgentsMemoryStore>>(bytes, offsets, depth, "data")?,
+            r#next_page: json_present<Option<str>>(bytes, offsets, depth, "next_page")?,
+        }
+    }
+    fn to_json(v: ModelBetaManagedAgentsListMemoryStoresResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#data, "data", mut out, mut at, mut comma)
+        json_write_some(v.r#next_page, "next_page", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBetaManagedAgentsListMemoryVersionsResult {
+    pub r#data: Option<Vec<ModelBetaManagedAgentsMemoryVersion>> = .None,
+    pub r#next_page: Option<Option<str>> = .None,
+}
+
+impl std.Json for ModelBetaManagedAgentsListMemoryVersionsResult {
+    fn absent() -> ModelBetaManagedAgentsListMemoryVersionsResult fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBetaManagedAgentsListMemoryVersionsResult", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBetaManagedAgentsListMemoryVersionsResult fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBetaManagedAgentsListMemoryVersionsResult fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBetaManagedAgentsListMemoryVersionsResult {
+            r#data: json_optional<Vec<ModelBetaManagedAgentsMemoryVersion>>(bytes, offsets, depth, "data")?,
+            r#next_page: json_present<Option<str>>(bytes, offsets, depth, "next_page")?,
+        }
+    }
+    fn to_json(v: ModelBetaManagedAgentsListMemoryVersionsResult, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#data, "data", mut out, mut at, mut comma)
+        json_write_some(v.r#next_page, "next_page", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBetaManagedAgentsContentSha256Precondition {
+    pub r#type: str,
+    pub r#content_sha256: Option<str> = .None,
+}
+
+impl std.Json for ModelBetaManagedAgentsContentSha256Precondition {
+    fn absent() -> ModelBetaManagedAgentsContentSha256Precondition fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBetaManagedAgentsContentSha256Precondition", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBetaManagedAgentsContentSha256Precondition fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBetaManagedAgentsContentSha256Precondition fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBetaManagedAgentsContentSha256Precondition {
+            r#type: json_required<str>(bytes, offsets, depth, "type", start)?,
+            r#content_sha256: json_optional<str>(bytes, offsets, depth, "content_sha256")?,
+        }
+    }
+    fn to_json(v: ModelBetaManagedAgentsContentSha256Precondition, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write_some(v.r#content_sha256, "content_sha256", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /v1/memory_stores/{memory_store_id}/archive
+pub struct ArchiveMemoryStoreRequest {
+    pub r#memory_store_id: str,
+    pub r#anthropic_version: Option<str> = .None,
+    pub r#anthropic_beta: Option<Vec<ModelAnthropicBeta>> = .None,
+    pub r#anthropic_workspace_id: Option<str> = .None,
+}
+
+pub fn prepare_archive_memory_store(input: ArchiveMemoryStoreRequest) -> Request fails { TransportError } {
+    let path = "/v1/memory_stores/{memory_store_id}/archive"
+    if input.r#memory_store_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{memory_store_id}", escape(input.r#memory_store_id))
+    let headers: Vec<Header> = []
+    if input.r#anthropic_version is .Some(v) { headers.push(Header { name: "anthropic-version", value: v.clone() }) }
+    if input.r#anthropic_beta is .Some(v) { let values: Vec<str> = []; for item in v { values.push(ModelAnthropicBeta.wire(item).clone()) }; headers.push(Header { name: "anthropic-beta", value: std.text.join(values, ",").clone() }) }
+    if input.r#anthropic_workspace_id is .Some(v) { headers.push(Header { name: "anthropic-workspace-id", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum ArchiveMemoryStoreError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// anthropic beta_memory_stores.archiveMemoryStore (POST /v1/memory_stores/{memory_store_id}/archive)
+pub fn r#archive_memory_store(client: Client, input: ArchiveMemoryStoreRequest) -> ModelBetaManagedAgentsMemoryStore
+    needs { Transport } fails { ArchiveMemoryStoreError } {
+    let req = match (try prepare_archive_memory_store(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBetaManagedAgentsMemoryStore>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v1/memory_stores/{memory_store_id}/memories
+pub struct CreateMemoryRequest {
+    pub r#memory_store_id: str,
+    pub r#view: Option<ModelBetaManagedAgentsMemoryView> = .None,
+    pub r#anthropic_version: Option<str> = .None,
+    pub r#anthropic_beta: Option<Vec<ModelAnthropicBeta>> = .None,
+    pub r#anthropic_workspace_id: Option<str> = .None,
+    pub r#path: str,
+    pub r#content: Option<str>,
+}
+
+pub fn prepare_create_memory(input: CreateMemoryRequest) -> Request fails { TransportError } {
+    let path = "/v1/memory_stores/{memory_store_id}/memories"
+    if input.r#memory_store_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{memory_store_id}", escape(input.r#memory_store_id))
+    if input.r#view is .Some(v) { append_query_param(mut path, "view", ModelBetaManagedAgentsMemoryView.wire(v)) }
+    let headers: Vec<Header> = []
+    if input.r#anthropic_version is .Some(v) { headers.push(Header { name: "anthropic-version", value: v.clone() }) }
+    if input.r#anthropic_beta is .Some(v) { let values: Vec<str> = []; for item in v { values.push(ModelAnthropicBeta.wire(item).clone()) }; headers.push(Header { name: "anthropic-beta", value: std.text.join(values, ",").clone() }) }
+    if input.r#anthropic_workspace_id is .Some(v) { headers.push(Header { name: "anthropic-workspace-id", value: v.clone() }) }
+    let body = "{"
+    add_member(mut body, "path", std.json.encode(input.r#path))
+    add_member(mut body, "content", std.json.encode(input.r#content))
+    body.push("}")
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum CreateMemoryError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// anthropic beta_memory_stores.createMemory (POST /v1/memory_stores/{memory_store_id}/memories)
+pub fn r#create_memory(client: Client, input: CreateMemoryRequest) -> ModelBetaManagedAgentsMemory
+    needs { Transport } fails { CreateMemoryError } {
+    let req = match (try prepare_create_memory(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBetaManagedAgentsMemory>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v1/memory_stores
+pub struct CreateMemoryStoreRequest {
+    pub r#anthropic_version: Option<str> = .None,
+    pub r#anthropic_beta: Option<Vec<ModelAnthropicBeta>> = .None,
+    pub r#anthropic_workspace_id: Option<str> = .None,
+    pub r#name: str,
+    pub r#description: Option<str> = .None,
+    pub r#metadata: Option<Map<str, str>> = .None,
+}
+
+pub fn prepare_create_memory_store(input: CreateMemoryStoreRequest) -> Request {
+    let path = "/v1/memory_stores"
+    let headers: Vec<Header> = []
+    if input.r#anthropic_version is .Some(v) { headers.push(Header { name: "anthropic-version", value: v.clone() }) }
+    if input.r#anthropic_beta is .Some(v) { let values: Vec<str> = []; for item in v { values.push(ModelAnthropicBeta.wire(item).clone()) }; headers.push(Header { name: "anthropic-beta", value: std.text.join(values, ",").clone() }) }
+    if input.r#anthropic_workspace_id is .Some(v) { headers.push(Header { name: "anthropic-workspace-id", value: v.clone() }) }
+    let body = "{"
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    if input.r#metadata is .Some(v) { add_member(mut body, "metadata", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum CreateMemoryStoreError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// anthropic beta_memory_stores.createMemoryStore (POST /v1/memory_stores)
+pub fn r#create_memory_store(client: Client, input: CreateMemoryStoreRequest) -> ModelBetaManagedAgentsMemoryStore
+    needs { Transport } fails { CreateMemoryStoreError } {
+    let req = prepare_create_memory_store(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBetaManagedAgentsMemoryStore>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /v1/memory_stores/{memory_store_id}/memories/{memory_id}
+pub struct DeleteMemoryRequest {
+    pub r#memory_store_id: str,
+    pub r#memory_id: str,
+    pub r#expected_content_sha256: Option<str> = .None,
+    pub r#anthropic_version: Option<str> = .None,
+    pub r#anthropic_beta: Option<Vec<ModelAnthropicBeta>> = .None,
+    pub r#anthropic_workspace_id: Option<str> = .None,
+}
+
+pub fn prepare_delete_memory(input: DeleteMemoryRequest) -> Request fails { TransportError } {
+    let path = "/v1/memory_stores/{memory_store_id}/memories/{memory_id}"
+    if input.r#memory_store_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{memory_store_id}", escape(input.r#memory_store_id))
+    if input.r#memory_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{memory_id}", escape(input.r#memory_id))
+    if input.r#expected_content_sha256 is .Some(v) { append_query_param(mut path, "expected_content_sha256", v) }
+    let headers: Vec<Header> = []
+    if input.r#anthropic_version is .Some(v) { headers.push(Header { name: "anthropic-version", value: v.clone() }) }
+    if input.r#anthropic_beta is .Some(v) { let values: Vec<str> = []; for item in v { values.push(ModelAnthropicBeta.wire(item).clone()) }; headers.push(Header { name: "anthropic-beta", value: std.text.join(values, ",").clone() }) }
+    if input.r#anthropic_workspace_id is .Some(v) { headers.push(Header { name: "anthropic-workspace-id", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum DeleteMemoryError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// anthropic beta_memory_stores.deleteMemory (DELETE /v1/memory_stores/{memory_store_id}/memories/{memory_id})
+pub fn r#delete_memory(client: Client, input: DeleteMemoryRequest) -> ModelBetaManagedAgentsDeletedMemory
+    needs { Transport } fails { DeleteMemoryError } {
+    let req = match (try prepare_delete_memory(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBetaManagedAgentsDeletedMemory>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /v1/memory_stores/{memory_store_id}
+pub struct DeleteMemoryStoreRequest {
+    pub r#memory_store_id: str,
+    pub r#anthropic_version: Option<str> = .None,
+    pub r#anthropic_beta: Option<Vec<ModelAnthropicBeta>> = .None,
+    pub r#anthropic_workspace_id: Option<str> = .None,
+}
+
+pub fn prepare_delete_memory_store(input: DeleteMemoryStoreRequest) -> Request fails { TransportError } {
+    let path = "/v1/memory_stores/{memory_store_id}"
+    if input.r#memory_store_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{memory_store_id}", escape(input.r#memory_store_id))
+    let headers: Vec<Header> = []
+    if input.r#anthropic_version is .Some(v) { headers.push(Header { name: "anthropic-version", value: v.clone() }) }
+    if input.r#anthropic_beta is .Some(v) { let values: Vec<str> = []; for item in v { values.push(ModelAnthropicBeta.wire(item).clone()) }; headers.push(Header { name: "anthropic-beta", value: std.text.join(values, ",").clone() }) }
+    if input.r#anthropic_workspace_id is .Some(v) { headers.push(Header { name: "anthropic-workspace-id", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum DeleteMemoryStoreError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// anthropic beta_memory_stores.deleteMemoryStore (DELETE /v1/memory_stores/{memory_store_id})
+pub fn r#delete_memory_store(client: Client, input: DeleteMemoryStoreRequest) -> ModelBetaManagedAgentsDeletedMemoryStore
+    needs { Transport } fails { DeleteMemoryStoreError } {
+    let req = match (try prepare_delete_memory_store(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBetaManagedAgentsDeletedMemoryStore>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/memory_stores/{memory_store_id}/memories/{memory_id}
+pub struct GetMemoryRequest {
+    pub r#memory_store_id: str,
+    pub r#memory_id: str,
+    pub r#view: Option<ModelBetaManagedAgentsMemoryView> = .None,
+    pub r#anthropic_version: Option<str> = .None,
+    pub r#anthropic_beta: Option<Vec<ModelAnthropicBeta>> = .None,
+    pub r#anthropic_workspace_id: Option<str> = .None,
+}
+
+pub fn prepare_get_memory(input: GetMemoryRequest) -> Request fails { TransportError } {
+    let path = "/v1/memory_stores/{memory_store_id}/memories/{memory_id}"
+    if input.r#memory_store_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{memory_store_id}", escape(input.r#memory_store_id))
+    if input.r#memory_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{memory_id}", escape(input.r#memory_id))
+    if input.r#view is .Some(v) { append_query_param(mut path, "view", ModelBetaManagedAgentsMemoryView.wire(v)) }
+    let headers: Vec<Header> = []
+    if input.r#anthropic_version is .Some(v) { headers.push(Header { name: "anthropic-version", value: v.clone() }) }
+    if input.r#anthropic_beta is .Some(v) { let values: Vec<str> = []; for item in v { values.push(ModelAnthropicBeta.wire(item).clone()) }; headers.push(Header { name: "anthropic-beta", value: std.text.join(values, ",").clone() }) }
+    if input.r#anthropic_workspace_id is .Some(v) { headers.push(Header { name: "anthropic-workspace-id", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum GetMemoryError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// anthropic beta_memory_stores.getMemory (GET /v1/memory_stores/{memory_store_id}/memories/{memory_id})
+pub fn r#get_memory(client: Client, input: GetMemoryRequest) -> ModelBetaManagedAgentsMemory
+    needs { Transport } fails { GetMemoryError } {
+    let req = match (try prepare_get_memory(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBetaManagedAgentsMemory>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/memory_stores/{memory_store_id}
+pub struct GetMemoryStoreRequest {
+    pub r#memory_store_id: str,
+    pub r#anthropic_version: Option<str> = .None,
+    pub r#anthropic_beta: Option<Vec<ModelAnthropicBeta>> = .None,
+    pub r#anthropic_workspace_id: Option<str> = .None,
+}
+
+pub fn prepare_get_memory_store(input: GetMemoryStoreRequest) -> Request fails { TransportError } {
+    let path = "/v1/memory_stores/{memory_store_id}"
+    if input.r#memory_store_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{memory_store_id}", escape(input.r#memory_store_id))
+    let headers: Vec<Header> = []
+    if input.r#anthropic_version is .Some(v) { headers.push(Header { name: "anthropic-version", value: v.clone() }) }
+    if input.r#anthropic_beta is .Some(v) { let values: Vec<str> = []; for item in v { values.push(ModelAnthropicBeta.wire(item).clone()) }; headers.push(Header { name: "anthropic-beta", value: std.text.join(values, ",").clone() }) }
+    if input.r#anthropic_workspace_id is .Some(v) { headers.push(Header { name: "anthropic-workspace-id", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum GetMemoryStoreError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// anthropic beta_memory_stores.getMemoryStore (GET /v1/memory_stores/{memory_store_id})
+pub fn r#get_memory_store(client: Client, input: GetMemoryStoreRequest) -> ModelBetaManagedAgentsMemoryStore
+    needs { Transport } fails { GetMemoryStoreError } {
+    let req = match (try prepare_get_memory_store(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBetaManagedAgentsMemoryStore>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/memory_stores/{memory_store_id}/memory_versions/{memory_version_id}
+pub struct GetMemoryVersionRequest {
+    pub r#memory_store_id: str,
+    pub r#memory_version_id: str,
+    pub r#view: Option<ModelBetaManagedAgentsMemoryView> = .None,
+    pub r#anthropic_version: Option<str> = .None,
+    pub r#anthropic_beta: Option<Vec<ModelAnthropicBeta>> = .None,
+    pub r#anthropic_workspace_id: Option<str> = .None,
+}
+
+pub fn prepare_get_memory_version(input: GetMemoryVersionRequest) -> Request fails { TransportError } {
+    let path = "/v1/memory_stores/{memory_store_id}/memory_versions/{memory_version_id}"
+    if input.r#memory_store_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{memory_store_id}", escape(input.r#memory_store_id))
+    if input.r#memory_version_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{memory_version_id}", escape(input.r#memory_version_id))
+    if input.r#view is .Some(v) { append_query_param(mut path, "view", ModelBetaManagedAgentsMemoryView.wire(v)) }
+    let headers: Vec<Header> = []
+    if input.r#anthropic_version is .Some(v) { headers.push(Header { name: "anthropic-version", value: v.clone() }) }
+    if input.r#anthropic_beta is .Some(v) { let values: Vec<str> = []; for item in v { values.push(ModelAnthropicBeta.wire(item).clone()) }; headers.push(Header { name: "anthropic-beta", value: std.text.join(values, ",").clone() }) }
+    if input.r#anthropic_workspace_id is .Some(v) { headers.push(Header { name: "anthropic-workspace-id", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum GetMemoryVersionError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// anthropic beta_memory_stores.getMemoryVersion (GET /v1/memory_stores/{memory_store_id}/memory_versions/{memory_version_id})
+pub fn r#get_memory_version(client: Client, input: GetMemoryVersionRequest) -> ModelBetaManagedAgentsMemoryVersion
+    needs { Transport } fails { GetMemoryVersionError } {
+    let req = match (try prepare_get_memory_version(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBetaManagedAgentsMemoryVersion>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/memory_stores/{memory_store_id}/memories
+pub struct ListMemoriesRequest {
+    pub r#memory_store_id: str,
+    pub r#path_prefix: Option<str> = .None,
+    pub r#depth: Option<i32> = .None,
+    pub r#limit: Option<i32> = .None,
+    pub r#page: Option<str> = .None,
+    pub r#view: Option<ModelBetaManagedAgentsMemoryView> = .None,
+    pub r#anthropic_version: Option<str> = .None,
+    pub r#anthropic_beta: Option<Vec<ModelAnthropicBeta>> = .None,
+    pub r#anthropic_workspace_id: Option<str> = .None,
+}
+
+pub fn prepare_list_memories(input: ListMemoriesRequest) -> Request fails { TransportError } {
+    let path = "/v1/memory_stores/{memory_store_id}/memories"
+    if input.r#memory_store_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{memory_store_id}", escape(input.r#memory_store_id))
+    if input.r#path_prefix is .Some(v) { append_query_param(mut path, "path_prefix", v) }
+    if input.r#depth is .Some(v) { append_query_param(mut path, "depth", std.json.encode(v)) }
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    if input.r#page is .Some(v) { append_query_param(mut path, "page", v) }
+    if input.r#view is .Some(v) { append_query_param(mut path, "view", ModelBetaManagedAgentsMemoryView.wire(v)) }
+    let headers: Vec<Header> = []
+    if input.r#anthropic_version is .Some(v) { headers.push(Header { name: "anthropic-version", value: v.clone() }) }
+    if input.r#anthropic_beta is .Some(v) { let values: Vec<str> = []; for item in v { values.push(ModelAnthropicBeta.wire(item).clone()) }; headers.push(Header { name: "anthropic-beta", value: std.text.join(values, ",").clone() }) }
+    if input.r#anthropic_workspace_id is .Some(v) { headers.push(Header { name: "anthropic-workspace-id", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum ListMemoriesError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// anthropic beta_memory_stores.listMemories (GET /v1/memory_stores/{memory_store_id}/memories)
+pub fn r#list_memories(client: Client, input: ListMemoriesRequest) -> ModelBetaManagedAgentsListMemoriesResult
+    needs { Transport } fails { ListMemoriesError } {
+    let req = match (try prepare_list_memories(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBetaManagedAgentsListMemoriesResult>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/memory_stores
+pub struct ListMemoryStoresRequest {
+    pub r#limit: Option<i32> = .None,
+    pub r#page: Option<str> = .None,
+    pub r#include_archived: Option<bool> = .None,
+    pub r#created_at_gte: Option<str> = .None,
+    pub r#created_at_lte: Option<str> = .None,
+    pub r#anthropic_version: Option<str> = .None,
+    pub r#anthropic_beta: Option<Vec<ModelAnthropicBeta>> = .None,
+    pub r#anthropic_workspace_id: Option<str> = .None,
+}
+
+pub fn prepare_list_memory_stores(input: ListMemoryStoresRequest) -> Request {
+    let path = "/v1/memory_stores"
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    if input.r#page is .Some(v) { append_query_param(mut path, "page", v) }
+    if input.r#include_archived is .Some(v) { append_query_param(mut path, "include_archived", std.json.encode(v)) }
+    if input.r#created_at_gte is .Some(v) { append_query_param(mut path, "created_at[gte]", v) }
+    if input.r#created_at_lte is .Some(v) { append_query_param(mut path, "created_at[lte]", v) }
+    let headers: Vec<Header> = []
+    if input.r#anthropic_version is .Some(v) { headers.push(Header { name: "anthropic-version", value: v.clone() }) }
+    if input.r#anthropic_beta is .Some(v) { let values: Vec<str> = []; for item in v { values.push(ModelAnthropicBeta.wire(item).clone()) }; headers.push(Header { name: "anthropic-beta", value: std.text.join(values, ",").clone() }) }
+    if input.r#anthropic_workspace_id is .Some(v) { headers.push(Header { name: "anthropic-workspace-id", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum ListMemoryStoresError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// anthropic beta_memory_stores.listMemoryStores (GET /v1/memory_stores)
+pub fn r#list_memory_stores(client: Client, input: ListMemoryStoresRequest) -> ModelBetaManagedAgentsListMemoryStoresResponse
+    needs { Transport } fails { ListMemoryStoresError } {
+    let req = prepare_list_memory_stores(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBetaManagedAgentsListMemoryStoresResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/memory_stores/{memory_store_id}/memory_versions
+pub struct ListMemoryVersionsRequest {
+    pub r#memory_store_id: str,
+    pub r#memory_id: Option<str> = .None,
+    pub r#session_id: Option<str> = .None,
+    pub r#api_key_id: Option<str> = .None,
+    pub r#service_account_id: Option<str> = .None,
+    pub r#operation: Option<ModelBetaManagedAgentsMemoryVersionOperation> = .None,
+    pub r#created_at_gte: Option<str> = .None,
+    pub r#created_at_lte: Option<str> = .None,
+    pub r#limit: Option<i32> = .None,
+    pub r#page: Option<str> = .None,
+    pub r#view: Option<ModelBetaManagedAgentsMemoryView> = .None,
+    pub r#anthropic_version: Option<str> = .None,
+    pub r#anthropic_beta: Option<Vec<ModelAnthropicBeta>> = .None,
+    pub r#anthropic_workspace_id: Option<str> = .None,
+}
+
+pub fn prepare_list_memory_versions(input: ListMemoryVersionsRequest) -> Request fails { TransportError } {
+    let path = "/v1/memory_stores/{memory_store_id}/memory_versions"
+    if input.r#memory_store_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{memory_store_id}", escape(input.r#memory_store_id))
+    if input.r#memory_id is .Some(v) { append_query_param(mut path, "memory_id", v) }
+    if input.r#session_id is .Some(v) { append_query_param(mut path, "session_id", v) }
+    if input.r#api_key_id is .Some(v) { append_query_param(mut path, "api_key_id", v) }
+    if input.r#service_account_id is .Some(v) { append_query_param(mut path, "service_account_id", v) }
+    if input.r#operation is .Some(v) { append_query_param(mut path, "operation", ModelBetaManagedAgentsMemoryVersionOperation.wire(v)) }
+    if input.r#created_at_gte is .Some(v) { append_query_param(mut path, "created_at[gte]", v) }
+    if input.r#created_at_lte is .Some(v) { append_query_param(mut path, "created_at[lte]", v) }
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    if input.r#page is .Some(v) { append_query_param(mut path, "page", v) }
+    if input.r#view is .Some(v) { append_query_param(mut path, "view", ModelBetaManagedAgentsMemoryView.wire(v)) }
+    let headers: Vec<Header> = []
+    if input.r#anthropic_version is .Some(v) { headers.push(Header { name: "anthropic-version", value: v.clone() }) }
+    if input.r#anthropic_beta is .Some(v) { let values: Vec<str> = []; for item in v { values.push(ModelAnthropicBeta.wire(item).clone()) }; headers.push(Header { name: "anthropic-beta", value: std.text.join(values, ",").clone() }) }
+    if input.r#anthropic_workspace_id is .Some(v) { headers.push(Header { name: "anthropic-workspace-id", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum ListMemoryVersionsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// anthropic beta_memory_stores.listMemoryVersions (GET /v1/memory_stores/{memory_store_id}/memory_versions)
+pub fn r#list_memory_versions(client: Client, input: ListMemoryVersionsRequest) -> ModelBetaManagedAgentsListMemoryVersionsResult
+    needs { Transport } fails { ListMemoryVersionsError } {
+    let req = match (try prepare_list_memory_versions(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBetaManagedAgentsListMemoryVersionsResult>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v1/memory_stores/{memory_store_id}/memory_versions/{memory_version_id}/redact
+pub struct RedactMemoryVersionRequest {
+    pub r#memory_store_id: str,
+    pub r#memory_version_id: str,
+    pub r#anthropic_version: Option<str> = .None,
+    pub r#anthropic_beta: Option<Vec<ModelAnthropicBeta>> = .None,
+    pub r#anthropic_workspace_id: Option<str> = .None,
+}
+
+pub fn prepare_redact_memory_version(input: RedactMemoryVersionRequest) -> Request fails { TransportError } {
+    let path = "/v1/memory_stores/{memory_store_id}/memory_versions/{memory_version_id}/redact"
+    if input.r#memory_store_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{memory_store_id}", escape(input.r#memory_store_id))
+    if input.r#memory_version_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{memory_version_id}", escape(input.r#memory_version_id))
+    let headers: Vec<Header> = []
+    if input.r#anthropic_version is .Some(v) { headers.push(Header { name: "anthropic-version", value: v.clone() }) }
+    if input.r#anthropic_beta is .Some(v) { let values: Vec<str> = []; for item in v { values.push(ModelAnthropicBeta.wire(item).clone()) }; headers.push(Header { name: "anthropic-beta", value: std.text.join(values, ",").clone() }) }
+    if input.r#anthropic_workspace_id is .Some(v) { headers.push(Header { name: "anthropic-workspace-id", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum RedactMemoryVersionError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// anthropic beta_memory_stores.redactMemoryVersion (POST /v1/memory_stores/{memory_store_id}/memory_versions/{memory_version_id}/redact)
+pub fn r#redact_memory_version(client: Client, input: RedactMemoryVersionRequest) -> ModelBetaManagedAgentsMemoryVersion
+    needs { Transport } fails { RedactMemoryVersionError } {
+    let req = match (try prepare_redact_memory_version(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBetaManagedAgentsMemoryVersion>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v1/memory_stores/{memory_store_id}/memories/{memory_id}
+pub struct UpdateMemoryRequest {
+    pub r#memory_store_id: str,
+    pub r#memory_id: str,
+    pub r#view: Option<ModelBetaManagedAgentsMemoryView> = .None,
+    pub r#anthropic_version: Option<str> = .None,
+    pub r#anthropic_beta: Option<Vec<ModelAnthropicBeta>> = .None,
+    pub r#anthropic_workspace_id: Option<str> = .None,
+    pub r#content: Option<Option<str>> = .None,
+    pub r#path: Option<Option<str>> = .None,
+    pub r#precondition: Option<ModelBetaManagedAgentsContentSha256Precondition> = .None,
+}
+
+pub fn prepare_update_memory(input: UpdateMemoryRequest) -> Request fails { TransportError } {
+    let path = "/v1/memory_stores/{memory_store_id}/memories/{memory_id}"
+    if input.r#memory_store_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{memory_store_id}", escape(input.r#memory_store_id))
+    if input.r#memory_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{memory_id}", escape(input.r#memory_id))
+    if input.r#view is .Some(v) { append_query_param(mut path, "view", ModelBetaManagedAgentsMemoryView.wire(v)) }
+    let headers: Vec<Header> = []
+    if input.r#anthropic_version is .Some(v) { headers.push(Header { name: "anthropic-version", value: v.clone() }) }
+    if input.r#anthropic_beta is .Some(v) { let values: Vec<str> = []; for item in v { values.push(ModelAnthropicBeta.wire(item).clone()) }; headers.push(Header { name: "anthropic-beta", value: std.text.join(values, ",").clone() }) }
+    if input.r#anthropic_workspace_id is .Some(v) { headers.push(Header { name: "anthropic-workspace-id", value: v.clone() }) }
+    let body = "{"
+    if input.r#content is .Some(v) { add_member(mut body, "content", std.json.encode(v)) }
+    if input.r#path is .Some(v) { add_member(mut body, "path", std.json.encode(v)) }
+    if input.r#precondition is .Some(v) { add_member(mut body, "precondition", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum UpdateMemoryError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// anthropic beta_memory_stores.updateMemory (POST /v1/memory_stores/{memory_store_id}/memories/{memory_id})
+pub fn r#update_memory(client: Client, input: UpdateMemoryRequest) -> ModelBetaManagedAgentsMemory
+    needs { Transport } fails { UpdateMemoryError } {
+    let req = match (try prepare_update_memory(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBetaManagedAgentsMemory>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v1/memory_stores/{memory_store_id}
+pub struct UpdateMemoryStoreRequest {
+    pub r#memory_store_id: str,
+    pub r#anthropic_version: Option<str> = .None,
+    pub r#anthropic_beta: Option<Vec<ModelAnthropicBeta>> = .None,
+    pub r#anthropic_workspace_id: Option<str> = .None,
+    pub r#name: Option<Option<str>> = .None,
+    pub r#description: Option<Option<str>> = .None,
+    pub r#metadata: Option<Option<Map<str, Option<str>>>> = .None,
+}
+
+pub fn prepare_update_memory_store(input: UpdateMemoryStoreRequest) -> Request fails { TransportError } {
+    let path = "/v1/memory_stores/{memory_store_id}"
+    if input.r#memory_store_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{memory_store_id}", escape(input.r#memory_store_id))
+    let headers: Vec<Header> = []
+    if input.r#anthropic_version is .Some(v) { headers.push(Header { name: "anthropic-version", value: v.clone() }) }
+    if input.r#anthropic_beta is .Some(v) { let values: Vec<str> = []; for item in v { values.push(ModelAnthropicBeta.wire(item).clone()) }; headers.push(Header { name: "anthropic-beta", value: std.text.join(values, ",").clone() }) }
+    if input.r#anthropic_workspace_id is .Some(v) { headers.push(Header { name: "anthropic-workspace-id", value: v.clone() }) }
+    let body = "{"
+    if input.r#name is .Some(v) { add_member(mut body, "name", std.json.encode(v)) }
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    if input.r#metadata is .Some(v) { add_member(mut body, "metadata", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum UpdateMemoryStoreError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// anthropic beta_memory_stores.updateMemoryStore (POST /v1/memory_stores/{memory_store_id})
+pub fn r#update_memory_store(client: Client, input: UpdateMemoryStoreRequest) -> ModelBetaManagedAgentsMemoryStore
+    needs { Transport } fails { UpdateMemoryStoreError } {
+    let req = match (try prepare_update_memory_store(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBetaManagedAgentsMemoryStore>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

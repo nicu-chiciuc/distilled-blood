@@ -1,0 +1,381 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace dokploy.bitbucket
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+
+
+/// POST /bitbucket.create
+pub struct CreateBitbucketRequest {
+    pub r#bitbucket_id: Option<str> = .None,
+    pub r#bitbucket_username: Option<str> = .None,
+    pub r#bitbucket_email: Option<str> = .None,
+    pub r#app_password: Option<str> = .None,
+    pub r#api_token: Option<str> = .None,
+    pub r#bitbucket_workspace_name: Option<str> = .None,
+    pub r#git_provider_id: Option<str> = .None,
+    pub r#auth_id: str,
+    pub r#name: str,
+}
+
+pub fn prepare_create_bitbucket(input: CreateBitbucketRequest) -> Request {
+    let path = "/bitbucket.create"
+    let body = "{"
+    if input.r#bitbucket_id is .Some(v) { add_member(mut body, "bitbucketId", std.json.encode(v)) }
+    if input.r#bitbucket_username is .Some(v) { add_member(mut body, "bitbucketUsername", std.json.encode(v)) }
+    if input.r#bitbucket_email is .Some(v) { add_member(mut body, "bitbucketEmail", std.json.encode(v)) }
+    if input.r#app_password is .Some(v) { add_member(mut body, "appPassword", std.json.encode(v)) }
+    if input.r#api_token is .Some(v) { add_member(mut body, "apiToken", std.json.encode(v)) }
+    if input.r#bitbucket_workspace_name is .Some(v) { add_member(mut body, "bitbucketWorkspaceName", std.json.encode(v)) }
+    if input.r#git_provider_id is .Some(v) { add_member(mut body, "gitProviderId", std.json.encode(v)) }
+    add_member(mut body, "authId", std.json.encode(input.r#auth_id))
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateBitbucketError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy bitbucket.createBitbucket (POST /bitbucket.create)
+pub fn r#create_bitbucket(client: Client, input: CreateBitbucketRequest) -> std.json.Value
+    needs { Transport } fails { CreateBitbucketError } {
+    let req = prepare_create_bitbucket(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /bitbucket.one
+pub struct GetBitbucketRequest {
+    pub r#bitbucket_id: str,
+}
+
+pub fn prepare_get_bitbucket(input: GetBitbucketRequest) -> Request {
+    let path = "/bitbucket.one"
+    append_query_param(mut path, "bitbucketId", input.r#bitbucket_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetBitbucketError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy bitbucket.getBitbucket (GET /bitbucket.one)
+pub fn r#get_bitbucket(client: Client, input: GetBitbucketRequest) -> std.json.Value
+    needs { Transport } fails { GetBitbucketError } {
+    let req = prepare_get_bitbucket(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /bitbucket.getBitbucketBranches
+pub struct GetBitbucketBranchesRequest {
+    pub r#owner: str,
+    pub r#repo: str,
+    pub r#bitbucket_id: Option<str> = .None,
+}
+
+pub fn prepare_get_bitbucket_branches(input: GetBitbucketBranchesRequest) -> Request {
+    let path = "/bitbucket.getBitbucketBranches"
+    append_query_param(mut path, "owner", input.r#owner)
+    append_query_param(mut path, "repo", input.r#repo)
+    if input.r#bitbucket_id is .Some(v) { append_query_param(mut path, "bitbucketId", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetBitbucketBranchesError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy bitbucket.getBitbucketBranches (GET /bitbucket.getBitbucketBranches)
+pub fn r#get_bitbucket_branches(client: Client, input: GetBitbucketBranchesRequest) -> std.json.Value
+    needs { Transport } fails { GetBitbucketBranchesError } {
+    let req = prepare_get_bitbucket_branches(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /bitbucket.bitbucketProviders
+pub struct GetBitbucketProvidersRequest {
+}
+
+pub fn prepare_get_bitbucket_providers(input: GetBitbucketProvidersRequest) -> Request {
+    let path = "/bitbucket.bitbucketProviders"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetBitbucketProvidersError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy bitbucket.getBitbucketProviders (GET /bitbucket.bitbucketProviders)
+pub fn r#get_bitbucket_providers(client: Client, input: GetBitbucketProvidersRequest) -> std.json.Value
+    needs { Transport } fails { GetBitbucketProvidersError } {
+    let req = prepare_get_bitbucket_providers(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /bitbucket.getBitbucketRepositories
+pub struct GetBitbucketRepositoriesRequest {
+    pub r#bitbucket_id: str,
+}
+
+pub fn prepare_get_bitbucket_repositories(input: GetBitbucketRepositoriesRequest) -> Request {
+    let path = "/bitbucket.getBitbucketRepositories"
+    append_query_param(mut path, "bitbucketId", input.r#bitbucket_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetBitbucketRepositoriesError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy bitbucket.getBitbucketRepositories (GET /bitbucket.getBitbucketRepositories)
+pub fn r#get_bitbucket_repositories(client: Client, input: GetBitbucketRepositoriesRequest) -> std.json.Value
+    needs { Transport } fails { GetBitbucketRepositoriesError } {
+    let req = prepare_get_bitbucket_repositories(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /bitbucket.testConnection
+pub struct TestBitbucketConnectionRequest {
+    pub r#bitbucket_id: str,
+    pub r#bitbucket_username: Option<str> = .None,
+    pub r#bitbucket_email: Option<str> = .None,
+    pub r#workspace_name: Option<str> = .None,
+    pub r#api_token: Option<str> = .None,
+    pub r#app_password: Option<str> = .None,
+}
+
+pub fn prepare_test_bitbucket_connection(input: TestBitbucketConnectionRequest) -> Request {
+    let path = "/bitbucket.testConnection"
+    let body = "{"
+    add_member(mut body, "bitbucketId", std.json.encode(input.r#bitbucket_id))
+    if input.r#bitbucket_username is .Some(v) { add_member(mut body, "bitbucketUsername", std.json.encode(v)) }
+    if input.r#bitbucket_email is .Some(v) { add_member(mut body, "bitbucketEmail", std.json.encode(v)) }
+    if input.r#workspace_name is .Some(v) { add_member(mut body, "workspaceName", std.json.encode(v)) }
+    if input.r#api_token is .Some(v) { add_member(mut body, "apiToken", std.json.encode(v)) }
+    if input.r#app_password is .Some(v) { add_member(mut body, "appPassword", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum TestBitbucketConnectionError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy bitbucket.testBitbucketConnection (POST /bitbucket.testConnection)
+pub fn r#test_bitbucket_connection(client: Client, input: TestBitbucketConnectionRequest) -> std.json.Value
+    needs { Transport } fails { TestBitbucketConnectionError } {
+    let req = prepare_test_bitbucket_connection(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /bitbucket.update
+pub struct UpdateBitbucketRequest {
+    pub r#bitbucket_id: str,
+    pub r#bitbucket_username: Option<str> = .None,
+    pub r#bitbucket_email: Option<str> = .None,
+    pub r#app_password: Option<str> = .None,
+    pub r#api_token: Option<str> = .None,
+    pub r#bitbucket_workspace_name: Option<str> = .None,
+    pub r#git_provider_id: str,
+    pub r#name: str,
+    pub r#organization_id: Option<str> = .None,
+}
+
+pub fn prepare_update_bitbucket(input: UpdateBitbucketRequest) -> Request {
+    let path = "/bitbucket.update"
+    let body = "{"
+    add_member(mut body, "bitbucketId", std.json.encode(input.r#bitbucket_id))
+    if input.r#bitbucket_username is .Some(v) { add_member(mut body, "bitbucketUsername", std.json.encode(v)) }
+    if input.r#bitbucket_email is .Some(v) { add_member(mut body, "bitbucketEmail", std.json.encode(v)) }
+    if input.r#app_password is .Some(v) { add_member(mut body, "appPassword", std.json.encode(v)) }
+    if input.r#api_token is .Some(v) { add_member(mut body, "apiToken", std.json.encode(v)) }
+    if input.r#bitbucket_workspace_name is .Some(v) { add_member(mut body, "bitbucketWorkspaceName", std.json.encode(v)) }
+    add_member(mut body, "gitProviderId", std.json.encode(input.r#git_provider_id))
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    if input.r#organization_id is .Some(v) { add_member(mut body, "organizationId", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateBitbucketError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy bitbucket.updateBitbucket (POST /bitbucket.update)
+pub fn r#update_bitbucket(client: Client, input: UpdateBitbucketRequest) -> std.json.Value
+    needs { Transport } fails { UpdateBitbucketError } {
+    let req = prepare_update_bitbucket(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

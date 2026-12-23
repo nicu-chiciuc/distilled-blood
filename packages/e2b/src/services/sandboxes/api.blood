@@ -1,0 +1,1771 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace e2b.sandboxes
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSandbox {
+    pub r#template_id: str,
+    pub r#sandbox_id: str,
+    pub r#alias: Option<str> = .None,
+    pub r#client_id: str,
+    pub r#envd_version: str,
+    pub r#envd_access_token: Option<str> = .None,
+    pub r#traffic_access_token: Option<Option<str>> = .None,
+    pub r#domain: Option<Option<str>> = .None,
+    pub r#cpu_count: Option<i32> = .None,
+    pub r#memory_mb: Option<i32> = .None,
+}
+
+impl std.Json for ModelSandbox {
+    fn absent() -> ModelSandbox fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSandbox", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSandbox fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSandbox fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSandbox {
+            r#template_id: json_required<str>(bytes, offsets, depth, "templateID", start)?,
+            r#sandbox_id: json_required<str>(bytes, offsets, depth, "sandboxID", start)?,
+            r#alias: json_optional<str>(bytes, offsets, depth, "alias")?,
+            r#client_id: json_required<str>(bytes, offsets, depth, "clientID", start)?,
+            r#envd_version: json_required<str>(bytes, offsets, depth, "envdVersion", start)?,
+            r#envd_access_token: json_optional<str>(bytes, offsets, depth, "envdAccessToken")?,
+            r#traffic_access_token: json_present<Option<str>>(bytes, offsets, depth, "trafficAccessToken")?,
+            r#domain: json_present<Option<str>>(bytes, offsets, depth, "domain")?,
+            r#cpu_count: json_optional<i32>(bytes, offsets, depth, "cpuCount")?,
+            r#memory_mb: json_optional<i32>(bytes, offsets, depth, "memoryMB")?,
+        }
+    }
+    fn to_json(v: ModelSandbox, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#template_id, "templateID", mut out, mut at, mut comma)
+        json_write(v.r#sandbox_id, "sandboxID", mut out, mut at, mut comma)
+        json_write_some(v.r#alias, "alias", mut out, mut at, mut comma)
+        json_write(v.r#client_id, "clientID", mut out, mut at, mut comma)
+        json_write(v.r#envd_version, "envdVersion", mut out, mut at, mut comma)
+        json_write_some(v.r#envd_access_token, "envdAccessToken", mut out, mut at, mut comma)
+        json_write_some(v.r#traffic_access_token, "trafficAccessToken", mut out, mut at, mut comma)
+        json_write_some(v.r#domain, "domain", mut out, mut at, mut comma)
+        json_write_some(v.r#cpu_count, "cpuCount", mut out, mut at, mut comma)
+        json_write_some(v.r#memory_mb, "memoryMB", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSandboxAutoResumeConfig {
+    pub r#enabled: bool,
+}
+
+impl std.Json for ModelSandboxAutoResumeConfig {
+    fn absent() -> ModelSandboxAutoResumeConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSandboxAutoResumeConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSandboxAutoResumeConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSandboxAutoResumeConfig fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSandboxAutoResumeConfig {
+            r#enabled: json_required<bool>(bytes, offsets, depth, "enabled", start)?,
+        }
+    }
+    fn to_json(v: ModelSandboxAutoResumeConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#enabled, "enabled", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSandboxNetworkConfig {
+    pub r#allow_public_traffic: Option<Option<bool>> = .None,
+    pub r#expose_localhost_ports: Option<Option<bool>> = .None,
+    pub r#allow_out: Option<Vec<str>> = .None,
+    pub r#deny_out: Option<Vec<str>> = .None,
+    pub r#dns_servers: Option<Vec<str>> = .None,
+    pub r#egress_proxy: Option<Option<ModelSandboxEgressProxyConfig>> = .None,
+    pub r#mask_request_host: Option<str> = .None,
+    pub r#https_ports: Option<Vec<i32>> = .None,
+    pub r#rules: Option<Map<str, Vec<ModelSandboxNetworkRule>>> = .None,
+}
+
+impl std.Json for ModelSandboxNetworkConfig {
+    fn absent() -> ModelSandboxNetworkConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSandboxNetworkConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSandboxNetworkConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSandboxNetworkConfig fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSandboxNetworkConfig {
+            r#allow_public_traffic: json_present<Option<bool>>(bytes, offsets, depth, "allowPublicTraffic")?,
+            r#expose_localhost_ports: json_present<Option<bool>>(bytes, offsets, depth, "exposeLocalhostPorts")?,
+            r#allow_out: json_optional<Vec<str>>(bytes, offsets, depth, "allowOut")?,
+            r#deny_out: json_optional<Vec<str>>(bytes, offsets, depth, "denyOut")?,
+            r#dns_servers: json_optional<Vec<str>>(bytes, offsets, depth, "dnsServers")?,
+            r#egress_proxy: json_present<Option<ModelSandboxEgressProxyConfig>>(bytes, offsets, depth, "egressProxy")?,
+            r#mask_request_host: json_optional<str>(bytes, offsets, depth, "maskRequestHost")?,
+            r#https_ports: json_optional<Vec<i32>>(bytes, offsets, depth, "httpsPorts")?,
+            r#rules: json_optional<Map<str, Vec<ModelSandboxNetworkRule>>>(bytes, offsets, depth, "rules")?,
+        }
+    }
+    fn to_json(v: ModelSandboxNetworkConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#allow_public_traffic, "allowPublicTraffic", mut out, mut at, mut comma)
+        json_write_some(v.r#expose_localhost_ports, "exposeLocalhostPorts", mut out, mut at, mut comma)
+        json_write_some(v.r#allow_out, "allowOut", mut out, mut at, mut comma)
+        json_write_some(v.r#deny_out, "denyOut", mut out, mut at, mut comma)
+        json_write_some(v.r#dns_servers, "dnsServers", mut out, mut at, mut comma)
+        json_write_some(v.r#egress_proxy, "egressProxy", mut out, mut at, mut comma)
+        json_write_some(v.r#mask_request_host, "maskRequestHost", mut out, mut at, mut comma)
+        json_write_some(v.r#https_ports, "httpsPorts", mut out, mut at, mut comma)
+        json_write_some(v.r#rules, "rules", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSandboxEgressProxyConfig {
+    pub r#address: str,
+    pub r#username: Option<str> = .None,
+    pub r#password: Option<str> = .None,
+    pub r#tls: Option<Option<ModelSandboxEgressProxyTlsConfig>> = .None,
+}
+
+impl std.Json for ModelSandboxEgressProxyConfig {
+    fn absent() -> ModelSandboxEgressProxyConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSandboxEgressProxyConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSandboxEgressProxyConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSandboxEgressProxyConfig fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSandboxEgressProxyConfig {
+            r#address: json_required<str>(bytes, offsets, depth, "address", start)?,
+            r#username: json_optional<str>(bytes, offsets, depth, "username")?,
+            r#password: json_optional<str>(bytes, offsets, depth, "password")?,
+            r#tls: json_present<Option<ModelSandboxEgressProxyTlsConfig>>(bytes, offsets, depth, "tls")?,
+        }
+    }
+    fn to_json(v: ModelSandboxEgressProxyConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#address, "address", mut out, mut at, mut comma)
+        json_write_some(v.r#username, "username", mut out, mut at, mut comma)
+        json_write_some(v.r#password, "password", mut out, mut at, mut comma)
+        json_write_some(v.r#tls, "tls", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSandboxEgressProxyTlsConfig {
+    pub r#enabled: bool,
+    pub r#server_name: Option<str> = .None,
+    pub r#ca_cert: Option<str> = .None,
+}
+
+impl std.Json for ModelSandboxEgressProxyTlsConfig {
+    fn absent() -> ModelSandboxEgressProxyTlsConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSandboxEgressProxyTlsConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSandboxEgressProxyTlsConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSandboxEgressProxyTlsConfig fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSandboxEgressProxyTlsConfig {
+            r#enabled: json_required<bool>(bytes, offsets, depth, "enabled", start)?,
+            r#server_name: json_optional<str>(bytes, offsets, depth, "serverName")?,
+            r#ca_cert: json_optional<str>(bytes, offsets, depth, "caCert")?,
+        }
+    }
+    fn to_json(v: ModelSandboxEgressProxyTlsConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#enabled, "enabled", mut out, mut at, mut comma)
+        json_write_some(v.r#server_name, "serverName", mut out, mut at, mut comma)
+        json_write_some(v.r#ca_cert, "caCert", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSandboxNetworkRule {
+    pub r#transform: Option<ModelSandboxNetworkTransform> = .None,
+}
+
+impl std.Json for ModelSandboxNetworkRule {
+    fn absent() -> ModelSandboxNetworkRule fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSandboxNetworkRule", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSandboxNetworkRule fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSandboxNetworkRule fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSandboxNetworkRule {
+            r#transform: json_optional<ModelSandboxNetworkTransform>(bytes, offsets, depth, "transform")?,
+        }
+    }
+    fn to_json(v: ModelSandboxNetworkRule, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#transform, "transform", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSandboxNetworkTransform {
+    pub r#headers: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelSandboxNetworkTransform {
+    fn absent() -> ModelSandboxNetworkTransform fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSandboxNetworkTransform", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSandboxNetworkTransform fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSandboxNetworkTransform fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSandboxNetworkTransform {
+            r#headers: json_optional<Map<str, str>>(bytes, offsets, depth, "headers")?,
+        }
+    }
+    fn to_json(v: ModelSandboxNetworkTransform, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#headers, "headers", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSandboxIam {
+    pub r#tokens: Option<Map<str, ModelSandboxIamToken>> = .None,
+}
+
+impl std.Json for ModelSandboxIam {
+    fn absent() -> ModelSandboxIam fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSandboxIam", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSandboxIam fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSandboxIam fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSandboxIam {
+            r#tokens: json_optional<Map<str, ModelSandboxIamToken>>(bytes, offsets, depth, "tokens")?,
+        }
+    }
+    fn to_json(v: ModelSandboxIam, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#tokens, "tokens", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSandboxIamToken {
+    pub r#audience: str,
+    pub r#token_type: str,
+}
+
+impl std.Json for ModelSandboxIamToken {
+    fn absent() -> ModelSandboxIamToken fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSandboxIamToken", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSandboxIamToken fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSandboxIamToken fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSandboxIamToken {
+            r#audience: json_required<str>(bytes, offsets, depth, "audience", start)?,
+            r#token_type: json_required<str>(bytes, offsets, depth, "tokenType", start)?,
+        }
+    }
+    fn to_json(v: ModelSandboxIamToken, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#audience, "audience", mut out, mut at, mut comma)
+        json_write(v.r#token_type, "tokenType", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSandboxVolumeMount {
+    pub r#name: str,
+    pub r#path: str,
+}
+
+impl std.Json for ModelSandboxVolumeMount {
+    fn absent() -> ModelSandboxVolumeMount fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSandboxVolumeMount", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSandboxVolumeMount fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSandboxVolumeMount fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSandboxVolumeMount {
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#path: json_required<str>(bytes, offsets, depth, "path", start)?,
+        }
+    }
+    fn to_json(v: ModelSandboxVolumeMount, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#path, "path", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSnapshotInfo {
+    pub r#snapshot_id: str,
+    pub r#names: Vec<str>,
+}
+
+impl std.Json for ModelSnapshotInfo {
+    fn absent() -> ModelSnapshotInfo fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSnapshotInfo", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSnapshotInfo fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSnapshotInfo fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSnapshotInfo {
+            r#snapshot_id: json_required<str>(bytes, offsets, depth, "snapshotID", start)?,
+            r#names: json_required<Vec<str>>(bytes, offsets, depth, "names", start)?,
+        }
+    }
+    fn to_json(v: ModelSnapshotInfo, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#snapshot_id, "snapshotID", mut out, mut at, mut comma)
+        json_write(v.r#names, "names", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteSandboxResponse {
+}
+
+impl std.Json for ModelDeleteSandboxResponse {
+    fn absent() -> ModelDeleteSandboxResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteSandboxResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteSandboxResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteSandboxResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteSandboxResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteSandboxResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSandboxForkResult {
+    pub r#sandbox: Option<ModelSandbox> = .None,
+    pub r#error: Option<ModelError> = .None,
+}
+
+impl std.Json for ModelSandboxForkResult {
+    fn absent() -> ModelSandboxForkResult fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSandboxForkResult", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSandboxForkResult fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSandboxForkResult fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSandboxForkResult {
+            r#sandbox: json_optional<ModelSandbox>(bytes, offsets, depth, "sandbox")?,
+            r#error: json_optional<ModelError>(bytes, offsets, depth, "error")?,
+        }
+    }
+    fn to_json(v: ModelSandboxForkResult, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#sandbox, "sandbox", mut out, mut at, mut comma)
+        json_write_some(v.r#error, "error", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelError {
+    pub r#code: i32,
+    pub r#error_code: Option<str> = .None,
+    pub r#message: str,
+}
+
+impl std.Json for ModelError {
+    fn absent() -> ModelError fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelError", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelError fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelError fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelError {
+            r#code: json_required<i32>(bytes, offsets, depth, "code", start)?,
+            r#error_code: json_optional<str>(bytes, offsets, depth, "error_code")?,
+            r#message: json_required<str>(bytes, offsets, depth, "message", start)?,
+        }
+    }
+    fn to_json(v: ModelError, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#code, "code", mut out, mut at, mut comma)
+        json_write_some(v.r#error_code, "error_code", mut out, mut at, mut comma)
+        json_write(v.r#message, "message", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSandboxDetail {
+    pub r#template_id: str,
+    pub r#alias: Option<str> = .None,
+    pub r#sandbox_id: str,
+    pub r#client_id: str,
+    pub r#started_at: str,
+    pub r#end_at: str,
+    pub r#envd_version: str,
+    pub r#envd_unresponsive_at_pause: Option<bool> = .None,
+    pub r#envd_access_token: Option<str> = .None,
+    pub r#allow_internet_access: Option<Option<bool>> = .None,
+    pub r#domain: Option<Option<str>> = .None,
+    pub r#cpu_count: i32,
+    pub r#max_cpu_count: Option<i32> = .None,
+    pub r#memory_mb: i32,
+    pub r#max_memory_mb: Option<i32> = .None,
+    pub r#disk_size_mb: i32,
+    pub r#metadata: Option<Map<str, str>> = .None,
+    pub r#state: ModelSandboxState,
+    pub r#network: Option<ModelSandboxNetworkConfig> = .None,
+    pub r#lifecycle: Option<ModelSandboxLifecycle> = .None,
+    pub r#pause_mode: Option<ModelSandboxPauseMode> = .None,
+    pub r#paused_retention_seconds: Option<i32>,
+    pub r#expires_at: Option<str>,
+    pub r#volume_mounts: Option<Vec<ModelSandboxVolumeMount>> = .None,
+}
+
+impl std.Json for ModelSandboxDetail {
+    fn absent() -> ModelSandboxDetail fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSandboxDetail", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSandboxDetail fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSandboxDetail fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSandboxDetail {
+            r#template_id: json_required<str>(bytes, offsets, depth, "templateID", start)?,
+            r#alias: json_optional<str>(bytes, offsets, depth, "alias")?,
+            r#sandbox_id: json_required<str>(bytes, offsets, depth, "sandboxID", start)?,
+            r#client_id: json_required<str>(bytes, offsets, depth, "clientID", start)?,
+            r#started_at: json_required<str>(bytes, offsets, depth, "startedAt", start)?,
+            r#end_at: json_required<str>(bytes, offsets, depth, "endAt", start)?,
+            r#envd_version: json_required<str>(bytes, offsets, depth, "envdVersion", start)?,
+            r#envd_unresponsive_at_pause: json_optional<bool>(bytes, offsets, depth, "envdUnresponsiveAtPause")?,
+            r#envd_access_token: json_optional<str>(bytes, offsets, depth, "envdAccessToken")?,
+            r#allow_internet_access: json_present<Option<bool>>(bytes, offsets, depth, "allowInternetAccess")?,
+            r#domain: json_present<Option<str>>(bytes, offsets, depth, "domain")?,
+            r#cpu_count: json_required<i32>(bytes, offsets, depth, "cpuCount", start)?,
+            r#max_cpu_count: json_optional<i32>(bytes, offsets, depth, "maxCpuCount")?,
+            r#memory_mb: json_required<i32>(bytes, offsets, depth, "memoryMB", start)?,
+            r#max_memory_mb: json_optional<i32>(bytes, offsets, depth, "maxMemoryMB")?,
+            r#disk_size_mb: json_required<i32>(bytes, offsets, depth, "diskSizeMB", start)?,
+            r#metadata: json_optional<Map<str, str>>(bytes, offsets, depth, "metadata")?,
+            r#state: json_required<ModelSandboxState>(bytes, offsets, depth, "state", start)?,
+            r#network: json_optional<ModelSandboxNetworkConfig>(bytes, offsets, depth, "network")?,
+            r#lifecycle: json_optional<ModelSandboxLifecycle>(bytes, offsets, depth, "lifecycle")?,
+            r#pause_mode: json_optional<ModelSandboxPauseMode>(bytes, offsets, depth, "pauseMode")?,
+            r#paused_retention_seconds: json_required<Option<i32>>(bytes, offsets, depth, "pausedRetentionSeconds", start)?,
+            r#expires_at: json_required<Option<str>>(bytes, offsets, depth, "expiresAt", start)?,
+            r#volume_mounts: json_optional<Vec<ModelSandboxVolumeMount>>(bytes, offsets, depth, "volumeMounts")?,
+        }
+    }
+    fn to_json(v: ModelSandboxDetail, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#template_id, "templateID", mut out, mut at, mut comma)
+        json_write_some(v.r#alias, "alias", mut out, mut at, mut comma)
+        json_write(v.r#sandbox_id, "sandboxID", mut out, mut at, mut comma)
+        json_write(v.r#client_id, "clientID", mut out, mut at, mut comma)
+        json_write(v.r#started_at, "startedAt", mut out, mut at, mut comma)
+        json_write(v.r#end_at, "endAt", mut out, mut at, mut comma)
+        json_write(v.r#envd_version, "envdVersion", mut out, mut at, mut comma)
+        json_write_some(v.r#envd_unresponsive_at_pause, "envdUnresponsiveAtPause", mut out, mut at, mut comma)
+        json_write_some(v.r#envd_access_token, "envdAccessToken", mut out, mut at, mut comma)
+        json_write_some(v.r#allow_internet_access, "allowInternetAccess", mut out, mut at, mut comma)
+        json_write_some(v.r#domain, "domain", mut out, mut at, mut comma)
+        json_write(v.r#cpu_count, "cpuCount", mut out, mut at, mut comma)
+        json_write_some(v.r#max_cpu_count, "maxCpuCount", mut out, mut at, mut comma)
+        json_write(v.r#memory_mb, "memoryMB", mut out, mut at, mut comma)
+        json_write_some(v.r#max_memory_mb, "maxMemoryMB", mut out, mut at, mut comma)
+        json_write(v.r#disk_size_mb, "diskSizeMB", mut out, mut at, mut comma)
+        json_write_some(v.r#metadata, "metadata", mut out, mut at, mut comma)
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        json_write_some(v.r#network, "network", mut out, mut at, mut comma)
+        json_write_some(v.r#lifecycle, "lifecycle", mut out, mut at, mut comma)
+        json_write_some(v.r#pause_mode, "pauseMode", mut out, mut at, mut comma)
+        json_write(v.r#paused_retention_seconds, "pausedRetentionSeconds", mut out, mut at, mut comma)
+        json_write(v.r#expires_at, "expiresAt", mut out, mut at, mut comma)
+        json_write_some(v.r#volume_mounts, "volumeMounts", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSandboxState {
+    Running,
+    Paused,
+    Unknown(str),
+}
+
+pub fn ModelSandboxState.wire(value: ModelSandboxState) -> str {
+    match value {
+        .Running => "running",
+        .Paused => "paused",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSandboxState {
+    fn to_json(value: ModelSandboxState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSandboxState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSandboxState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSandboxState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSandboxState fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "running" => .Running,
+            "paused" => .Paused,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelSandboxLifecycle {
+    pub r#auto_resume: bool,
+    pub r#on_timeout: ModelSandboxOnTimeout,
+}
+
+impl std.Json for ModelSandboxLifecycle {
+    fn absent() -> ModelSandboxLifecycle fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSandboxLifecycle", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSandboxLifecycle fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSandboxLifecycle fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSandboxLifecycle {
+            r#auto_resume: json_required<bool>(bytes, offsets, depth, "autoResume", start)?,
+            r#on_timeout: json_required<ModelSandboxOnTimeout>(bytes, offsets, depth, "onTimeout", start)?,
+        }
+    }
+    fn to_json(v: ModelSandboxLifecycle, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#auto_resume, "autoResume", mut out, mut at, mut comma)
+        json_write(v.r#on_timeout, "onTimeout", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSandboxOnTimeout {
+    Kill,
+    Pause,
+    Unknown(str),
+}
+
+pub fn ModelSandboxOnTimeout.wire(value: ModelSandboxOnTimeout) -> str {
+    match value {
+        .Kill => "kill",
+        .Pause => "pause",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSandboxOnTimeout {
+    fn to_json(value: ModelSandboxOnTimeout, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSandboxOnTimeout fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSandboxOnTimeout fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSandboxOnTimeout", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSandboxOnTimeout fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "kill" => .Kill,
+            "pause" => .Pause,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelSandboxPauseMode {
+    Full,
+    Filesystem,
+    Unknown(str),
+}
+
+pub fn ModelSandboxPauseMode.wire(value: ModelSandboxPauseMode) -> str {
+    match value {
+        .Full => "full",
+        .Filesystem => "filesystem",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSandboxPauseMode {
+    fn to_json(value: ModelSandboxPauseMode, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSandboxPauseMode fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSandboxPauseMode fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSandboxPauseMode", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSandboxPauseMode fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "full" => .Full,
+            "filesystem" => .Filesystem,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelOrderDirection {
+    Asc,
+    Desc,
+    Unknown(str),
+}
+
+pub fn ModelOrderDirection.wire(value: ModelOrderDirection) -> str {
+    match value {
+        .Asc => "asc",
+        .Desc => "desc",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelOrderDirection {
+    fn to_json(value: ModelOrderDirection, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelOrderDirection fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelOrderDirection fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelOrderDirection", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelOrderDirection fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "asc" => .Asc,
+            "desc" => .Desc,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelListedSandbox {
+    pub r#template_id: str,
+    pub r#alias: Option<str> = .None,
+    pub r#sandbox_id: str,
+    pub r#client_id: str,
+    pub r#started_at: str,
+    pub r#end_at: str,
+    pub r#cpu_count: i32,
+    pub r#memory_mb: i32,
+    pub r#disk_size_mb: i32,
+    pub r#metadata: Option<Map<str, str>> = .None,
+    pub r#state: ModelSandboxState,
+    pub r#envd_version: str,
+    pub r#envd_unresponsive_at_pause: Option<bool> = .None,
+    pub r#paused_retention_seconds: Option<i32>,
+    pub r#expires_at: Option<str>,
+    pub r#volume_mounts: Option<Vec<ModelSandboxVolumeMount>> = .None,
+}
+
+impl std.Json for ModelListedSandbox {
+    fn absent() -> ModelListedSandbox fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListedSandbox", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListedSandbox fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListedSandbox fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListedSandbox {
+            r#template_id: json_required<str>(bytes, offsets, depth, "templateID", start)?,
+            r#alias: json_optional<str>(bytes, offsets, depth, "alias")?,
+            r#sandbox_id: json_required<str>(bytes, offsets, depth, "sandboxID", start)?,
+            r#client_id: json_required<str>(bytes, offsets, depth, "clientID", start)?,
+            r#started_at: json_required<str>(bytes, offsets, depth, "startedAt", start)?,
+            r#end_at: json_required<str>(bytes, offsets, depth, "endAt", start)?,
+            r#cpu_count: json_required<i32>(bytes, offsets, depth, "cpuCount", start)?,
+            r#memory_mb: json_required<i32>(bytes, offsets, depth, "memoryMB", start)?,
+            r#disk_size_mb: json_required<i32>(bytes, offsets, depth, "diskSizeMB", start)?,
+            r#metadata: json_optional<Map<str, str>>(bytes, offsets, depth, "metadata")?,
+            r#state: json_required<ModelSandboxState>(bytes, offsets, depth, "state", start)?,
+            r#envd_version: json_required<str>(bytes, offsets, depth, "envdVersion", start)?,
+            r#envd_unresponsive_at_pause: json_optional<bool>(bytes, offsets, depth, "envdUnresponsiveAtPause")?,
+            r#paused_retention_seconds: json_required<Option<i32>>(bytes, offsets, depth, "pausedRetentionSeconds", start)?,
+            r#expires_at: json_required<Option<str>>(bytes, offsets, depth, "expiresAt", start)?,
+            r#volume_mounts: json_optional<Vec<ModelSandboxVolumeMount>>(bytes, offsets, depth, "volumeMounts")?,
+        }
+    }
+    fn to_json(v: ModelListedSandbox, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#template_id, "templateID", mut out, mut at, mut comma)
+        json_write_some(v.r#alias, "alias", mut out, mut at, mut comma)
+        json_write(v.r#sandbox_id, "sandboxID", mut out, mut at, mut comma)
+        json_write(v.r#client_id, "clientID", mut out, mut at, mut comma)
+        json_write(v.r#started_at, "startedAt", mut out, mut at, mut comma)
+        json_write(v.r#end_at, "endAt", mut out, mut at, mut comma)
+        json_write(v.r#cpu_count, "cpuCount", mut out, mut at, mut comma)
+        json_write(v.r#memory_mb, "memoryMB", mut out, mut at, mut comma)
+        json_write(v.r#disk_size_mb, "diskSizeMB", mut out, mut at, mut comma)
+        json_write_some(v.r#metadata, "metadata", mut out, mut at, mut comma)
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        json_write(v.r#envd_version, "envdVersion", mut out, mut at, mut comma)
+        json_write_some(v.r#envd_unresponsive_at_pause, "envdUnresponsiveAtPause", mut out, mut at, mut comma)
+        json_write(v.r#paused_retention_seconds, "pausedRetentionSeconds", mut out, mut at, mut comma)
+        json_write(v.r#expires_at, "expiresAt", mut out, mut at, mut comma)
+        json_write_some(v.r#volume_mounts, "volumeMounts", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSandboxesWithMetrics {
+    pub r#sandboxes: Map<str, ModelSandboxMetric>,
+}
+
+impl std.Json for ModelSandboxesWithMetrics {
+    fn absent() -> ModelSandboxesWithMetrics fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSandboxesWithMetrics", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSandboxesWithMetrics fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSandboxesWithMetrics fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSandboxesWithMetrics {
+            r#sandboxes: json_required<Map<str, ModelSandboxMetric>>(bytes, offsets, depth, "sandboxes", start)?,
+        }
+    }
+    fn to_json(v: ModelSandboxesWithMetrics, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#sandboxes, "sandboxes", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSandboxMetric {
+    pub r#timestamp: str,
+    pub r#timestamp_unix: i32,
+    pub r#cpu_count: i32,
+    pub r#cpu_used_pct: f64,
+    pub r#mem_used: i32,
+    pub r#mem_total: i32,
+    pub r#mem_cache: i32,
+    pub r#disk_used: i32,
+    pub r#disk_total: i32,
+}
+
+impl std.Json for ModelSandboxMetric {
+    fn absent() -> ModelSandboxMetric fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSandboxMetric", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSandboxMetric fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSandboxMetric fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSandboxMetric {
+            r#timestamp: json_required<str>(bytes, offsets, depth, "timestamp", start)?,
+            r#timestamp_unix: json_required<i32>(bytes, offsets, depth, "timestampUnix", start)?,
+            r#cpu_count: json_required<i32>(bytes, offsets, depth, "cpuCount", start)?,
+            r#cpu_used_pct: json_required<f64>(bytes, offsets, depth, "cpuUsedPct", start)?,
+            r#mem_used: json_required<i32>(bytes, offsets, depth, "memUsed", start)?,
+            r#mem_total: json_required<i32>(bytes, offsets, depth, "memTotal", start)?,
+            r#mem_cache: json_required<i32>(bytes, offsets, depth, "memCache", start)?,
+            r#disk_used: json_required<i32>(bytes, offsets, depth, "diskUsed", start)?,
+            r#disk_total: json_required<i32>(bytes, offsets, depth, "diskTotal", start)?,
+        }
+    }
+    fn to_json(v: ModelSandboxMetric, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#timestamp, "timestamp", mut out, mut at, mut comma)
+        json_write(v.r#timestamp_unix, "timestampUnix", mut out, mut at, mut comma)
+        json_write(v.r#cpu_count, "cpuCount", mut out, mut at, mut comma)
+        json_write(v.r#cpu_used_pct, "cpuUsedPct", mut out, mut at, mut comma)
+        json_write(v.r#mem_used, "memUsed", mut out, mut at, mut comma)
+        json_write(v.r#mem_total, "memTotal", mut out, mut at, mut comma)
+        json_write(v.r#mem_cache, "memCache", mut out, mut at, mut comma)
+        json_write(v.r#disk_used, "diskUsed", mut out, mut at, mut comma)
+        json_write(v.r#disk_total, "diskTotal", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelLogsDirection {
+    Forward,
+    Backward,
+    Unknown(str),
+}
+
+pub fn ModelLogsDirection.wire(value: ModelLogsDirection) -> str {
+    match value {
+        .Forward => "forward",
+        .Backward => "backward",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelLogsDirection {
+    fn to_json(value: ModelLogsDirection, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelLogsDirection fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelLogsDirection fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelLogsDirection", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelLogsDirection fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "forward" => .Forward,
+            "backward" => .Backward,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelLogLevel {
+    Debug,
+    Info,
+    Warn,
+    Error,
+    Unknown(str),
+}
+
+pub fn ModelLogLevel.wire(value: ModelLogLevel) -> str {
+    match value {
+        .Debug => "debug",
+        .Info => "info",
+        .Warn => "warn",
+        .Error => "error",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelLogLevel {
+    fn to_json(value: ModelLogLevel, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelLogLevel fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelLogLevel fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelLogLevel", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelLogLevel fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "debug" => .Debug,
+            "info" => .Info,
+            "warn" => .Warn,
+            "error" => .Error,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelSandboxLogsV2Response {
+    pub r#logs: Vec<ModelSandboxLogEntry>,
+}
+
+impl std.Json for ModelSandboxLogsV2Response {
+    fn absent() -> ModelSandboxLogsV2Response fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSandboxLogsV2Response", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSandboxLogsV2Response fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSandboxLogsV2Response fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSandboxLogsV2Response {
+            r#logs: json_required<Vec<ModelSandboxLogEntry>>(bytes, offsets, depth, "logs", start)?,
+        }
+    }
+    fn to_json(v: ModelSandboxLogsV2Response, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#logs, "logs", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSandboxLogEntry {
+    pub r#timestamp: str,
+    pub r#message: str,
+    pub r#level: ModelLogLevel,
+    pub r#fields: Map<str, str>,
+}
+
+impl std.Json for ModelSandboxLogEntry {
+    fn absent() -> ModelSandboxLogEntry fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSandboxLogEntry", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSandboxLogEntry fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSandboxLogEntry fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSandboxLogEntry {
+            r#timestamp: json_required<str>(bytes, offsets, depth, "timestamp", start)?,
+            r#message: json_required<str>(bytes, offsets, depth, "message", start)?,
+            r#level: json_required<ModelLogLevel>(bytes, offsets, depth, "level", start)?,
+            r#fields: json_required<Map<str, str>>(bytes, offsets, depth, "fields", start)?,
+        }
+    }
+    fn to_json(v: ModelSandboxLogEntry, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#timestamp, "timestamp", mut out, mut at, mut comma)
+        json_write(v.r#message, "message", mut out, mut at, mut comma)
+        json_write(v.r#level, "level", mut out, mut at, mut comma)
+        json_write(v.r#fields, "fields", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPauseSandboxResponse {
+}
+
+impl std.Json for ModelPauseSandboxResponse {
+    fn absent() -> ModelPauseSandboxResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPauseSandboxResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPauseSandboxResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPauseSandboxResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelPauseSandboxResponse {
+        }
+    }
+    fn to_json(v: ModelPauseSandboxResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPutSandboxPausedRetentionResponse {
+}
+
+impl std.Json for ModelPutSandboxPausedRetentionResponse {
+    fn absent() -> ModelPutSandboxPausedRetentionResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPutSandboxPausedRetentionResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPutSandboxPausedRetentionResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPutSandboxPausedRetentionResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelPutSandboxPausedRetentionResponse {
+        }
+    }
+    fn to_json(v: ModelPutSandboxPausedRetentionResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelRefreshSandboxResponse {
+}
+
+impl std.Json for ModelRefreshSandboxResponse {
+    fn absent() -> ModelRefreshSandboxResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRefreshSandboxResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRefreshSandboxResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRefreshSandboxResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelRefreshSandboxResponse {
+        }
+    }
+    fn to_json(v: ModelRefreshSandboxResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSetSandboxTimeoutResponse {
+}
+
+impl std.Json for ModelSetSandboxTimeoutResponse {
+    fn absent() -> ModelSetSandboxTimeoutResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSetSandboxTimeoutResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSetSandboxTimeoutResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSetSandboxTimeoutResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelSetSandboxTimeoutResponse {
+        }
+    }
+    fn to_json(v: ModelSetSandboxTimeoutResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateSandboxNetworkResponse {
+}
+
+impl std.Json for ModelUpdateSandboxNetworkResponse {
+    fn absent() -> ModelUpdateSandboxNetworkResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateSandboxNetworkResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateSandboxNetworkResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateSandboxNetworkResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateSandboxNetworkResponse {
+        }
+    }
+    fn to_json(v: ModelUpdateSandboxNetworkResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /v2/sandboxes/{sandboxID}/connect
+pub struct ConnectSandboxRequest {
+    pub r#sandbox_id: str,
+    pub r#timeout: Option<i32> = .None,
+    pub r#memory: Option<bool> = .None,
+    pub r#memory_mb: Option<i32> = .None,
+    pub r#cpu_count: Option<i32> = .None,
+}
+
+pub fn prepare_connect_sandbox(input: ConnectSandboxRequest) -> Request fails { TransportError } {
+    let path = "/v2/sandboxes/{sandboxID}/connect"
+    if input.r#sandbox_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{sandboxID}", escape(input.r#sandbox_id))
+    let body = "{"
+    if input.r#timeout is .Some(v) { add_member(mut body, "timeout", std.json.encode(v)) }
+    if input.r#memory is .Some(v) { add_member(mut body, "memory", std.json.encode(v)) }
+    if input.r#memory_mb is .Some(v) { add_member(mut body, "memoryMB", std.json.encode(v)) }
+    if input.r#cpu_count is .Some(v) { add_member(mut body, "cpuCount", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ConnectSandboxError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// e2b sandboxes.connectSandbox (POST /v2/sandboxes/{sandboxID}/connect)
+pub fn r#connect_sandbox(client: Client, input: ConnectSandboxRequest) -> ModelSandbox
+    needs { Transport } fails { ConnectSandboxError } {
+    let req = match (try prepare_connect_sandbox(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelSandbox>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v2/sandboxes
+pub struct CreateSandboxRequest {
+    pub r#template_id: str,
+    pub r#timeout: Option<i32> = .None,
+    pub r#cpu_count: Option<i32> = .None,
+    pub r#memory_mb: Option<i32> = .None,
+    pub r#auto_pause: Option<bool> = .None,
+    pub r#auto_pause_memory: Option<bool> = .None,
+    pub r#auto_resume: Option<ModelSandboxAutoResumeConfig> = .None,
+    pub r#paused_retention_seconds: Option<Option<i32>> = .None,
+    pub r#allow_internet_access: Option<bool> = .None,
+    pub r#network: Option<ModelSandboxNetworkConfig> = .None,
+    pub r#metadata: Option<Map<str, str>> = .None,
+    pub r#env_vars: Option<Map<str, str>> = .None,
+    pub r#mcp: Option<Option<Map<str, std.json.Value>>> = .None,
+    pub r#iam: Option<ModelSandboxIam> = .None,
+    pub r#volume_mounts: Option<Vec<ModelSandboxVolumeMount>> = .None,
+}
+
+pub fn prepare_create_sandbox(input: CreateSandboxRequest) -> Request {
+    let path = "/v2/sandboxes"
+    let body = "{"
+    add_member(mut body, "templateID", std.json.encode(input.r#template_id))
+    if input.r#timeout is .Some(v) { add_member(mut body, "timeout", std.json.encode(v)) }
+    if input.r#cpu_count is .Some(v) { add_member(mut body, "cpuCount", std.json.encode(v)) }
+    if input.r#memory_mb is .Some(v) { add_member(mut body, "memoryMB", std.json.encode(v)) }
+    if input.r#auto_pause is .Some(v) { add_member(mut body, "autoPause", std.json.encode(v)) }
+    if input.r#auto_pause_memory is .Some(v) { add_member(mut body, "autoPauseMemory", std.json.encode(v)) }
+    if input.r#auto_resume is .Some(v) { add_member(mut body, "autoResume", std.json.encode(v)) }
+    if input.r#paused_retention_seconds is .Some(v) { add_member(mut body, "pausedRetentionSeconds", std.json.encode(v)) }
+    if input.r#allow_internet_access is .Some(v) { add_member(mut body, "allow_internet_access", std.json.encode(v)) }
+    if input.r#network is .Some(v) { add_member(mut body, "network", std.json.encode(v)) }
+    if input.r#metadata is .Some(v) { add_member(mut body, "metadata", std.json.encode(v)) }
+    if input.r#env_vars is .Some(v) { add_member(mut body, "envVars", std.json.encode(v)) }
+    if input.r#mcp is .Some(v) { add_member(mut body, "mcp", std.json.encode(v)) }
+    if input.r#iam is .Some(v) { add_member(mut body, "iam", std.json.encode(v)) }
+    if input.r#volume_mounts is .Some(v) { add_member(mut body, "volumeMounts", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateSandboxError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// e2b sandboxes.createSandbox (POST /v2/sandboxes)
+pub fn r#create_sandbox(client: Client, input: CreateSandboxRequest) -> ModelSandbox
+    needs { Transport } fails { CreateSandboxError } {
+    let req = prepare_create_sandbox(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelSandbox>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /sandboxes/{sandboxID}/snapshots
+pub struct CreateSandboxSnapshotRequest {
+    pub r#sandbox_id: str,
+    pub r#name: Option<str> = .None,
+    pub r#memory: Option<bool> = .None,
+}
+
+pub fn prepare_create_sandbox_snapshot(input: CreateSandboxSnapshotRequest) -> Request fails { TransportError } {
+    let path = "/sandboxes/{sandboxID}/snapshots"
+    if input.r#sandbox_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{sandboxID}", escape(input.r#sandbox_id))
+    let body = "{"
+    if input.r#name is .Some(v) { add_member(mut body, "name", std.json.encode(v)) }
+    if input.r#memory is .Some(v) { add_member(mut body, "memory", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateSandboxSnapshotError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// e2b sandboxes.createSandboxSnapshot (POST /sandboxes/{sandboxID}/snapshots)
+pub fn r#create_sandbox_snapshot(client: Client, input: CreateSandboxSnapshotRequest) -> ModelSnapshotInfo
+    needs { Transport } fails { CreateSandboxSnapshotError } {
+    let req = match (try prepare_create_sandbox_snapshot(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelSnapshotInfo>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /sandboxes/{sandboxID}
+pub struct DeleteSandboxRequest {
+    pub r#sandbox_id: str,
+}
+
+pub fn prepare_delete_sandbox(input: DeleteSandboxRequest) -> Request fails { TransportError } {
+    let path = "/sandboxes/{sandboxID}"
+    if input.r#sandbox_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{sandboxID}", escape(input.r#sandbox_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteSandboxError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// e2b sandboxes.deleteSandbox (DELETE /sandboxes/{sandboxID})
+pub fn r#delete_sandbox(client: Client, input: DeleteSandboxRequest) -> ModelDeleteSandboxResponse
+    needs { Transport } fails { DeleteSandboxError } {
+    let req = match (try prepare_delete_sandbox(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteSandboxResponse>("{}")? } else { std.json.decode<ModelDeleteSandboxResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /sandboxes/{sandboxID}/fork
+pub struct ForkSandboxRequest {
+    pub r#sandbox_id: str,
+    pub r#timeout: Option<i32> = .None,
+    pub r#count: Option<i32> = .None,
+}
+
+pub fn prepare_fork_sandbox(input: ForkSandboxRequest) -> Request fails { TransportError } {
+    let path = "/sandboxes/{sandboxID}/fork"
+    if input.r#sandbox_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{sandboxID}", escape(input.r#sandbox_id))
+    let body = "{"
+    if input.r#timeout is .Some(v) { add_member(mut body, "timeout", std.json.encode(v)) }
+    if input.r#count is .Some(v) { add_member(mut body, "count", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ForkSandboxError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// e2b sandboxes.forkSandbox (POST /sandboxes/{sandboxID}/fork)
+pub fn r#fork_sandbox(client: Client, input: ForkSandboxRequest) -> Vec<ModelSandboxForkResult>
+    needs { Transport } fails { ForkSandboxError } {
+    let req = match (try prepare_fork_sandbox(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<Vec<ModelSandboxForkResult>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /sandboxes/{sandboxID}
+pub struct GetSandboxRequest {
+    pub r#sandbox_id: str,
+}
+
+pub fn prepare_get_sandbox(input: GetSandboxRequest) -> Request fails { TransportError } {
+    let path = "/sandboxes/{sandboxID}"
+    if input.r#sandbox_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{sandboxID}", escape(input.r#sandbox_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetSandboxError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// e2b sandboxes.getSandbox (GET /sandboxes/{sandboxID})
+pub fn r#get_sandbox(client: Client, input: GetSandboxRequest) -> ModelSandboxDetail
+    needs { Transport } fails { GetSandboxError } {
+    let req = match (try prepare_get_sandbox(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelSandboxDetail>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v2/sandboxes
+pub struct ListSandboxesRequest {
+    pub r#metadata: Option<str> = .None,
+    pub r#state: Option<Vec<ModelSandboxState>> = .None,
+    pub r#order: Option<ModelOrderDirection> = .None,
+    pub r#started_after: Option<str> = .None,
+    pub r#template: Option<str> = .None,
+    pub r#next_token: Option<str> = .None,
+    pub r#limit: Option<i32> = .None,
+}
+
+pub fn prepare_list_sandboxes(input: ListSandboxesRequest) -> Request {
+    let path = "/v2/sandboxes"
+    if input.r#metadata is .Some(v) { append_query_param(mut path, "metadata", v) }
+    if input.r#state is .Some(v) { let values: Vec<str> = []; for item in v { values.push(ModelSandboxState.wire(item).clone()) }; append_query_param(mut path, "state", std.text.join(values, ",")) }
+    if input.r#order is .Some(v) { append_query_param(mut path, "order", ModelOrderDirection.wire(v)) }
+    if input.r#started_after is .Some(v) { append_query_param(mut path, "startedAfter", v) }
+    if input.r#template is .Some(v) { append_query_param(mut path, "template", v) }
+    if input.r#next_token is .Some(v) { append_query_param(mut path, "nextToken", v) }
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+pub struct ListSandboxesResponse {
+    pub r#items: Vec<ModelListedSandbox>,
+    pub r#next_token: Option<str> = .None,
+}
+
+priv fn ListSandboxesResponse.decode(res: Response, payload: str) -> ListSandboxesResponse from {} fails { std.json.Bad } {
+    ListSandboxesResponse {
+        r#items: std.json.decode<Vec<ModelListedSandbox>>(payload)?,
+        r#next_token: if response_header(res, "X-Next-Token") is .Some(raw) { .Some(raw.clone()) } else { .None },
+    }
+}
+
+@derive(Copy)
+pub enum ListSandboxesError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// e2b sandboxes.listSandboxes (GET /v2/sandboxes)
+pub fn r#list_sandboxes(client: Client, input: ListSandboxesRequest) -> ListSandboxesResponse
+    needs { Transport } fails { ListSandboxesError } {
+    let req = prepare_list_sandboxes(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        ListSandboxesResponse.decode(res, res.body)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /sandboxes/metrics
+pub struct ListSandboxesMetricsRequest {
+    pub r#sandbox_ids: Vec<str>,
+}
+
+pub fn prepare_list_sandboxes_metrics(input: ListSandboxesMetricsRequest) -> Request {
+    let path = "/sandboxes/metrics"
+    let values: Vec<str> = []; for item in input.r#sandbox_ids { values.push(item.clone()) }; append_query_param(mut path, "sandbox_ids", std.text.join(values, ","))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListSandboxesMetricsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// e2b sandboxes.listSandboxesMetrics (GET /sandboxes/metrics)
+pub fn r#list_sandboxes_metrics(client: Client, input: ListSandboxesMetricsRequest) -> ModelSandboxesWithMetrics
+    needs { Transport } fails { ListSandboxesMetricsError } {
+    let req = prepare_list_sandboxes_metrics(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelSandboxesWithMetrics>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v2/sandboxes/{sandboxID}/logs
+pub struct ListSandboxLogsRequest {
+    pub r#sandbox_id: str,
+    pub r#cursor: Option<i32> = .None,
+    pub r#limit: Option<i32> = .None,
+    pub r#direction: Option<ModelLogsDirection> = .None,
+    pub r#level: Option<ModelLogLevel> = .None,
+    pub r#search: Option<str> = .None,
+}
+
+pub fn prepare_list_sandbox_logs(input: ListSandboxLogsRequest) -> Request fails { TransportError } {
+    let path = "/v2/sandboxes/{sandboxID}/logs"
+    if input.r#sandbox_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{sandboxID}", escape(input.r#sandbox_id))
+    if input.r#cursor is .Some(v) { append_query_param(mut path, "cursor", std.json.encode(v)) }
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    if input.r#direction is .Some(v) { append_query_param(mut path, "direction", ModelLogsDirection.wire(v)) }
+    if input.r#level is .Some(v) { append_query_param(mut path, "level", ModelLogLevel.wire(v)) }
+    if input.r#search is .Some(v) { append_query_param(mut path, "search", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListSandboxLogsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// e2b sandboxes.listSandboxLogs (GET /v2/sandboxes/{sandboxID}/logs)
+pub fn r#list_sandbox_logs(client: Client, input: ListSandboxLogsRequest) -> ModelSandboxLogsV2Response
+    needs { Transport } fails { ListSandboxLogsError } {
+    let req = match (try prepare_list_sandbox_logs(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelSandboxLogsV2Response>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /sandboxes/{sandboxID}/metrics
+pub struct ListSandboxMetricsRequest {
+    pub r#sandbox_id: str,
+    pub r#start: Option<i32> = .None,
+    pub r#end: Option<i32> = .None,
+}
+
+pub fn prepare_list_sandbox_metrics(input: ListSandboxMetricsRequest) -> Request fails { TransportError } {
+    let path = "/sandboxes/{sandboxID}/metrics"
+    if input.r#sandbox_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{sandboxID}", escape(input.r#sandbox_id))
+    if input.r#start is .Some(v) { append_query_param(mut path, "start", std.json.encode(v)) }
+    if input.r#end is .Some(v) { append_query_param(mut path, "end", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListSandboxMetricsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// e2b sandboxes.listSandboxMetrics (GET /sandboxes/{sandboxID}/metrics)
+pub fn r#list_sandbox_metrics(client: Client, input: ListSandboxMetricsRequest) -> Vec<ModelSandboxMetric>
+    needs { Transport } fails { ListSandboxMetricsError } {
+    let req = match (try prepare_list_sandbox_metrics(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<Vec<ModelSandboxMetric>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /sandboxes/{sandboxID}/pause
+pub struct PauseSandboxRequest {
+    pub r#sandbox_id: str,
+    pub r#memory: Option<bool> = .None,
+    pub r#require_healthy_guest: Option<bool> = .None,
+}
+
+pub fn prepare_pause_sandbox(input: PauseSandboxRequest) -> Request fails { TransportError } {
+    let path = "/sandboxes/{sandboxID}/pause"
+    if input.r#sandbox_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{sandboxID}", escape(input.r#sandbox_id))
+    let body = "{"
+    if input.r#memory is .Some(v) { add_member(mut body, "memory", std.json.encode(v)) }
+    if input.r#require_healthy_guest is .Some(v) { add_member(mut body, "requireHealthyGuest", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PauseSandboxError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// e2b sandboxes.pauseSandbox (POST /sandboxes/{sandboxID}/pause)
+pub fn r#pause_sandbox(client: Client, input: PauseSandboxRequest) -> ModelPauseSandboxResponse
+    needs { Transport } fails { PauseSandboxError } {
+    let req = match (try prepare_pause_sandbox(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelPauseSandboxResponse>("{}")? } else { std.json.decode<ModelPauseSandboxResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /sandboxes/{sandboxID}/paused-retention
+pub struct PutSandboxPausedRetentionRequest {
+    pub r#sandbox_id: str,
+    pub r#paused_retention_seconds: Option<i32>,
+}
+
+pub fn prepare_put_sandbox_paused_retention(input: PutSandboxPausedRetentionRequest) -> Request fails { TransportError } {
+    let path = "/sandboxes/{sandboxID}/paused-retention"
+    if input.r#sandbox_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{sandboxID}", escape(input.r#sandbox_id))
+    let body = "{"
+    add_member(mut body, "pausedRetentionSeconds", std.json.encode(input.r#paused_retention_seconds))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PutSandboxPausedRetentionError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// e2b sandboxes.putSandboxPausedRetention (PUT /sandboxes/{sandboxID}/paused-retention)
+pub fn r#put_sandbox_paused_retention(client: Client, input: PutSandboxPausedRetentionRequest) -> ModelPutSandboxPausedRetentionResponse
+    needs { Transport } fails { PutSandboxPausedRetentionError } {
+    let req = match (try prepare_put_sandbox_paused_retention(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelPutSandboxPausedRetentionResponse>("{}")? } else { std.json.decode<ModelPutSandboxPausedRetentionResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /sandboxes/{sandboxID}/refreshes
+pub struct RefreshSandboxRequest {
+    pub r#sandbox_id: str,
+    pub r#duration: Option<i32> = .None,
+}
+
+pub fn prepare_refresh_sandbox(input: RefreshSandboxRequest) -> Request fails { TransportError } {
+    let path = "/sandboxes/{sandboxID}/refreshes"
+    if input.r#sandbox_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{sandboxID}", escape(input.r#sandbox_id))
+    let body = "{"
+    if input.r#duration is .Some(v) { add_member(mut body, "duration", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum RefreshSandboxError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// e2b sandboxes.refreshSandbox (POST /sandboxes/{sandboxID}/refreshes)
+pub fn r#refresh_sandbox(client: Client, input: RefreshSandboxRequest) -> ModelRefreshSandboxResponse
+    needs { Transport } fails { RefreshSandboxError } {
+    let req = match (try prepare_refresh_sandbox(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelRefreshSandboxResponse>("{}")? } else { std.json.decode<ModelRefreshSandboxResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /sandboxes/{sandboxID}/timeout
+pub struct SetSandboxTimeoutRequest {
+    pub r#sandbox_id: str,
+    pub r#timeout: i32,
+}
+
+pub fn prepare_set_sandbox_timeout(input: SetSandboxTimeoutRequest) -> Request fails { TransportError } {
+    let path = "/sandboxes/{sandboxID}/timeout"
+    if input.r#sandbox_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{sandboxID}", escape(input.r#sandbox_id))
+    let body = "{"
+    add_member(mut body, "timeout", std.json.encode(input.r#timeout))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum SetSandboxTimeoutError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// e2b sandboxes.setSandboxTimeout (POST /sandboxes/{sandboxID}/timeout)
+pub fn r#set_sandbox_timeout(client: Client, input: SetSandboxTimeoutRequest) -> ModelSetSandboxTimeoutResponse
+    needs { Transport } fails { SetSandboxTimeoutError } {
+    let req = match (try prepare_set_sandbox_timeout(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelSetSandboxTimeoutResponse>("{}")? } else { std.json.decode<ModelSetSandboxTimeoutResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /sandboxes/{sandboxID}/network
+pub struct UpdateSandboxNetworkRequest {
+    pub r#sandbox_id: str,
+    pub r#allow_out: Option<Vec<str>> = .None,
+    pub r#deny_out: Option<Vec<str>> = .None,
+    pub r#dns_servers: Option<Vec<str>> = .None,
+    pub r#egress_proxy: Option<Option<ModelSandboxEgressProxyConfig>> = .None,
+    pub r#rules: Option<Map<str, Vec<ModelSandboxNetworkRule>>> = .None,
+    pub r#allow_internet_access: Option<bool> = .None,
+}
+
+pub fn prepare_update_sandbox_network(input: UpdateSandboxNetworkRequest) -> Request fails { TransportError } {
+    let path = "/sandboxes/{sandboxID}/network"
+    if input.r#sandbox_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{sandboxID}", escape(input.r#sandbox_id))
+    let body = "{"
+    if input.r#allow_out is .Some(v) { add_member(mut body, "allowOut", std.json.encode(v)) }
+    if input.r#deny_out is .Some(v) { add_member(mut body, "denyOut", std.json.encode(v)) }
+    if input.r#dns_servers is .Some(v) { add_member(mut body, "dnsServers", std.json.encode(v)) }
+    if input.r#egress_proxy is .Some(v) { add_member(mut body, "egressProxy", std.json.encode(v)) }
+    if input.r#rules is .Some(v) { add_member(mut body, "rules", std.json.encode(v)) }
+    if input.r#allow_internet_access is .Some(v) { add_member(mut body, "allow_internet_access", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateSandboxNetworkError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// e2b sandboxes.updateSandboxNetwork (PUT /sandboxes/{sandboxID}/network)
+pub fn r#update_sandbox_network(client: Client, input: UpdateSandboxNetworkRequest) -> ModelUpdateSandboxNetworkResponse
+    needs { Transport } fails { UpdateSandboxNetworkError } {
+    let req = match (try prepare_update_sandbox_network(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelUpdateSandboxNetworkResponse>("{}")? } else { std.json.decode<ModelUpdateSandboxNetworkResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

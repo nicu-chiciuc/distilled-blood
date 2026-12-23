@@ -1,0 +1,1283 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace agent37.agent
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAgentResponse {
+    pub r#id: str,
+    pub r#session_id: str,
+    pub r#status: ModelAgentResponseStatus,
+    pub r#output_text: str,
+    pub r#agent: str,
+    pub r#model: Option<str>,
+    pub r#provider: Option<str>,
+    pub r#reasoning_effort: Option<Option<str>> = .None,
+    pub r#usage: Option<ModelAgentUsage>,
+    pub r#context: Option<ModelAgentContext>,
+    pub r#error: Option<ModelAgentResponseError>,
+    pub r#metadata: Option<Map<str, str>>,
+    pub r#created: f64,
+    pub r#profile: Option<str>,
+}
+
+impl std.Json for ModelAgentResponse {
+    fn absent() -> ModelAgentResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAgentResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAgentResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAgentResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAgentResponse {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#session_id: json_required<str>(bytes, offsets, depth, "session_id", start)?,
+            r#status: json_required<ModelAgentResponseStatus>(bytes, offsets, depth, "status", start)?,
+            r#output_text: json_required<str>(bytes, offsets, depth, "output_text", start)?,
+            r#agent: json_required<str>(bytes, offsets, depth, "agent", start)?,
+            r#model: json_required<Option<str>>(bytes, offsets, depth, "model", start)?,
+            r#provider: json_required<Option<str>>(bytes, offsets, depth, "provider", start)?,
+            r#reasoning_effort: json_present<Option<str>>(bytes, offsets, depth, "reasoning_effort")?,
+            r#usage: json_required<Option<ModelAgentUsage>>(bytes, offsets, depth, "usage", start)?,
+            r#context: json_required<Option<ModelAgentContext>>(bytes, offsets, depth, "context", start)?,
+            r#error: json_required<Option<ModelAgentResponseError>>(bytes, offsets, depth, "error", start)?,
+            r#metadata: json_required<Option<Map<str, str>>>(bytes, offsets, depth, "metadata", start)?,
+            r#created: json_required<f64>(bytes, offsets, depth, "created", start)?,
+            r#profile: json_required<Option<str>>(bytes, offsets, depth, "profile", start)?,
+        }
+    }
+    fn to_json(v: ModelAgentResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#session_id, "session_id", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#output_text, "output_text", mut out, mut at, mut comma)
+        json_write(v.r#agent, "agent", mut out, mut at, mut comma)
+        json_write(v.r#model, "model", mut out, mut at, mut comma)
+        json_write(v.r#provider, "provider", mut out, mut at, mut comma)
+        json_write_some(v.r#reasoning_effort, "reasoning_effort", mut out, mut at, mut comma)
+        json_write(v.r#usage, "usage", mut out, mut at, mut comma)
+        json_write(v.r#context, "context", mut out, mut at, mut comma)
+        json_write(v.r#error, "error", mut out, mut at, mut comma)
+        json_write(v.r#metadata, "metadata", mut out, mut at, mut comma)
+        json_write(v.r#created, "created", mut out, mut at, mut comma)
+        json_write(v.r#profile, "profile", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelAgentResponseStatus {
+    InProgress,
+    Completed,
+    Failed,
+    Cancelled,
+    Unknown(str),
+}
+
+pub fn ModelAgentResponseStatus.wire(value: ModelAgentResponseStatus) -> str {
+    match value {
+        .InProgress => "in_progress",
+        .Completed => "completed",
+        .Failed => "failed",
+        .Cancelled => "cancelled",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelAgentResponseStatus {
+    fn to_json(value: ModelAgentResponseStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAgentResponseStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelAgentResponseStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAgentResponseStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAgentResponseStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "in_progress" => .InProgress,
+            "completed" => .Completed,
+            "failed" => .Failed,
+            "cancelled" => .Cancelled,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelAgentUsage {
+    pub r#input_tokens: i32,
+    pub r#output_tokens: i32,
+    pub r#cost_usd: Option<Option<f64>> = .None,
+}
+
+impl std.Json for ModelAgentUsage {
+    fn absent() -> ModelAgentUsage fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAgentUsage", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAgentUsage fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAgentUsage fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAgentUsage {
+            r#input_tokens: json_required<i32>(bytes, offsets, depth, "input_tokens", start)?,
+            r#output_tokens: json_required<i32>(bytes, offsets, depth, "output_tokens", start)?,
+            r#cost_usd: json_present<Option<f64>>(bytes, offsets, depth, "cost_usd")?,
+        }
+    }
+    fn to_json(v: ModelAgentUsage, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#input_tokens, "input_tokens", mut out, mut at, mut comma)
+        json_write(v.r#output_tokens, "output_tokens", mut out, mut at, mut comma)
+        json_write_some(v.r#cost_usd, "cost_usd", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAgentContext {
+    pub r#used_tokens: i32,
+    pub r#window_tokens: i32,
+}
+
+impl std.Json for ModelAgentContext {
+    fn absent() -> ModelAgentContext fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAgentContext", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAgentContext fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAgentContext fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAgentContext {
+            r#used_tokens: json_required<i32>(bytes, offsets, depth, "used_tokens", start)?,
+            r#window_tokens: json_required<i32>(bytes, offsets, depth, "window_tokens", start)?,
+        }
+    }
+    fn to_json(v: ModelAgentContext, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#used_tokens, "used_tokens", mut out, mut at, mut comma)
+        json_write(v.r#window_tokens, "window_tokens", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAgentResponseError {
+    pub r#code: str,
+    pub r#message: str,
+    pub r#param: Option<str> = .None,
+    pub r#hint: Option<str> = .None,
+}
+
+impl std.Json for ModelAgentResponseError {
+    fn absent() -> ModelAgentResponseError fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAgentResponseError", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAgentResponseError fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAgentResponseError fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAgentResponseError {
+            r#code: json_required<str>(bytes, offsets, depth, "code", start)?,
+            r#message: json_required<str>(bytes, offsets, depth, "message", start)?,
+            r#param: json_optional<str>(bytes, offsets, depth, "param")?,
+            r#hint: json_optional<str>(bytes, offsets, depth, "hint")?,
+        }
+    }
+    fn to_json(v: ModelAgentResponseError, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#code, "code", mut out, mut at, mut comma)
+        json_write(v.r#message, "message", mut out, mut at, mut comma)
+        json_write_some(v.r#param, "param", mut out, mut at, mut comma)
+        json_write_some(v.r#hint, "hint", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAgentFileEntry {
+    pub r#name: str,
+    pub r#path: str,
+    pub r#type: str,
+    pub r#size: Option<i32>,
+    pub r#modified: f64,
+    pub r#hidden: bool,
+}
+
+impl std.Json for ModelAgentFileEntry {
+    fn absent() -> ModelAgentFileEntry fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAgentFileEntry", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAgentFileEntry fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAgentFileEntry fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAgentFileEntry {
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#path: json_required<str>(bytes, offsets, depth, "path", start)?,
+            r#type: json_required<str>(bytes, offsets, depth, "type", start)?,
+            r#size: json_required<Option<i32>>(bytes, offsets, depth, "size", start)?,
+            r#modified: json_required<f64>(bytes, offsets, depth, "modified", start)?,
+            r#hidden: json_required<bool>(bytes, offsets, depth, "hidden", start)?,
+        }
+    }
+    fn to_json(v: ModelAgentFileEntry, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#path, "path", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#size, "size", mut out, mut at, mut comma)
+        json_write(v.r#modified, "modified", mut out, mut at, mut comma)
+        json_write(v.r#hidden, "hidden", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteFileResponse {
+    pub r#ok: bool,
+}
+
+impl std.Json for ModelDeleteFileResponse {
+    fn absent() -> ModelDeleteFileResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteFileResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteFileResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteFileResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteFileResponse {
+            r#ok: json_required<bool>(bytes, offsets, depth, "ok", start)?,
+        }
+    }
+    fn to_json(v: ModelDeleteFileResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#ok, "ok", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteSessionResponse {
+    pub r#id: str,
+    pub r#deleted: bool,
+}
+
+impl std.Json for ModelDeleteSessionResponse {
+    fn absent() -> ModelDeleteSessionResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteSessionResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteSessionResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteSessionResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteSessionResponse {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#deleted: json_required<bool>(bytes, offsets, depth, "deleted", start)?,
+        }
+    }
+    fn to_json(v: ModelDeleteSessionResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#deleted, "deleted", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAgentHealth {
+    pub r#ok: bool,
+    pub r#agent: str,
+    pub r#healthy: bool,
+    pub r#hermes: Option<bool> = .None,
+}
+
+impl std.Json for ModelAgentHealth {
+    fn absent() -> ModelAgentHealth fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAgentHealth", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAgentHealth fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAgentHealth fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAgentHealth {
+            r#ok: json_required<bool>(bytes, offsets, depth, "ok", start)?,
+            r#agent: json_required<str>(bytes, offsets, depth, "agent", start)?,
+            r#healthy: json_required<bool>(bytes, offsets, depth, "healthy", start)?,
+            r#hermes: json_optional<bool>(bytes, offsets, depth, "hermes")?,
+        }
+    }
+    fn to_json(v: ModelAgentHealth, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#ok, "ok", mut out, mut at, mut comma)
+        json_write(v.r#agent, "agent", mut out, mut at, mut comma)
+        json_write(v.r#healthy, "healthy", mut out, mut at, mut comma)
+        json_write_some(v.r#hermes, "hermes", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetSessionResponse {
+    pub r#id: str,
+    pub r#agent: str,
+    pub r#active_response_id: Option<str>,
+    pub r#context: Option<ModelAgentContext>,
+    pub r#history: Vec<ModelAgentSessionMessage>,
+}
+
+impl std.Json for ModelGetSessionResponse {
+    fn absent() -> ModelGetSessionResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetSessionResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetSessionResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetSessionResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetSessionResponse {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#agent: json_required<str>(bytes, offsets, depth, "agent", start)?,
+            r#active_response_id: json_required<Option<str>>(bytes, offsets, depth, "active_response_id", start)?,
+            r#context: json_required<Option<ModelAgentContext>>(bytes, offsets, depth, "context", start)?,
+            r#history: json_required<Vec<ModelAgentSessionMessage>>(bytes, offsets, depth, "history", start)?,
+        }
+    }
+    fn to_json(v: ModelGetSessionResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#agent, "agent", mut out, mut at, mut comma)
+        json_write(v.r#active_response_id, "active_response_id", mut out, mut at, mut comma)
+        json_write(v.r#context, "context", mut out, mut at, mut comma)
+        json_write(v.r#history, "history", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAgentSessionMessage {
+    pub r#id: str,
+    pub r#session_id: str,
+    pub r#role: str,
+    pub r#content: str,
+    pub r#created_at: f64,
+    pub r#thinking: Option<str> = .None,
+}
+
+impl std.Json for ModelAgentSessionMessage {
+    fn absent() -> ModelAgentSessionMessage fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAgentSessionMessage", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAgentSessionMessage fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAgentSessionMessage fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAgentSessionMessage {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#session_id: json_required<str>(bytes, offsets, depth, "session_id", start)?,
+            r#role: json_required<str>(bytes, offsets, depth, "role", start)?,
+            r#content: json_required<str>(bytes, offsets, depth, "content", start)?,
+            r#created_at: json_required<f64>(bytes, offsets, depth, "created_at", start)?,
+            r#thinking: json_optional<str>(bytes, offsets, depth, "thinking")?,
+        }
+    }
+    fn to_json(v: ModelAgentSessionMessage, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#session_id, "session_id", mut out, mut at, mut comma)
+        json_write(v.r#role, "role", mut out, mut at, mut comma)
+        json_write(v.r#content, "content", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        json_write_some(v.r#thinking, "thinking", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAgentVersion {
+    pub r#name: str,
+    pub r#version: str,
+}
+
+impl std.Json for ModelAgentVersion {
+    fn absent() -> ModelAgentVersion fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAgentVersion", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAgentVersion fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAgentVersion fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAgentVersion {
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#version: json_required<str>(bytes, offsets, depth, "version", start)?,
+        }
+    }
+    fn to_json(v: ModelAgentVersion, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#version, "version", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListFilesResponse {
+    pub r#path: str,
+    pub r#parent_path: Option<str>,
+    pub r#entries: Vec<ModelAgentFileEntry>,
+    pub r#truncated: bool,
+}
+
+impl std.Json for ModelListFilesResponse {
+    fn absent() -> ModelListFilesResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListFilesResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListFilesResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListFilesResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListFilesResponse {
+            r#path: json_required<str>(bytes, offsets, depth, "path", start)?,
+            r#parent_path: json_required<Option<str>>(bytes, offsets, depth, "parentPath", start)?,
+            r#entries: json_required<Vec<ModelAgentFileEntry>>(bytes, offsets, depth, "entries", start)?,
+            r#truncated: json_required<bool>(bytes, offsets, depth, "truncated", start)?,
+        }
+    }
+    fn to_json(v: ModelListFilesResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#path, "path", mut out, mut at, mut comma)
+        json_write(v.r#parent_path, "parentPath", mut out, mut at, mut comma)
+        json_write(v.r#entries, "entries", mut out, mut at, mut comma)
+        json_write(v.r#truncated, "truncated", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListModelsResponse {
+    pub r#object: str,
+    pub r#agent: str,
+    pub r#default_model: Option<str>,
+    pub r#default_provider: Option<str>,
+    pub r#data: Vec<ModelAgentModel>,
+}
+
+impl std.Json for ModelListModelsResponse {
+    fn absent() -> ModelListModelsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListModelsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListModelsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListModelsResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListModelsResponse {
+            r#object: json_required<str>(bytes, offsets, depth, "object", start)?,
+            r#agent: json_required<str>(bytes, offsets, depth, "agent", start)?,
+            r#default_model: json_required<Option<str>>(bytes, offsets, depth, "default_model", start)?,
+            r#default_provider: json_required<Option<str>>(bytes, offsets, depth, "default_provider", start)?,
+            r#data: json_required<Vec<ModelAgentModel>>(bytes, offsets, depth, "data", start)?,
+        }
+    }
+    fn to_json(v: ModelListModelsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#object, "object", mut out, mut at, mut comma)
+        json_write(v.r#agent, "agent", mut out, mut at, mut comma)
+        json_write(v.r#default_model, "default_model", mut out, mut at, mut comma)
+        json_write(v.r#default_provider, "default_provider", mut out, mut at, mut comma)
+        json_write(v.r#data, "data", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAgentModel {
+    pub r#id: str,
+    pub r#object: str,
+    pub r#created: i32,
+    pub r#owned_by: str,
+    pub r#label: str,
+    pub r#source: str,
+    pub r#is_default: bool,
+}
+
+impl std.Json for ModelAgentModel {
+    fn absent() -> ModelAgentModel fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAgentModel", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAgentModel fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAgentModel fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAgentModel {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#object: json_required<str>(bytes, offsets, depth, "object", start)?,
+            r#created: json_required<i32>(bytes, offsets, depth, "created", start)?,
+            r#owned_by: json_required<str>(bytes, offsets, depth, "owned_by", start)?,
+            r#label: json_required<str>(bytes, offsets, depth, "label", start)?,
+            r#source: json_required<str>(bytes, offsets, depth, "source", start)?,
+            r#is_default: json_required<bool>(bytes, offsets, depth, "is_default", start)?,
+        }
+    }
+    fn to_json(v: ModelAgentModel, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#object, "object", mut out, mut at, mut comma)
+        json_write(v.r#created, "created", mut out, mut at, mut comma)
+        json_write(v.r#owned_by, "owned_by", mut out, mut at, mut comma)
+        json_write(v.r#label, "label", mut out, mut at, mut comma)
+        json_write(v.r#source, "source", mut out, mut at, mut comma)
+        json_write(v.r#is_default, "is_default", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListSessionsResponse {
+    pub r#agent: str,
+    pub r#data: Vec<ModelAgentSession>,
+}
+
+impl std.Json for ModelListSessionsResponse {
+    fn absent() -> ModelListSessionsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListSessionsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListSessionsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListSessionsResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListSessionsResponse {
+            r#agent: json_required<str>(bytes, offsets, depth, "agent", start)?,
+            r#data: json_required<Vec<ModelAgentSession>>(bytes, offsets, depth, "data", start)?,
+        }
+    }
+    fn to_json(v: ModelListSessionsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#agent, "agent", mut out, mut at, mut comma)
+        json_write(v.r#data, "data", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAgentSession {
+    pub r#id: str,
+    pub r#title: Option<str>,
+    pub r#last_active: Option<f64>,
+    pub r#message_count: Option<f64>,
+    pub r#preview: Option<str>,
+}
+
+impl std.Json for ModelAgentSession {
+    fn absent() -> ModelAgentSession fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAgentSession", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAgentSession fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAgentSession fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAgentSession {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#title: json_required<Option<str>>(bytes, offsets, depth, "title", start)?,
+            r#last_active: json_required<Option<f64>>(bytes, offsets, depth, "last_active", start)?,
+            r#message_count: json_required<Option<f64>>(bytes, offsets, depth, "message_count", start)?,
+            r#preview: json_required<Option<str>>(bytes, offsets, depth, "preview", start)?,
+        }
+    }
+    fn to_json(v: ModelAgentSession, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#title, "title", mut out, mut at, mut comma)
+        json_write(v.r#last_active, "last_active", mut out, mut at, mut comma)
+        json_write(v.r#message_count, "message_count", mut out, mut at, mut comma)
+        json_write(v.r#preview, "preview", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelRenameSessionResponse {
+    pub r#id: str,
+    pub r#agent: str,
+    pub r#renamed: bool,
+}
+
+impl std.Json for ModelRenameSessionResponse {
+    fn absent() -> ModelRenameSessionResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRenameSessionResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRenameSessionResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRenameSessionResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelRenameSessionResponse {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#agent: json_required<str>(bytes, offsets, depth, "agent", start)?,
+            r#renamed: json_required<bool>(bytes, offsets, depth, "renamed", start)?,
+        }
+    }
+    fn to_json(v: ModelRenameSessionResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#agent, "agent", mut out, mut at, mut comma)
+        json_write(v.r#renamed, "renamed", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /v1/responses/{id}/cancel
+pub struct CancelResponseRequest {
+    pub r#id: str,
+    pub r#instance_id: Option<str> = .None,
+}
+
+pub fn prepare_cancel_response(input: CancelResponseRequest) -> Request fails { TransportError } {
+    let path = "/v1/responses/{id}/cancel"
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = "{"
+    if input.r#instance_id is .Some(v) { add_member(mut body, "instanceId", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CancelResponseError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// agent37 agent.cancelResponse (POST /v1/responses/{id}/cancel)
+pub fn r#cancel_response(client: Client, input: CancelResponseRequest) -> ModelAgentResponse
+    needs { Transport } fails { CancelResponseError } {
+    let req = match (try prepare_cancel_response(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelAgentResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v1/files/dir
+pub struct CreateDirectoryRequest {
+    pub r#path: str,
+    pub r#instance_id: Option<str> = .None,
+}
+
+pub fn prepare_create_directory(input: CreateDirectoryRequest) -> Request {
+    let path = "/v1/files/dir"
+    append_query_param(mut path, "path", input.r#path)
+    let body = "{"
+    if input.r#instance_id is .Some(v) { add_member(mut body, "instanceId", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateDirectoryError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// agent37 agent.createDirectory (POST /v1/files/dir)
+pub fn r#create_directory(client: Client, input: CreateDirectoryRequest) -> ModelAgentFileEntry
+    needs { Transport } fails { CreateDirectoryError } {
+    let req = prepare_create_directory(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelAgentFileEntry>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /v1/files
+pub struct DeleteFileRequest {
+    pub r#path: str,
+    pub r#instance_id: Option<str> = .None,
+}
+
+pub fn prepare_delete_file(input: DeleteFileRequest) -> Request {
+    let path = "/v1/files"
+    append_query_param(mut path, "path", input.r#path)
+    let body = "{"
+    if input.r#instance_id is .Some(v) { add_member(mut body, "instanceId", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteFileError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// agent37 agent.deleteFile (DELETE /v1/files)
+pub fn r#delete_file(client: Client, input: DeleteFileRequest) -> ModelDeleteFileResponse
+    needs { Transport } fails { DeleteFileError } {
+    let req = prepare_delete_file(input)
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelDeleteFileResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /v1/sessions/{id}
+pub struct DeleteSessionRequest {
+    pub r#id: str,
+    pub r#agent: Option<str> = .None,
+    pub r#profile: Option<str> = .None,
+    pub r#instance_id: Option<str> = .None,
+}
+
+pub fn prepare_delete_session(input: DeleteSessionRequest) -> Request fails { TransportError } {
+    let path = "/v1/sessions/{id}"
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    if input.r#agent is .Some(v) { append_query_param(mut path, "agent", v) }
+    if input.r#profile is .Some(v) { append_query_param(mut path, "profile", v) }
+    let body = "{"
+    if input.r#instance_id is .Some(v) { add_member(mut body, "instanceId", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteSessionError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// agent37 agent.deleteSession (DELETE /v1/sessions/{id})
+pub fn r#delete_session(client: Client, input: DeleteSessionRequest) -> ModelDeleteSessionResponse
+    needs { Transport } fails { DeleteSessionError } {
+    let req = match (try prepare_delete_session(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelDeleteSessionResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/files/archive
+pub struct DownloadArchiveRequest {
+    pub r#path: Option<str> = .None,
+    pub r#instance_id: Option<str> = .None,
+}
+
+pub fn prepare_download_archive(input: DownloadArchiveRequest) -> Request {
+    let path = "/v1/files/archive"
+    if input.r#path is .Some(v) { append_query_param(mut path, "path", v) }
+    let body = "{"
+    if input.r#instance_id is .Some(v) { add_member(mut body, "instanceId", std.json.encode(v)) }
+    body.push("}")
+    if body.len() == 2 { body = "" }
+    Request { path: move path, body: move body }
+}
+
+pub struct DownloadArchiveResponse {
+    pub r#body: Vec<u8>,
+    pub r#content_type: Option<str> = .None,
+}
+
+priv fn DownloadArchiveResponse.decode(res: Response, move data: Vec<u8>) -> DownloadArchiveResponse from {} fails { std.json.Bad } {
+    DownloadArchiveResponse {
+        r#body: move data,
+        r#content_type: if response_header(res, "Content-Type") is .Some(raw) { .Some(raw.clone()) } else { .None },
+    }
+}
+
+@derive(Copy)
+pub enum DownloadArchiveError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// agent37 agent.downloadArchive (GET /v1/files/archive)
+pub fn r#download_archive(client: Client, input: DownloadArchiveRequest) -> DownloadArchiveResponse
+    needs { Transport } fails { DownloadArchiveError } {
+    let req = prepare_download_archive(input)
+    let (res, data) = match (try download(client, "GET", req.path, std.bytes.of_str(req.body), req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        DownloadArchiveResponse.decode(res, move data)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/health
+pub struct GetHealthRequest {
+    pub r#agent: Option<str> = .None,
+    pub r#instance_id: Option<str> = .None,
+}
+
+pub fn prepare_get_health(input: GetHealthRequest) -> Request {
+    let path = "/v1/health"
+    if input.r#agent is .Some(v) { append_query_param(mut path, "agent", v) }
+    let body = "{"
+    if input.r#instance_id is .Some(v) { add_member(mut body, "instanceId", std.json.encode(v)) }
+    body.push("}")
+    if body.len() == 2 { body = "" }
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetHealthError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// agent37 agent.getHealth (GET /v1/health)
+pub fn r#get_health(client: Client, input: GetHealthRequest) -> ModelAgentHealth
+    needs { Transport } fails { GetHealthError } {
+    let req = prepare_get_health(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelAgentHealth>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/sessions/{id}
+pub struct GetSessionRequest {
+    pub r#id: str,
+    pub r#agent: Option<str> = .None,
+    pub r#profile: Option<str> = .None,
+    pub r#instance_id: Option<str> = .None,
+}
+
+pub fn prepare_get_session(input: GetSessionRequest) -> Request fails { TransportError } {
+    let path = "/v1/sessions/{id}"
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    if input.r#agent is .Some(v) { append_query_param(mut path, "agent", v) }
+    if input.r#profile is .Some(v) { append_query_param(mut path, "profile", v) }
+    let body = "{"
+    if input.r#instance_id is .Some(v) { add_member(mut body, "instanceId", std.json.encode(v)) }
+    body.push("}")
+    if body.len() == 2 { body = "" }
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetSessionError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// agent37 agent.getSession (GET /v1/sessions/{id})
+pub fn r#get_session(client: Client, input: GetSessionRequest) -> ModelGetSessionResponse
+    needs { Transport } fails { GetSessionError } {
+    let req = match (try prepare_get_session(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetSessionResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/version
+pub struct GetVersionRequest {
+    pub r#instance_id: Option<str> = .None,
+}
+
+pub fn prepare_get_version(input: GetVersionRequest) -> Request {
+    let path = "/v1/version"
+    let body = "{"
+    if input.r#instance_id is .Some(v) { add_member(mut body, "instanceId", std.json.encode(v)) }
+    body.push("}")
+    if body.len() == 2 { body = "" }
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetVersionError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// agent37 agent.getVersion (GET /v1/version)
+pub fn r#get_version(client: Client, input: GetVersionRequest) -> ModelAgentVersion
+    needs { Transport } fails { GetVersionError } {
+    let req = prepare_get_version(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelAgentVersion>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/files
+pub struct ListFilesRequest {
+    pub r#path: Option<str> = .None,
+    pub r#instance_id: Option<str> = .None,
+}
+
+pub fn prepare_list_files(input: ListFilesRequest) -> Request {
+    let path = "/v1/files"
+    if input.r#path is .Some(v) { append_query_param(mut path, "path", v) }
+    let body = "{"
+    if input.r#instance_id is .Some(v) { add_member(mut body, "instanceId", std.json.encode(v)) }
+    body.push("}")
+    if body.len() == 2 { body = "" }
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListFilesError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// agent37 agent.listFiles (GET /v1/files)
+pub fn r#list_files(client: Client, input: ListFilesRequest) -> ModelListFilesResponse
+    needs { Transport } fails { ListFilesError } {
+    let req = prepare_list_files(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListFilesResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/models
+pub struct ListModelsRequest {
+    pub r#agent: Option<str> = .None,
+    pub r#profile: Option<str> = .None,
+    pub r#instance_id: Option<str> = .None,
+}
+
+pub fn prepare_list_models(input: ListModelsRequest) -> Request {
+    let path = "/v1/models"
+    if input.r#agent is .Some(v) { append_query_param(mut path, "agent", v) }
+    if input.r#profile is .Some(v) { append_query_param(mut path, "profile", v) }
+    let body = "{"
+    if input.r#instance_id is .Some(v) { add_member(mut body, "instanceId", std.json.encode(v)) }
+    body.push("}")
+    if body.len() == 2 { body = "" }
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListModelsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// agent37 agent.listModels (GET /v1/models)
+pub fn r#list_models(client: Client, input: ListModelsRequest) -> ModelListModelsResponse
+    needs { Transport } fails { ListModelsError } {
+    let req = prepare_list_models(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListModelsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/sessions
+pub struct ListSessionsRequest {
+    pub r#agent: Option<str> = .None,
+    pub r#profile: Option<str> = .None,
+    pub r#instance_id: Option<str> = .None,
+}
+
+pub fn prepare_list_sessions(input: ListSessionsRequest) -> Request {
+    let path = "/v1/sessions"
+    if input.r#agent is .Some(v) { append_query_param(mut path, "agent", v) }
+    if input.r#profile is .Some(v) { append_query_param(mut path, "profile", v) }
+    let body = "{"
+    if input.r#instance_id is .Some(v) { add_member(mut body, "instanceId", std.json.encode(v)) }
+    body.push("}")
+    if body.len() == 2 { body = "" }
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListSessionsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// agent37 agent.listSessions (GET /v1/sessions)
+pub fn r#list_sessions(client: Client, input: ListSessionsRequest) -> ModelListSessionsResponse
+    needs { Transport } fails { ListSessionsError } {
+    let req = prepare_list_sessions(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListSessionsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /v1/files
+pub struct MoveFileRequest {
+    pub r#from: str,
+    pub r#to: str,
+    pub r#instance_id: Option<str> = .None,
+}
+
+pub fn prepare_move_file(input: MoveFileRequest) -> Request {
+    let path = "/v1/files"
+    let body = "{"
+    add_member(mut body, "from", std.json.encode(input.r#from))
+    add_member(mut body, "to", std.json.encode(input.r#to))
+    if input.r#instance_id is .Some(v) { add_member(mut body, "instanceId", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum MoveFileError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// agent37 agent.moveFile (PATCH /v1/files)
+pub fn r#move_file(client: Client, input: MoveFileRequest) -> ModelAgentFileEntry
+    needs { Transport } fails { MoveFileError } {
+    let req = prepare_move_file(input)
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelAgentFileEntry>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/files/content
+pub struct ReadFileRequest {
+    pub r#path: str,
+    pub r#disposition: Option<str> = .None,
+    pub r#instance_id: Option<str> = .None,
+}
+
+pub fn prepare_read_file(input: ReadFileRequest) -> Request {
+    let path = "/v1/files/content"
+    append_query_param(mut path, "path", input.r#path)
+    if input.r#disposition is .Some(v) { append_query_param(mut path, "disposition", v) }
+    let body = "{"
+    if input.r#instance_id is .Some(v) { add_member(mut body, "instanceId", std.json.encode(v)) }
+    body.push("}")
+    if body.len() == 2 { body = "" }
+    Request { path: move path, body: move body }
+}
+
+pub struct ReadFileResponse {
+    pub r#body: Vec<u8>,
+    pub r#content_type: Option<str> = .None,
+}
+
+priv fn ReadFileResponse.decode(res: Response, move data: Vec<u8>) -> ReadFileResponse from {} fails { std.json.Bad } {
+    ReadFileResponse {
+        r#body: move data,
+        r#content_type: if response_header(res, "Content-Type") is .Some(raw) { .Some(raw.clone()) } else { .None },
+    }
+}
+
+@derive(Copy)
+pub enum ReadFileError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// agent37 agent.readFile (GET /v1/files/content)
+pub fn r#read_file(client: Client, input: ReadFileRequest) -> ReadFileResponse
+    needs { Transport } fails { ReadFileError } {
+    let req = prepare_read_file(input)
+    let (res, data) = match (try download(client, "GET", req.path, std.bytes.of_str(req.body), req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        ReadFileResponse.decode(res, move data)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /v1/sessions/{id}
+pub struct RenameSessionRequest {
+    pub r#id: str,
+    pub r#agent: Option<str> = .None,
+    pub r#profile: Option<str> = .None,
+    pub r#title: str,
+    pub r#instance_id: Option<str> = .None,
+}
+
+pub fn prepare_rename_session(input: RenameSessionRequest) -> Request fails { TransportError } {
+    let path = "/v1/sessions/{id}"
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    if input.r#agent is .Some(v) { append_query_param(mut path, "agent", v) }
+    if input.r#profile is .Some(v) { append_query_param(mut path, "profile", v) }
+    let body = "{"
+    add_member(mut body, "title", std.json.encode(input.r#title))
+    if input.r#instance_id is .Some(v) { add_member(mut body, "instanceId", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum RenameSessionError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// agent37 agent.renameSession (PATCH /v1/sessions/{id})
+pub fn r#rename_session(client: Client, input: RenameSessionRequest) -> ModelRenameSessionResponse
+    needs { Transport } fails { RenameSessionError } {
+    let req = match (try prepare_rename_session(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelRenameSessionResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

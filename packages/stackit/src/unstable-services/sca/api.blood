@@ -1,0 +1,2316 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace stackit.unstable.sca
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelContainer {
+    pub r#args: Option<Vec<str>> = .None,
+    pub r#command: Option<Vec<str>> = .None,
+    pub r#cpu: Option<i32> = .None,
+    pub r#environment_variables: Option<Vec<ModelContainerEnvVar>> = .None,
+    pub r#image: str,
+    pub r#is_image_private: Option<bool> = .None,
+    pub r#memory: Option<i32> = .None,
+    pub r#name: str,
+}
+
+impl std.Json for ModelContainer {
+    fn absent() -> ModelContainer fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelContainer", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelContainer fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelContainer fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelContainer {
+            r#args: json_optional<Vec<str>>(bytes, offsets, depth, "args")?,
+            r#command: json_optional<Vec<str>>(bytes, offsets, depth, "command")?,
+            r#cpu: json_optional<i32>(bytes, offsets, depth, "cpu")?,
+            r#environment_variables: json_optional<Vec<ModelContainerEnvVar>>(bytes, offsets, depth, "environmentVariables")?,
+            r#image: json_required<str>(bytes, offsets, depth, "image", start)?,
+            r#is_image_private: json_optional<bool>(bytes, offsets, depth, "isImagePrivate")?,
+            r#memory: json_optional<i32>(bytes, offsets, depth, "memory")?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+        }
+    }
+    fn to_json(v: ModelContainer, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#args, "args", mut out, mut at, mut comma)
+        json_write_some(v.r#command, "command", mut out, mut at, mut comma)
+        json_write_some(v.r#cpu, "cpu", mut out, mut at, mut comma)
+        json_write_some(v.r#environment_variables, "environmentVariables", mut out, mut at, mut comma)
+        json_write(v.r#image, "image", mut out, mut at, mut comma)
+        json_write_some(v.r#is_image_private, "isImagePrivate", mut out, mut at, mut comma)
+        json_write_some(v.r#memory, "memory", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelContainerEnvVar {
+    pub r#key: str,
+    pub r#origin: Option<ModelContainerEnvVarType> = .None,
+    pub r#value: str,
+}
+
+impl std.Json for ModelContainerEnvVar {
+    fn absent() -> ModelContainerEnvVar fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelContainerEnvVar", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelContainerEnvVar fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelContainerEnvVar fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelContainerEnvVar {
+            r#key: json_required<str>(bytes, offsets, depth, "key", start)?,
+            r#origin: json_optional<ModelContainerEnvVarType>(bytes, offsets, depth, "origin")?,
+            r#value: json_required<str>(bytes, offsets, depth, "value", start)?,
+        }
+    }
+    fn to_json(v: ModelContainerEnvVar, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#key, "key", mut out, mut at, mut comma)
+        json_write_some(v.r#origin, "origin", mut out, mut at, mut comma)
+        json_write(v.r#value, "value", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelContainerEnvVarType {
+    EnvFromSourceTypeUnspecified,
+    EnvFromSourceTypeManual,
+    EnvFromSourceTypeSecret,
+    Unknown(str),
+}
+
+pub fn ModelContainerEnvVarType.wire(value: ModelContainerEnvVarType) -> str {
+    match value {
+        .EnvFromSourceTypeUnspecified => "ENV_FROM_SOURCE_TYPE_UNSPECIFIED",
+        .EnvFromSourceTypeManual => "ENV_FROM_SOURCE_TYPE_MANUAL",
+        .EnvFromSourceTypeSecret => "ENV_FROM_SOURCE_TYPE_SECRET",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelContainerEnvVarType {
+    fn to_json(value: ModelContainerEnvVarType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelContainerEnvVarType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelContainerEnvVarType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelContainerEnvVarType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelContainerEnvVarType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "ENV_FROM_SOURCE_TYPE_UNSPECIFIED" => .EnvFromSourceTypeUnspecified,
+            "ENV_FROM_SOURCE_TYPE_MANUAL" => .EnvFromSourceTypeManual,
+            "ENV_FROM_SOURCE_TYPE_SECRET" => .EnvFromSourceTypeSecret,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelApplicationNetwork {
+    pub r#public: Option<ModelApplicationPublicNetwork> = .None,
+}
+
+impl std.Json for ModelApplicationNetwork {
+    fn absent() -> ModelApplicationNetwork fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApplicationNetwork", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApplicationNetwork fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApplicationNetwork fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelApplicationNetwork {
+            r#public: json_optional<ModelApplicationPublicNetwork>(bytes, offsets, depth, "public")?,
+        }
+    }
+    fn to_json(v: ModelApplicationNetwork, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#public, "public", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelApplicationPublicNetwork {
+    pub r#access_control: Option<ModelApplicationAccessControl> = .None,
+    pub r#enabled: bool,
+    pub r#port: Option<i32> = .None,
+}
+
+impl std.Json for ModelApplicationPublicNetwork {
+    fn absent() -> ModelApplicationPublicNetwork fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApplicationPublicNetwork", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApplicationPublicNetwork fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApplicationPublicNetwork fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelApplicationPublicNetwork {
+            r#access_control: json_optional<ModelApplicationAccessControl>(bytes, offsets, depth, "accessControl")?,
+            r#enabled: json_required<bool>(bytes, offsets, depth, "enabled", start)?,
+            r#port: json_optional<i32>(bytes, offsets, depth, "port")?,
+        }
+    }
+    fn to_json(v: ModelApplicationPublicNetwork, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#access_control, "accessControl", mut out, mut at, mut comma)
+        json_write(v.r#enabled, "enabled", mut out, mut at, mut comma)
+        json_write_some(v.r#port, "port", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelApplicationAccessControl {
+    pub r#ingress: Option<Vec<str>> = .None,
+}
+
+impl std.Json for ModelApplicationAccessControl {
+    fn absent() -> ModelApplicationAccessControl fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApplicationAccessControl", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApplicationAccessControl fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApplicationAccessControl fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelApplicationAccessControl {
+            r#ingress: json_optional<Vec<str>>(bytes, offsets, depth, "ingress")?,
+        }
+    }
+    fn to_json(v: ModelApplicationAccessControl, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#ingress, "ingress", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelApplicationScaling {
+    pub r#auto_scaling: Option<ModelApplicationAutoScaling> = .None,
+    pub r#manual_scaling: Option<ModelApplicationManualScaling> = .None,
+    pub r#type: ModelApplicationScalingType,
+}
+
+impl std.Json for ModelApplicationScaling {
+    fn absent() -> ModelApplicationScaling fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApplicationScaling", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApplicationScaling fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApplicationScaling fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelApplicationScaling {
+            r#auto_scaling: json_optional<ModelApplicationAutoScaling>(bytes, offsets, depth, "autoScaling")?,
+            r#manual_scaling: json_optional<ModelApplicationManualScaling>(bytes, offsets, depth, "manualScaling")?,
+            r#type: json_required<ModelApplicationScalingType>(bytes, offsets, depth, "type", start)?,
+        }
+    }
+    fn to_json(v: ModelApplicationScaling, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#auto_scaling, "autoScaling", mut out, mut at, mut comma)
+        json_write_some(v.r#manual_scaling, "manualScaling", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelApplicationAutoScaling {
+    pub r#allow_scale_to_zero: Option<bool> = .None,
+    pub r#max_instances: i32,
+    pub r#min_instances: i32,
+    pub r#rules: Vec<ModelApplicationScaleRule>,
+}
+
+impl std.Json for ModelApplicationAutoScaling {
+    fn absent() -> ModelApplicationAutoScaling fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApplicationAutoScaling", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApplicationAutoScaling fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApplicationAutoScaling fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelApplicationAutoScaling {
+            r#allow_scale_to_zero: json_optional<bool>(bytes, offsets, depth, "allowScaleToZero")?,
+            r#max_instances: json_required<i32>(bytes, offsets, depth, "maxInstances", start)?,
+            r#min_instances: json_required<i32>(bytes, offsets, depth, "minInstances", start)?,
+            r#rules: json_required<Vec<ModelApplicationScaleRule>>(bytes, offsets, depth, "rules", start)?,
+        }
+    }
+    fn to_json(v: ModelApplicationAutoScaling, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#allow_scale_to_zero, "allowScaleToZero", mut out, mut at, mut comma)
+        json_write(v.r#max_instances, "maxInstances", mut out, mut at, mut comma)
+        json_write(v.r#min_instances, "minInstances", mut out, mut at, mut comma)
+        json_write(v.r#rules, "rules", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelApplicationScaleRule {
+    pub r#custom_rule: Option<ModelApplicationCustomScaleRule> = .None,
+    pub r#http_rule: Option<ModelApplicationHttpScaleRule> = .None,
+    pub r#name: str,
+    pub r#type: ModelApplicationRuleType,
+}
+
+impl std.Json for ModelApplicationScaleRule {
+    fn absent() -> ModelApplicationScaleRule fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApplicationScaleRule", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApplicationScaleRule fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApplicationScaleRule fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelApplicationScaleRule {
+            r#custom_rule: json_optional<ModelApplicationCustomScaleRule>(bytes, offsets, depth, "customRule")?,
+            r#http_rule: json_optional<ModelApplicationHttpScaleRule>(bytes, offsets, depth, "httpRule")?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#type: json_required<ModelApplicationRuleType>(bytes, offsets, depth, "type", start)?,
+        }
+    }
+    fn to_json(v: ModelApplicationScaleRule, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#custom_rule, "customRule", mut out, mut at, mut comma)
+        json_write_some(v.r#http_rule, "httpRule", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelApplicationCustomScaleRule {
+    pub r#parameters: Option<Vec<ModelApplicationCustomRuleParameter>> = .None,
+    pub r#secrets_mapping: Option<Vec<ModelApplicationCustomRuleSecretMapping>> = .None,
+    pub r#type: str,
+}
+
+impl std.Json for ModelApplicationCustomScaleRule {
+    fn absent() -> ModelApplicationCustomScaleRule fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApplicationCustomScaleRule", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApplicationCustomScaleRule fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApplicationCustomScaleRule fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelApplicationCustomScaleRule {
+            r#parameters: json_optional<Vec<ModelApplicationCustomRuleParameter>>(bytes, offsets, depth, "parameters")?,
+            r#secrets_mapping: json_optional<Vec<ModelApplicationCustomRuleSecretMapping>>(bytes, offsets, depth, "secretsMapping")?,
+            r#type: json_required<str>(bytes, offsets, depth, "type", start)?,
+        }
+    }
+    fn to_json(v: ModelApplicationCustomScaleRule, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#parameters, "parameters", mut out, mut at, mut comma)
+        json_write_some(v.r#secrets_mapping, "secretsMapping", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelApplicationCustomRuleParameter {
+    pub r#name: str,
+    pub r#value: str,
+}
+
+impl std.Json for ModelApplicationCustomRuleParameter {
+    fn absent() -> ModelApplicationCustomRuleParameter fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApplicationCustomRuleParameter", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApplicationCustomRuleParameter fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApplicationCustomRuleParameter fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelApplicationCustomRuleParameter {
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#value: json_required<str>(bytes, offsets, depth, "value", start)?,
+        }
+    }
+    fn to_json(v: ModelApplicationCustomRuleParameter, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#value, "value", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelApplicationCustomRuleSecretMapping {
+    pub r#parameter: str,
+    pub r#secret: str,
+}
+
+impl std.Json for ModelApplicationCustomRuleSecretMapping {
+    fn absent() -> ModelApplicationCustomRuleSecretMapping fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApplicationCustomRuleSecretMapping", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApplicationCustomRuleSecretMapping fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApplicationCustomRuleSecretMapping fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelApplicationCustomRuleSecretMapping {
+            r#parameter: json_required<str>(bytes, offsets, depth, "parameter", start)?,
+            r#secret: json_required<str>(bytes, offsets, depth, "secret", start)?,
+        }
+    }
+    fn to_json(v: ModelApplicationCustomRuleSecretMapping, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#parameter, "parameter", mut out, mut at, mut comma)
+        json_write(v.r#secret, "secret", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelApplicationHttpScaleRule {
+    pub r#concurrency: Option<i32> = .None,
+    pub r#rps: Option<i32> = .None,
+}
+
+impl std.Json for ModelApplicationHttpScaleRule {
+    fn absent() -> ModelApplicationHttpScaleRule fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApplicationHttpScaleRule", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApplicationHttpScaleRule fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApplicationHttpScaleRule fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelApplicationHttpScaleRule {
+            r#concurrency: json_optional<i32>(bytes, offsets, depth, "concurrency")?,
+            r#rps: json_optional<i32>(bytes, offsets, depth, "rps")?,
+        }
+    }
+    fn to_json(v: ModelApplicationHttpScaleRule, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#concurrency, "concurrency", mut out, mut at, mut comma)
+        json_write_some(v.r#rps, "rps", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelApplicationRuleType {
+    RuleTypeUnspecified,
+    RuleTypeHttp,
+    RuleTypeCustom,
+    Unknown(str),
+}
+
+pub fn ModelApplicationRuleType.wire(value: ModelApplicationRuleType) -> str {
+    match value {
+        .RuleTypeUnspecified => "RULE_TYPE_UNSPECIFIED",
+        .RuleTypeHttp => "RULE_TYPE_HTTP",
+        .RuleTypeCustom => "RULE_TYPE_CUSTOM",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelApplicationRuleType {
+    fn to_json(value: ModelApplicationRuleType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApplicationRuleType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelApplicationRuleType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApplicationRuleType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApplicationRuleType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "RULE_TYPE_UNSPECIFIED" => .RuleTypeUnspecified,
+            "RULE_TYPE_HTTP" => .RuleTypeHttp,
+            "RULE_TYPE_CUSTOM" => .RuleTypeCustom,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelApplicationManualScaling {
+    pub r#instances: i32,
+}
+
+impl std.Json for ModelApplicationManualScaling {
+    fn absent() -> ModelApplicationManualScaling fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApplicationManualScaling", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApplicationManualScaling fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApplicationManualScaling fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelApplicationManualScaling {
+            r#instances: json_required<i32>(bytes, offsets, depth, "instances", start)?,
+        }
+    }
+    fn to_json(v: ModelApplicationManualScaling, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#instances, "instances", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelApplicationScalingType {
+    ScalingTypeUnspecified,
+    ScalingTypeAuto,
+    ScalingTypeManual,
+    Unknown(str),
+}
+
+pub fn ModelApplicationScalingType.wire(value: ModelApplicationScalingType) -> str {
+    match value {
+        .ScalingTypeUnspecified => "SCALING_TYPE_UNSPECIFIED",
+        .ScalingTypeAuto => "SCALING_TYPE_AUTO",
+        .ScalingTypeManual => "SCALING_TYPE_MANUAL",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelApplicationScalingType {
+    fn to_json(value: ModelApplicationScalingType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApplicationScalingType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelApplicationScalingType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApplicationScalingType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApplicationScalingType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "SCALING_TYPE_UNSPECIFIED" => .ScalingTypeUnspecified,
+            "SCALING_TYPE_AUTO" => .ScalingTypeAuto,
+            "SCALING_TYPE_MANUAL" => .ScalingTypeManual,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelApplication {
+    pub r#containers: Vec<ModelContainer>,
+    pub r#created_at: Option<str> = .None,
+    pub r#display_name: str,
+    pub r#environment_id: Option<str> = .None,
+    pub r#environment_name: Option<str> = .None,
+    pub r#id: Option<str> = .None,
+    pub r#network: Option<ModelApplicationNetwork> = .None,
+    pub r#region: Option<str> = .None,
+    pub r#scaling: ModelApplicationScaling,
+    pub r#status: Option<ModelApplicationStatus> = .None,
+    pub r#stopped: Option<bool> = .None,
+    pub r#updated_at: Option<str> = .None,
+}
+
+impl std.Json for ModelApplication {
+    fn absent() -> ModelApplication fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApplication", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApplication fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApplication fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelApplication {
+            r#containers: json_required<Vec<ModelContainer>>(bytes, offsets, depth, "containers", start)?,
+            r#created_at: json_optional<str>(bytes, offsets, depth, "createdAt")?,
+            r#display_name: json_required<str>(bytes, offsets, depth, "displayName", start)?,
+            r#environment_id: json_optional<str>(bytes, offsets, depth, "environmentId")?,
+            r#environment_name: json_optional<str>(bytes, offsets, depth, "environmentName")?,
+            r#id: json_optional<str>(bytes, offsets, depth, "id")?,
+            r#network: json_optional<ModelApplicationNetwork>(bytes, offsets, depth, "network")?,
+            r#region: json_optional<str>(bytes, offsets, depth, "region")?,
+            r#scaling: json_required<ModelApplicationScaling>(bytes, offsets, depth, "scaling", start)?,
+            r#status: json_optional<ModelApplicationStatus>(bytes, offsets, depth, "status")?,
+            r#stopped: json_optional<bool>(bytes, offsets, depth, "stopped")?,
+            r#updated_at: json_optional<str>(bytes, offsets, depth, "updatedAt")?,
+        }
+    }
+    fn to_json(v: ModelApplication, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#containers, "containers", mut out, mut at, mut comma)
+        json_write_some(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write(v.r#display_name, "displayName", mut out, mut at, mut comma)
+        json_write_some(v.r#environment_id, "environmentId", mut out, mut at, mut comma)
+        json_write_some(v.r#environment_name, "environmentName", mut out, mut at, mut comma)
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#network, "network", mut out, mut at, mut comma)
+        json_write_some(v.r#region, "region", mut out, mut at, mut comma)
+        json_write(v.r#scaling, "scaling", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#stopped, "stopped", mut out, mut at, mut comma)
+        json_write_some(v.r#updated_at, "updatedAt", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelApplicationStatus {
+    pub r#current: Option<ModelApplicationCurrentStatus> = .None,
+    pub r#domains: Option<ModelApplicationDomains> = .None,
+    pub r#instances: Option<Vec<ModelApplicationInstance>> = .None,
+    pub r#last_deployment: Option<str> = .None,
+}
+
+impl std.Json for ModelApplicationStatus {
+    fn absent() -> ModelApplicationStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApplicationStatus", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApplicationStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApplicationStatus fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelApplicationStatus {
+            r#current: json_optional<ModelApplicationCurrentStatus>(bytes, offsets, depth, "current")?,
+            r#domains: json_optional<ModelApplicationDomains>(bytes, offsets, depth, "domains")?,
+            r#instances: json_optional<Vec<ModelApplicationInstance>>(bytes, offsets, depth, "instances")?,
+            r#last_deployment: json_optional<str>(bytes, offsets, depth, "lastDeployment")?,
+        }
+    }
+    fn to_json(v: ModelApplicationStatus, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#current, "current", mut out, mut at, mut comma)
+        json_write_some(v.r#domains, "domains", mut out, mut at, mut comma)
+        json_write_some(v.r#instances, "instances", mut out, mut at, mut comma)
+        json_write_some(v.r#last_deployment, "lastDeployment", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelApplicationCurrentStatus {
+    CurrentStatusUnspecified,
+    CurrentStatusProgressing,
+    CurrentStatusRunning,
+    CurrentStatusFailed,
+    CurrentStatusIdle,
+    CurrentStatusNone,
+    Unknown(str),
+}
+
+pub fn ModelApplicationCurrentStatus.wire(value: ModelApplicationCurrentStatus) -> str {
+    match value {
+        .CurrentStatusUnspecified => "CURRENT_STATUS_UNSPECIFIED",
+        .CurrentStatusProgressing => "CURRENT_STATUS_PROGRESSING",
+        .CurrentStatusRunning => "CURRENT_STATUS_RUNNING",
+        .CurrentStatusFailed => "CURRENT_STATUS_FAILED",
+        .CurrentStatusIdle => "CURRENT_STATUS_IDLE",
+        .CurrentStatusNone => "CURRENT_STATUS_NONE",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelApplicationCurrentStatus {
+    fn to_json(value: ModelApplicationCurrentStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApplicationCurrentStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelApplicationCurrentStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApplicationCurrentStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApplicationCurrentStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "CURRENT_STATUS_UNSPECIFIED" => .CurrentStatusUnspecified,
+            "CURRENT_STATUS_PROGRESSING" => .CurrentStatusProgressing,
+            "CURRENT_STATUS_RUNNING" => .CurrentStatusRunning,
+            "CURRENT_STATUS_FAILED" => .CurrentStatusFailed,
+            "CURRENT_STATUS_IDLE" => .CurrentStatusIdle,
+            "CURRENT_STATUS_NONE" => .CurrentStatusNone,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelApplicationDomains {
+    pub r#default: Option<str> = .None,
+    pub r#internal: Option<str> = .None,
+}
+
+impl std.Json for ModelApplicationDomains {
+    fn absent() -> ModelApplicationDomains fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApplicationDomains", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApplicationDomains fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApplicationDomains fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelApplicationDomains {
+            r#default: json_optional<str>(bytes, offsets, depth, "default")?,
+            r#internal: json_optional<str>(bytes, offsets, depth, "internal")?,
+        }
+    }
+    fn to_json(v: ModelApplicationDomains, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#default, "default", mut out, mut at, mut comma)
+        json_write_some(v.r#internal, "internal", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelApplicationInstance {
+    pub r#name: Option<str> = .None,
+    pub r#status: Option<ModelApplicationInstanceStatus> = .None,
+}
+
+impl std.Json for ModelApplicationInstance {
+    fn absent() -> ModelApplicationInstance fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApplicationInstance", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApplicationInstance fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApplicationInstance fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelApplicationInstance {
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#status: json_optional<ModelApplicationInstanceStatus>(bytes, offsets, depth, "status")?,
+        }
+    }
+    fn to_json(v: ModelApplicationInstance, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelApplicationInstanceStatus {
+    InstanceStatusProgressing,
+    InstanceStatusRunning,
+    InstanceStatusFailed,
+    Unknown(str),
+}
+
+pub fn ModelApplicationInstanceStatus.wire(value: ModelApplicationInstanceStatus) -> str {
+    match value {
+        .InstanceStatusProgressing => "INSTANCE_STATUS_PROGRESSING",
+        .InstanceStatusRunning => "INSTANCE_STATUS_RUNNING",
+        .InstanceStatusFailed => "INSTANCE_STATUS_FAILED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelApplicationInstanceStatus {
+    fn to_json(value: ModelApplicationInstanceStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApplicationInstanceStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelApplicationInstanceStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApplicationInstanceStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApplicationInstanceStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "INSTANCE_STATUS_PROGRESSING" => .InstanceStatusProgressing,
+            "INSTANCE_STATUS_RUNNING" => .InstanceStatusRunning,
+            "INSTANCE_STATUS_FAILED" => .InstanceStatusFailed,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelEnvironmentRegistryInput {
+    pub r#password: Option<str> = .None,
+    pub r#server: str,
+    pub r#username: Option<str> = .None,
+}
+
+impl std.Json for ModelEnvironmentRegistryInput {
+    fn absent() -> ModelEnvironmentRegistryInput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvironmentRegistryInput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvironmentRegistryInput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvironmentRegistryInput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEnvironmentRegistryInput {
+            r#password: json_optional<str>(bytes, offsets, depth, "password")?,
+            r#server: json_required<str>(bytes, offsets, depth, "server", start)?,
+            r#username: json_optional<str>(bytes, offsets, depth, "username")?,
+        }
+    }
+    fn to_json(v: ModelEnvironmentRegistryInput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#password, "password", mut out, mut at, mut comma)
+        json_write(v.r#server, "server", mut out, mut at, mut comma)
+        json_write_some(v.r#username, "username", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEnvironmentSecretInput {
+    pub r#key: str,
+    pub r#value: Option<str> = .None,
+}
+
+impl std.Json for ModelEnvironmentSecretInput {
+    fn absent() -> ModelEnvironmentSecretInput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvironmentSecretInput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvironmentSecretInput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvironmentSecretInput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEnvironmentSecretInput {
+            r#key: json_required<str>(bytes, offsets, depth, "key", start)?,
+            r#value: json_optional<str>(bytes, offsets, depth, "value")?,
+        }
+    }
+    fn to_json(v: ModelEnvironmentSecretInput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#key, "key", mut out, mut at, mut comma)
+        json_write_some(v.r#value, "value", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEnvironment {
+    pub r#created_at: Option<str> = .None,
+    pub r#default: Option<bool> = .None,
+    pub r#display_name: str,
+    pub r#id: Option<str> = .None,
+    pub r#region: Option<str> = .None,
+    pub r#status: Option<ModelEnvironmentStatus> = .None,
+}
+
+impl std.Json for ModelEnvironment {
+    fn absent() -> ModelEnvironment fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvironment", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvironment fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvironment fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEnvironment {
+            r#created_at: json_optional<str>(bytes, offsets, depth, "createdAt")?,
+            r#default: json_optional<bool>(bytes, offsets, depth, "default")?,
+            r#display_name: json_required<str>(bytes, offsets, depth, "displayName", start)?,
+            r#id: json_optional<str>(bytes, offsets, depth, "id")?,
+            r#region: json_optional<str>(bytes, offsets, depth, "region")?,
+            r#status: json_optional<ModelEnvironmentStatus>(bytes, offsets, depth, "status")?,
+        }
+    }
+    fn to_json(v: ModelEnvironment, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#default, "default", mut out, mut at, mut comma)
+        json_write(v.r#display_name, "displayName", mut out, mut at, mut comma)
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#region, "region", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEnvironmentStatus {
+    pub r#applications_number: Option<i32> = .None,
+    pub r#current: Option<ModelEnvironmentCurrentStatus> = .None,
+}
+
+impl std.Json for ModelEnvironmentStatus {
+    fn absent() -> ModelEnvironmentStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvironmentStatus", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvironmentStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvironmentStatus fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEnvironmentStatus {
+            r#applications_number: json_optional<i32>(bytes, offsets, depth, "applicationsNumber")?,
+            r#current: json_optional<ModelEnvironmentCurrentStatus>(bytes, offsets, depth, "current")?,
+        }
+    }
+    fn to_json(v: ModelEnvironmentStatus, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#applications_number, "applicationsNumber", mut out, mut at, mut comma)
+        json_write_some(v.r#current, "current", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelEnvironmentCurrentStatus {
+    CurrentStatusUnspecified,
+    CurrentStatusProgressing,
+    CurrentStatusCreated,
+    CurrentStatusFailed,
+    Unknown(str),
+}
+
+pub fn ModelEnvironmentCurrentStatus.wire(value: ModelEnvironmentCurrentStatus) -> str {
+    match value {
+        .CurrentStatusUnspecified => "CURRENT_STATUS_UNSPECIFIED",
+        .CurrentStatusProgressing => "CURRENT_STATUS_PROGRESSING",
+        .CurrentStatusCreated => "CURRENT_STATUS_CREATED",
+        .CurrentStatusFailed => "CURRENT_STATUS_FAILED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelEnvironmentCurrentStatus {
+    fn to_json(value: ModelEnvironmentCurrentStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvironmentCurrentStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelEnvironmentCurrentStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvironmentCurrentStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvironmentCurrentStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "CURRENT_STATUS_UNSPECIFIED" => .CurrentStatusUnspecified,
+            "CURRENT_STATUS_PROGRESSING" => .CurrentStatusProgressing,
+            "CURRENT_STATUS_CREATED" => .CurrentStatusCreated,
+            "CURRENT_STATUS_FAILED" => .CurrentStatusFailed,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelGetApplicationEventsResponse {
+    pub r#events: Option<Vec<ModelApplicationEvent>> = .None,
+}
+
+impl std.Json for ModelGetApplicationEventsResponse {
+    fn absent() -> ModelGetApplicationEventsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetApplicationEventsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetApplicationEventsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetApplicationEventsResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetApplicationEventsResponse {
+            r#events: json_optional<Vec<ModelApplicationEvent>>(bytes, offsets, depth, "events")?,
+        }
+    }
+    fn to_json(v: ModelGetApplicationEventsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#events, "events", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelApplicationEvent {
+    pub r#message: Option<str> = .None,
+}
+
+impl std.Json for ModelApplicationEvent {
+    fn absent() -> ModelApplicationEvent fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApplicationEvent", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApplicationEvent fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApplicationEvent fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelApplicationEvent {
+            r#message: json_optional<str>(bytes, offsets, depth, "message")?,
+        }
+    }
+    fn to_json(v: ModelApplicationEvent, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#message, "message", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetApplicationLogsResponse {
+    pub r#logs: Option<Vec<ModelApplicationLog>> = .None,
+}
+
+impl std.Json for ModelGetApplicationLogsResponse {
+    fn absent() -> ModelGetApplicationLogsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetApplicationLogsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetApplicationLogsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetApplicationLogsResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetApplicationLogsResponse {
+            r#logs: json_optional<Vec<ModelApplicationLog>>(bytes, offsets, depth, "logs")?,
+        }
+    }
+    fn to_json(v: ModelGetApplicationLogsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#logs, "logs", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelApplicationLog {
+    pub r#message: Option<str> = .None,
+}
+
+impl std.Json for ModelApplicationLog {
+    fn absent() -> ModelApplicationLog fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApplicationLog", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApplicationLog fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApplicationLog fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelApplicationLog {
+            r#message: json_optional<str>(bytes, offsets, depth, "message")?,
+        }
+    }
+    fn to_json(v: ModelApplicationLog, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#message, "message", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetOverviewResponse {
+    pub r#region: Option<str> = .None,
+    pub r#summary: Option<ModelOverviewSummary> = .None,
+}
+
+impl std.Json for ModelGetOverviewResponse {
+    fn absent() -> ModelGetOverviewResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetOverviewResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetOverviewResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetOverviewResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetOverviewResponse {
+            r#region: json_optional<str>(bytes, offsets, depth, "region")?,
+            r#summary: json_optional<ModelOverviewSummary>(bytes, offsets, depth, "summary")?,
+        }
+    }
+    fn to_json(v: ModelGetOverviewResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#region, "region", mut out, mut at, mut comma)
+        json_write_some(v.r#summary, "summary", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelOverviewSummary {
+    pub r#applications_running: Option<i32> = .None,
+    pub r#applications_total: Option<i32> = .None,
+}
+
+impl std.Json for ModelOverviewSummary {
+    fn absent() -> ModelOverviewSummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelOverviewSummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelOverviewSummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelOverviewSummary fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelOverviewSummary {
+            r#applications_running: json_optional<i32>(bytes, offsets, depth, "applicationsRunning")?,
+            r#applications_total: json_optional<i32>(bytes, offsets, depth, "applicationsTotal")?,
+        }
+    }
+    fn to_json(v: ModelOverviewSummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#applications_running, "applicationsRunning", mut out, mut at, mut comma)
+        json_write_some(v.r#applications_total, "applicationsTotal", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListApplicationsResponse {
+    pub r#items: Option<Vec<ModelApplicationSummary>> = .None,
+}
+
+impl std.Json for ModelListApplicationsResponse {
+    fn absent() -> ModelListApplicationsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListApplicationsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListApplicationsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListApplicationsResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListApplicationsResponse {
+            r#items: json_optional<Vec<ModelApplicationSummary>>(bytes, offsets, depth, "items")?,
+        }
+    }
+    fn to_json(v: ModelListApplicationsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#items, "items", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelApplicationSummary {
+    pub r#created_at: Option<str> = .None,
+    pub r#display_name: Option<str> = .None,
+    pub r#environment_id: Option<str> = .None,
+    pub r#environment_name: Option<str> = .None,
+    pub r#id: Option<str> = .None,
+    pub r#region: Option<str> = .None,
+    pub r#status: Option<ModelApplicationStatus> = .None,
+    pub r#stopped: Option<bool> = .None,
+    pub r#updated_at: Option<str> = .None,
+}
+
+impl std.Json for ModelApplicationSummary {
+    fn absent() -> ModelApplicationSummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApplicationSummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApplicationSummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApplicationSummary fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelApplicationSummary {
+            r#created_at: json_optional<str>(bytes, offsets, depth, "createdAt")?,
+            r#display_name: json_optional<str>(bytes, offsets, depth, "displayName")?,
+            r#environment_id: json_optional<str>(bytes, offsets, depth, "environmentId")?,
+            r#environment_name: json_optional<str>(bytes, offsets, depth, "environmentName")?,
+            r#id: json_optional<str>(bytes, offsets, depth, "id")?,
+            r#region: json_optional<str>(bytes, offsets, depth, "region")?,
+            r#status: json_optional<ModelApplicationStatus>(bytes, offsets, depth, "status")?,
+            r#stopped: json_optional<bool>(bytes, offsets, depth, "stopped")?,
+            r#updated_at: json_optional<str>(bytes, offsets, depth, "updatedAt")?,
+        }
+    }
+    fn to_json(v: ModelApplicationSummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#display_name, "displayName", mut out, mut at, mut comma)
+        json_write_some(v.r#environment_id, "environmentId", mut out, mut at, mut comma)
+        json_write_some(v.r#environment_name, "environmentName", mut out, mut at, mut comma)
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#region, "region", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#stopped, "stopped", mut out, mut at, mut comma)
+        json_write_some(v.r#updated_at, "updatedAt", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEnvironmentRegistriesVault {
+    pub r#registries: Vec<ModelEnvironmentRegistry>,
+}
+
+impl std.Json for ModelEnvironmentRegistriesVault {
+    fn absent() -> ModelEnvironmentRegistriesVault fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvironmentRegistriesVault", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvironmentRegistriesVault fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvironmentRegistriesVault fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEnvironmentRegistriesVault {
+            r#registries: json_required<Vec<ModelEnvironmentRegistry>>(bytes, offsets, depth, "registries", start)?,
+        }
+    }
+    fn to_json(v: ModelEnvironmentRegistriesVault, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#registries, "registries", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEnvironmentRegistry {
+    pub r#created_at: Option<str> = .None,
+    pub r#password: Option<str> = .None,
+    pub r#region: Option<str> = .None,
+    pub r#server: str,
+    pub r#status: Option<ModelEnvironmentRegistryStatus> = .None,
+    pub r#updated_at: Option<str> = .None,
+    pub r#username: Option<str> = .None,
+}
+
+impl std.Json for ModelEnvironmentRegistry {
+    fn absent() -> ModelEnvironmentRegistry fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvironmentRegistry", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvironmentRegistry fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvironmentRegistry fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEnvironmentRegistry {
+            r#created_at: json_optional<str>(bytes, offsets, depth, "createdAt")?,
+            r#password: json_optional<str>(bytes, offsets, depth, "password")?,
+            r#region: json_optional<str>(bytes, offsets, depth, "region")?,
+            r#server: json_required<str>(bytes, offsets, depth, "server", start)?,
+            r#status: json_optional<ModelEnvironmentRegistryStatus>(bytes, offsets, depth, "status")?,
+            r#updated_at: json_optional<str>(bytes, offsets, depth, "updatedAt")?,
+            r#username: json_optional<str>(bytes, offsets, depth, "username")?,
+        }
+    }
+    fn to_json(v: ModelEnvironmentRegistry, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#password, "password", mut out, mut at, mut comma)
+        json_write_some(v.r#region, "region", mut out, mut at, mut comma)
+        json_write(v.r#server, "server", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#updated_at, "updatedAt", mut out, mut at, mut comma)
+        json_write_some(v.r#username, "username", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEnvironmentRegistryStatus {
+    pub r#consumers: Option<Vec<ModelRegistryConsumer>> = .None,
+}
+
+impl std.Json for ModelEnvironmentRegistryStatus {
+    fn absent() -> ModelEnvironmentRegistryStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvironmentRegistryStatus", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvironmentRegistryStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvironmentRegistryStatus fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEnvironmentRegistryStatus {
+            r#consumers: json_optional<Vec<ModelRegistryConsumer>>(bytes, offsets, depth, "consumers")?,
+        }
+    }
+    fn to_json(v: ModelEnvironmentRegistryStatus, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#consumers, "consumers", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelRegistryConsumer {
+    pub r#container: Option<str> = .None,
+    pub r#display_name: Option<str> = .None,
+    pub r#id: Option<str> = .None,
+}
+
+impl std.Json for ModelRegistryConsumer {
+    fn absent() -> ModelRegistryConsumer fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRegistryConsumer", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRegistryConsumer fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRegistryConsumer fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelRegistryConsumer {
+            r#container: json_optional<str>(bytes, offsets, depth, "container")?,
+            r#display_name: json_optional<str>(bytes, offsets, depth, "displayName")?,
+            r#id: json_optional<str>(bytes, offsets, depth, "id")?,
+        }
+    }
+    fn to_json(v: ModelRegistryConsumer, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#container, "container", mut out, mut at, mut comma)
+        json_write_some(v.r#display_name, "displayName", mut out, mut at, mut comma)
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListEnvironmentsResponse {
+    pub r#items: Option<Vec<ModelEnvironment>> = .None,
+}
+
+impl std.Json for ModelListEnvironmentsResponse {
+    fn absent() -> ModelListEnvironmentsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListEnvironmentsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListEnvironmentsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListEnvironmentsResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListEnvironmentsResponse {
+            r#items: json_optional<Vec<ModelEnvironment>>(bytes, offsets, depth, "items")?,
+        }
+    }
+    fn to_json(v: ModelListEnvironmentsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#items, "items", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEnvironmentSecretsVault {
+    pub r#secrets: Vec<ModelEnvironmentSecret>,
+}
+
+impl std.Json for ModelEnvironmentSecretsVault {
+    fn absent() -> ModelEnvironmentSecretsVault fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvironmentSecretsVault", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvironmentSecretsVault fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvironmentSecretsVault fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEnvironmentSecretsVault {
+            r#secrets: json_required<Vec<ModelEnvironmentSecret>>(bytes, offsets, depth, "secrets", start)?,
+        }
+    }
+    fn to_json(v: ModelEnvironmentSecretsVault, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#secrets, "secrets", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEnvironmentSecret {
+    pub r#created_at: Option<str> = .None,
+    pub r#key: str,
+    pub r#region: Option<str> = .None,
+    pub r#status: Option<ModelEnvironmentSecretStatus> = .None,
+    pub r#updated_at: Option<str> = .None,
+    pub r#value: Option<str> = .None,
+}
+
+impl std.Json for ModelEnvironmentSecret {
+    fn absent() -> ModelEnvironmentSecret fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvironmentSecret", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvironmentSecret fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvironmentSecret fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEnvironmentSecret {
+            r#created_at: json_optional<str>(bytes, offsets, depth, "createdAt")?,
+            r#key: json_required<str>(bytes, offsets, depth, "key", start)?,
+            r#region: json_optional<str>(bytes, offsets, depth, "region")?,
+            r#status: json_optional<ModelEnvironmentSecretStatus>(bytes, offsets, depth, "status")?,
+            r#updated_at: json_optional<str>(bytes, offsets, depth, "updatedAt")?,
+            r#value: json_optional<str>(bytes, offsets, depth, "value")?,
+        }
+    }
+    fn to_json(v: ModelEnvironmentSecret, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write(v.r#key, "key", mut out, mut at, mut comma)
+        json_write_some(v.r#region, "region", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#updated_at, "updatedAt", mut out, mut at, mut comma)
+        json_write_some(v.r#value, "value", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEnvironmentSecretStatus {
+    pub r#consumers: Option<Vec<ModelSecretConsumer>> = .None,
+}
+
+impl std.Json for ModelEnvironmentSecretStatus {
+    fn absent() -> ModelEnvironmentSecretStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvironmentSecretStatus", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvironmentSecretStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvironmentSecretStatus fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEnvironmentSecretStatus {
+            r#consumers: json_optional<Vec<ModelSecretConsumer>>(bytes, offsets, depth, "consumers")?,
+        }
+    }
+    fn to_json(v: ModelEnvironmentSecretStatus, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#consumers, "consumers", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSecretConsumer {
+    pub r#container: Option<str> = .None,
+    pub r#display_name: Option<str> = .None,
+    pub r#id: Option<str> = .None,
+}
+
+impl std.Json for ModelSecretConsumer {
+    fn absent() -> ModelSecretConsumer fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSecretConsumer", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSecretConsumer fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSecretConsumer fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSecretConsumer {
+            r#container: json_optional<str>(bytes, offsets, depth, "container")?,
+            r#display_name: json_optional<str>(bytes, offsets, depth, "displayName")?,
+            r#id: json_optional<str>(bytes, offsets, depth, "id")?,
+        }
+    }
+    fn to_json(v: ModelSecretConsumer, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#container, "container", mut out, mut at, mut comma)
+        json_write_some(v.r#display_name, "displayName", mut out, mut at, mut comma)
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/applications
+pub struct CreateApplicationRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#environment_id: str,
+    pub r#containers: Vec<ModelContainer>,
+    pub r#display_name: str,
+    pub r#network: Option<ModelApplicationNetwork> = .None,
+    pub r#scaling: ModelApplicationScaling,
+    pub r#stopped: Option<bool> = .None,
+}
+
+pub fn prepare_create_application(input: CreateApplicationRequest) -> Request fails { TransportError } {
+    let path = "/v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/applications"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#environment_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{environmentId}", escape(input.r#environment_id))
+    let body = "{"
+    add_member(mut body, "containers", std.json.encode(input.r#containers))
+    add_member(mut body, "displayName", std.json.encode(input.r#display_name))
+    if input.r#network is .Some(v) { add_member(mut body, "network", std.json.encode(v)) }
+    add_member(mut body, "scaling", std.json.encode(input.r#scaling))
+    if input.r#stopped is .Some(v) { add_member(mut body, "stopped", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateApplicationError { BadRequest, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit sca.createApplication (POST /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/applications)
+pub fn r#create_application(client: Client, input: CreateApplicationRequest) -> ModelApplication
+    needs { Transport } fails { CreateApplicationError } {
+    let req = match (try prepare_create_application(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelApplication>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v1beta/projects/{projectId}/regions/{region}/environments
+pub struct CreateEnvironmentRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#display_name: str,
+    pub r#registries: Option<Vec<ModelEnvironmentRegistryInput>> = .None,
+    pub r#secrets: Option<Vec<ModelEnvironmentSecretInput>> = .None,
+}
+
+pub fn prepare_create_environment(input: CreateEnvironmentRequest) -> Request fails { TransportError } {
+    let path = "/v1beta/projects/{projectId}/regions/{region}/environments"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    let body = "{"
+    add_member(mut body, "displayName", std.json.encode(input.r#display_name))
+    if input.r#registries is .Some(v) { add_member(mut body, "registries", std.json.encode(v)) }
+    if input.r#secrets is .Some(v) { add_member(mut body, "secrets", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateEnvironmentError { BadRequest, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit sca.createEnvironment (POST /v1beta/projects/{projectId}/regions/{region}/environments)
+pub fn r#create_environment(client: Client, input: CreateEnvironmentRequest) -> ModelEnvironment
+    needs { Transport } fails { CreateEnvironmentError } {
+    let req = match (try prepare_create_environment(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEnvironment>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/applications/{applicationId}
+pub struct DeleteApplicationRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#environment_id: str,
+    pub r#application_id: str,
+}
+
+pub fn prepare_delete_application(input: DeleteApplicationRequest) -> Request fails { TransportError } {
+    let path = "/v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/applications/{applicationId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#environment_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{environmentId}", escape(input.r#environment_id))
+    if input.r#application_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{applicationId}", escape(input.r#application_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteApplicationError { NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit sca.deleteApplication (DELETE /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/applications/{applicationId})
+pub fn r#delete_application(client: Client, input: DeleteApplicationRequest) -> ModelApplication
+    needs { Transport } fails { DeleteApplicationError } {
+    let req = match (try prepare_delete_application(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelApplication>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}
+pub struct DeleteEnvironmentRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#environment_id: str,
+}
+
+pub fn prepare_delete_environment(input: DeleteEnvironmentRequest) -> Request fails { TransportError } {
+    let path = "/v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#environment_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{environmentId}", escape(input.r#environment_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteEnvironmentError { NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit sca.deleteEnvironment (DELETE /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId})
+pub fn r#delete_environment(client: Client, input: DeleteEnvironmentRequest) -> ModelEnvironment
+    needs { Transport } fails { DeleteEnvironmentError } {
+    let req = match (try prepare_delete_environment(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEnvironment>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/applications/{applicationId}
+pub struct GetApplicationRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#environment_id: str,
+    pub r#application_id: str,
+}
+
+pub fn prepare_get_application(input: GetApplicationRequest) -> Request fails { TransportError } {
+    let path = "/v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/applications/{applicationId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#environment_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{environmentId}", escape(input.r#environment_id))
+    if input.r#application_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{applicationId}", escape(input.r#application_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetApplicationError { NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit sca.getApplication (GET /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/applications/{applicationId})
+pub fn r#get_application(client: Client, input: GetApplicationRequest) -> ModelApplication
+    needs { Transport } fails { GetApplicationError } {
+    let req = match (try prepare_get_application(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelApplication>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/applications/{applicationId}/events
+pub struct GetApplicationEventsRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#environment_id: str,
+    pub r#application_id: str,
+}
+
+pub fn prepare_get_application_events(input: GetApplicationEventsRequest) -> Request fails { TransportError } {
+    let path = "/v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/applications/{applicationId}/events"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#environment_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{environmentId}", escape(input.r#environment_id))
+    if input.r#application_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{applicationId}", escape(input.r#application_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetApplicationEventsError { NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit sca.getApplicationEvents (GET /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/applications/{applicationId}/events)
+pub fn r#get_application_events(client: Client, input: GetApplicationEventsRequest) -> ModelGetApplicationEventsResponse
+    needs { Transport } fails { GetApplicationEventsError } {
+    let req = match (try prepare_get_application_events(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetApplicationEventsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/applications/{applicationId}/logs
+pub struct GetApplicationLogsRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#environment_id: str,
+    pub r#application_id: str,
+    pub r#instance: str,
+    pub r#container: str,
+    pub r#previous: Option<bool> = .None,
+}
+
+pub fn prepare_get_application_logs(input: GetApplicationLogsRequest) -> Request fails { TransportError } {
+    let path = "/v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/applications/{applicationId}/logs"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#environment_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{environmentId}", escape(input.r#environment_id))
+    if input.r#application_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{applicationId}", escape(input.r#application_id))
+    append_query_param(mut path, "instance", input.r#instance)
+    append_query_param(mut path, "container", input.r#container)
+    if input.r#previous is .Some(v) { append_query_param(mut path, "previous", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetApplicationLogsError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit sca.getApplicationLogs (GET /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/applications/{applicationId}/logs)
+pub fn r#get_application_logs(client: Client, input: GetApplicationLogsRequest) -> ModelGetApplicationLogsResponse
+    needs { Transport } fails { GetApplicationLogsError } {
+    let req = match (try prepare_get_application_logs(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetApplicationLogsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}
+pub struct GetEnvironmentRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#environment_id: str,
+}
+
+pub fn prepare_get_environment(input: GetEnvironmentRequest) -> Request fails { TransportError } {
+    let path = "/v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#environment_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{environmentId}", escape(input.r#environment_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetEnvironmentError { NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit sca.getEnvironment (GET /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId})
+pub fn r#get_environment(client: Client, input: GetEnvironmentRequest) -> ModelEnvironment
+    needs { Transport } fails { GetEnvironmentError } {
+    let req = match (try prepare_get_environment(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEnvironment>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1beta/projects/{projectId}/regions/{region}/overview
+pub struct GetOverviewRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+}
+
+pub fn prepare_get_overview(input: GetOverviewRequest) -> Request fails { TransportError } {
+    let path = "/v1beta/projects/{projectId}/regions/{region}/overview"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetOverviewError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit sca.getOverview (GET /v1beta/projects/{projectId}/regions/{region}/overview)
+pub fn r#get_overview(client: Client, input: GetOverviewRequest) -> ModelGetOverviewResponse
+    needs { Transport } fails { GetOverviewError } {
+    let req = match (try prepare_get_overview(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetOverviewResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/applications
+pub struct ListApplicationsRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#environment_id: str,
+}
+
+pub fn prepare_list_applications(input: ListApplicationsRequest) -> Request fails { TransportError } {
+    let path = "/v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/applications"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#environment_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{environmentId}", escape(input.r#environment_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListApplicationsError { BadRequest, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit sca.listApplications (GET /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/applications)
+pub fn r#list_applications(client: Client, input: ListApplicationsRequest) -> ModelListApplicationsResponse
+    needs { Transport } fails { ListApplicationsError } {
+    let req = match (try prepare_list_applications(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListApplicationsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/registries
+pub struct ListEnvironmentRegistriesRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#environment_id: str,
+}
+
+pub fn prepare_list_environment_registries(input: ListEnvironmentRegistriesRequest) -> Request fails { TransportError } {
+    let path = "/v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/registries"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#environment_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{environmentId}", escape(input.r#environment_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListEnvironmentRegistriesError { NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit sca.listEnvironmentRegistries (GET /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/registries)
+pub fn r#list_environment_registries(client: Client, input: ListEnvironmentRegistriesRequest) -> ModelEnvironmentRegistriesVault
+    needs { Transport } fails { ListEnvironmentRegistriesError } {
+    let req = match (try prepare_list_environment_registries(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEnvironmentRegistriesVault>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1beta/projects/{projectId}/regions/{region}/environments
+pub struct ListEnvironmentsRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+}
+
+pub fn prepare_list_environments(input: ListEnvironmentsRequest) -> Request fails { TransportError } {
+    let path = "/v1beta/projects/{projectId}/regions/{region}/environments"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListEnvironmentsError { BadRequest, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit sca.listEnvironments (GET /v1beta/projects/{projectId}/regions/{region}/environments)
+pub fn r#list_environments(client: Client, input: ListEnvironmentsRequest) -> ModelListEnvironmentsResponse
+    needs { Transport } fails { ListEnvironmentsError } {
+    let req = match (try prepare_list_environments(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListEnvironmentsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/secrets
+pub struct ListEnvironmentSecretsRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#environment_id: str,
+}
+
+pub fn prepare_list_environment_secrets(input: ListEnvironmentSecretsRequest) -> Request fails { TransportError } {
+    let path = "/v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/secrets"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#environment_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{environmentId}", escape(input.r#environment_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListEnvironmentSecretsError { NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit sca.listEnvironmentSecrets (GET /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/secrets)
+pub fn r#list_environment_secrets(client: Client, input: ListEnvironmentSecretsRequest) -> ModelEnvironmentSecretsVault
+    needs { Transport } fails { ListEnvironmentSecretsError } {
+    let req = match (try prepare_list_environment_secrets(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEnvironmentSecretsVault>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1beta/projects/{projectId}/regions/{region}/applications
+pub struct ListProjectApplicationsRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+}
+
+pub fn prepare_list_project_applications(input: ListProjectApplicationsRequest) -> Request fails { TransportError } {
+    let path = "/v1beta/projects/{projectId}/regions/{region}/applications"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListProjectApplicationsError { BadRequest, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit sca.listProjectApplications (GET /v1beta/projects/{projectId}/regions/{region}/applications)
+pub fn r#list_project_applications(client: Client, input: ListProjectApplicationsRequest) -> ModelListApplicationsResponse
+    needs { Transport } fails { ListProjectApplicationsError } {
+    let req = match (try prepare_list_project_applications(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListApplicationsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/applications/{applicationId}/start
+pub struct StartApplicationRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#environment_id: str,
+    pub r#application_id: str,
+}
+
+pub fn prepare_start_application(input: StartApplicationRequest) -> Request fails { TransportError } {
+    let path = "/v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/applications/{applicationId}/start"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#environment_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{environmentId}", escape(input.r#environment_id))
+    if input.r#application_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{applicationId}", escape(input.r#application_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum StartApplicationError { NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit sca.startApplication (POST /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/applications/{applicationId}/start)
+pub fn r#start_application(client: Client, input: StartApplicationRequest) -> std.json.Value
+    needs { Transport } fails { StartApplicationError } {
+    let req = match (try prepare_start_application(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/applications/{applicationId}/stop
+pub struct StopApplicationRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#environment_id: str,
+    pub r#application_id: str,
+}
+
+pub fn prepare_stop_application(input: StopApplicationRequest) -> Request fails { TransportError } {
+    let path = "/v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/applications/{applicationId}/stop"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#environment_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{environmentId}", escape(input.r#environment_id))
+    if input.r#application_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{applicationId}", escape(input.r#application_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum StopApplicationError { NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit sca.stopApplication (POST /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/applications/{applicationId}/stop)
+pub fn r#stop_application(client: Client, input: StopApplicationRequest) -> std.json.Value
+    needs { Transport } fails { StopApplicationError } {
+    let req = match (try prepare_stop_application(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/applications/{applicationId}
+pub struct UpdateApplicationRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#environment_id: str,
+    pub r#application_id: str,
+    pub r#containers: Option<Vec<ModelContainer>> = .None,
+    pub r#network: Option<ModelApplicationNetwork> = .None,
+    pub r#scaling: Option<ModelApplicationScaling> = .None,
+    pub r#stopped: Option<bool> = .None,
+}
+
+pub fn prepare_update_application(input: UpdateApplicationRequest) -> Request fails { TransportError } {
+    let path = "/v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/applications/{applicationId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#environment_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{environmentId}", escape(input.r#environment_id))
+    if input.r#application_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{applicationId}", escape(input.r#application_id))
+    let body = "{"
+    if input.r#containers is .Some(v) { add_member(mut body, "containers", std.json.encode(v)) }
+    if input.r#network is .Some(v) { add_member(mut body, "network", std.json.encode(v)) }
+    if input.r#scaling is .Some(v) { add_member(mut body, "scaling", std.json.encode(v)) }
+    if input.r#stopped is .Some(v) { add_member(mut body, "stopped", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateApplicationError { BadRequest, NotFound, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit sca.updateApplication (PATCH /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/applications/{applicationId})
+pub fn r#update_application(client: Client, input: UpdateApplicationRequest) -> ModelApplication
+    needs { Transport } fails { UpdateApplicationError } {
+    let req = match (try prepare_update_application(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelApplication>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/registries
+pub struct UpdateEnvironmentRegistriesRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#environment_id: str,
+    pub r#registries: Vec<ModelEnvironmentRegistryInput>,
+}
+
+pub fn prepare_update_environment_registries(input: UpdateEnvironmentRegistriesRequest) -> Request fails { TransportError } {
+    let path = "/v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/registries"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#environment_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{environmentId}", escape(input.r#environment_id))
+    let body = "{"
+    add_member(mut body, "registries", std.json.encode(input.r#registries))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateEnvironmentRegistriesError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit sca.updateEnvironmentRegistries (PATCH /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/registries)
+pub fn r#update_environment_registries(client: Client, input: UpdateEnvironmentRegistriesRequest) -> ModelEnvironmentRegistriesVault
+    needs { Transport } fails { UpdateEnvironmentRegistriesError } {
+    let req = match (try prepare_update_environment_registries(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEnvironmentRegistriesVault>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/secrets
+pub struct UpdateEnvironmentSecretsRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#environment_id: str,
+    pub r#secrets: Vec<ModelEnvironmentSecretInput>,
+}
+
+pub fn prepare_update_environment_secrets(input: UpdateEnvironmentSecretsRequest) -> Request fails { TransportError } {
+    let path = "/v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/secrets"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#environment_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{environmentId}", escape(input.r#environment_id))
+    let body = "{"
+    add_member(mut body, "secrets", std.json.encode(input.r#secrets))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateEnvironmentSecretsError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit sca.updateEnvironmentSecrets (PATCH /v1beta/projects/{projectId}/regions/{region}/environments/{environmentId}/secrets)
+pub fn r#update_environment_secrets(client: Client, input: UpdateEnvironmentSecretsRequest) -> ModelEnvironmentSecretsVault
+    needs { Transport } fails { UpdateEnvironmentSecretsError } {
+    let req = match (try prepare_update_environment_secrets(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEnvironmentSecretsVault>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

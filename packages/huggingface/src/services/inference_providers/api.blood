@@ -1,0 +1,1205 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace huggingface.inference_providers
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCreateProviderMappingRequestProvider {
+    Openrouter,
+    Deepinfra,
+    HfInference,
+    FalAi,
+    Replicate,
+    Wavespeed,
+    Unknown(str),
+}
+
+pub fn ModelCreateProviderMappingRequestProvider.wire(value: ModelCreateProviderMappingRequestProvider) -> str {
+    match value {
+        .Openrouter => "openrouter",
+        .Deepinfra => "deepinfra",
+        .HfInference => "hf-inference",
+        .FalAi => "fal-ai",
+        .Replicate => "replicate",
+        .Wavespeed => "wavespeed",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCreateProviderMappingRequestProvider {
+    fn to_json(value: ModelCreateProviderMappingRequestProvider, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateProviderMappingRequestProvider fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCreateProviderMappingRequestProvider fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateProviderMappingRequestProvider", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateProviderMappingRequestProvider fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "openrouter" => .Openrouter,
+            "deepinfra" => .Deepinfra,
+            "hf-inference" => .HfInference,
+            "fal-ai" => .FalAi,
+            "replicate" => .Replicate,
+            "wavespeed" => .Wavespeed,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelCreateProviderMappingRequestBody {
+    Case0(ModelCreateProviderMappingRequestBodyCase0),
+    Case1(ModelCreateProviderMappingRequestBodyCase1),
+}
+
+impl std.Json for ModelCreateProviderMappingRequestBody {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateProviderMappingRequestBody", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Case0(v) => std.Json.to_json(v, mut out, mut at),
+            .Case1(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelCreateProviderMappingRequestBody>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let chosen_0: Option<ModelCreateProviderMappingRequestBody> = .None
+            if (try c.decode<ModelCreateProviderMappingRequestBodyCase0>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelCreateProviderMappingRequestBody", found: .Other } }
+                chosen_0 = .Some(.Case0(move v))
+            }
+            if (try c.decode<ModelCreateProviderMappingRequestBodyCase1>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelCreateProviderMappingRequestBody", found: .Other } }
+                chosen_0 = .Some(.Case1(move v))
+            }
+            if move chosen_0 is .Some(v) { at = end; return move v }
+        }
+        fail std.json.Bad { at, expected: "ModelCreateProviderMappingRequestBody", found: .Other }
+    }
+}
+
+pub struct ModelCreateProviderMappingRequestBodyCase0 {
+    pub r#type: Option<str> = .None,
+    pub r#hf_model: str,
+    pub r#provider_model: str,
+    pub r#status: Option<ModelCreateProviderMappingRequestBodyCase0Status> = .None,
+    pub r#task: ModelCreateProviderMappingRequestBodyCase0Task,
+}
+
+impl std.Json for ModelCreateProviderMappingRequestBodyCase0 {
+    fn absent() -> ModelCreateProviderMappingRequestBodyCase0 fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateProviderMappingRequestBodyCase0", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateProviderMappingRequestBodyCase0 fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateProviderMappingRequestBodyCase0 fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateProviderMappingRequestBodyCase0 {
+            r#type: json_optional<str>(bytes, offsets, depth, "type")?,
+            r#hf_model: json_required<str>(bytes, offsets, depth, "hfModel", start)?,
+            r#provider_model: json_required<str>(bytes, offsets, depth, "providerModel", start)?,
+            r#status: json_optional<ModelCreateProviderMappingRequestBodyCase0Status>(bytes, offsets, depth, "status")?,
+            r#task: json_required<ModelCreateProviderMappingRequestBodyCase0Task>(bytes, offsets, depth, "task", start)?,
+        }
+    }
+    fn to_json(v: ModelCreateProviderMappingRequestBodyCase0, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#hf_model, "hfModel", mut out, mut at, mut comma)
+        json_write(v.r#provider_model, "providerModel", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#task, "task", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCreateProviderMappingRequestBodyCase0Status {
+    Live,
+    Staging,
+    Error,
+    Unknown(str),
+}
+
+pub fn ModelCreateProviderMappingRequestBodyCase0Status.wire(value: ModelCreateProviderMappingRequestBodyCase0Status) -> str {
+    match value {
+        .Live => "live",
+        .Staging => "staging",
+        .Error => "error",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCreateProviderMappingRequestBodyCase0Status {
+    fn to_json(value: ModelCreateProviderMappingRequestBodyCase0Status, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateProviderMappingRequestBodyCase0Status fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCreateProviderMappingRequestBodyCase0Status fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateProviderMappingRequestBodyCase0Status", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateProviderMappingRequestBodyCase0Status fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "live" => .Live,
+            "staging" => .Staging,
+            "error" => .Error,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelCreateProviderMappingRequestBodyCase0Task {
+    Conversational,
+    TextClassification,
+    TokenClassification,
+    TableQuestionAnswering,
+    QuestionAnswering,
+    ZeroShotClassification,
+    Translation,
+    Summarization,
+    FeatureExtraction,
+    TextGeneration,
+    FillMask,
+    SentenceSimilarity,
+    TextToSpeech,
+    TextToAudio,
+    AutomaticSpeechRecognition,
+    AudioToAudio,
+    AudioClassification,
+    AudioTextToText,
+    VoiceActivityDetection,
+    DepthEstimation,
+    ImageClassification,
+    ObjectDetection,
+    ImageSegmentation,
+    TextToImage,
+    ImageToText,
+    ImageToImage,
+    ImageToVideo,
+    UnconditionalImageGeneration,
+    VideoClassification,
+    ReinforcementLearning,
+    Robotics,
+    TabularClassification,
+    TabularRegression,
+    TabularToText,
+    TableToText,
+    MultipleChoice,
+    TextRanking,
+    TextRetrieval,
+    TimeSeriesForecasting,
+    TextToVideo,
+    ImageTextToText,
+    ImageTextToImage,
+    ImageTextToVideo,
+    VisualQuestionAnswering,
+    DocumentQuestionAnswering,
+    ZeroShotImageClassification,
+    GraphMl,
+    MaskGeneration,
+    ZeroShotObjectDetection,
+    TextTo3D,
+    ImageTo3D,
+    ImageFeatureExtraction,
+    VideoTextToText,
+    KeypointDetection,
+    VisualDocumentRetrieval,
+    AnyToAny,
+    VideoToVideo,
+    Unknown(str),
+}
+
+pub fn ModelCreateProviderMappingRequestBodyCase0Task.wire(value: ModelCreateProviderMappingRequestBodyCase0Task) -> str {
+    match value {
+        .Conversational => "conversational",
+        .TextClassification => "text-classification",
+        .TokenClassification => "token-classification",
+        .TableQuestionAnswering => "table-question-answering",
+        .QuestionAnswering => "question-answering",
+        .ZeroShotClassification => "zero-shot-classification",
+        .Translation => "translation",
+        .Summarization => "summarization",
+        .FeatureExtraction => "feature-extraction",
+        .TextGeneration => "text-generation",
+        .FillMask => "fill-mask",
+        .SentenceSimilarity => "sentence-similarity",
+        .TextToSpeech => "text-to-speech",
+        .TextToAudio => "text-to-audio",
+        .AutomaticSpeechRecognition => "automatic-speech-recognition",
+        .AudioToAudio => "audio-to-audio",
+        .AudioClassification => "audio-classification",
+        .AudioTextToText => "audio-text-to-text",
+        .VoiceActivityDetection => "voice-activity-detection",
+        .DepthEstimation => "depth-estimation",
+        .ImageClassification => "image-classification",
+        .ObjectDetection => "object-detection",
+        .ImageSegmentation => "image-segmentation",
+        .TextToImage => "text-to-image",
+        .ImageToText => "image-to-text",
+        .ImageToImage => "image-to-image",
+        .ImageToVideo => "image-to-video",
+        .UnconditionalImageGeneration => "unconditional-image-generation",
+        .VideoClassification => "video-classification",
+        .ReinforcementLearning => "reinforcement-learning",
+        .Robotics => "robotics",
+        .TabularClassification => "tabular-classification",
+        .TabularRegression => "tabular-regression",
+        .TabularToText => "tabular-to-text",
+        .TableToText => "table-to-text",
+        .MultipleChoice => "multiple-choice",
+        .TextRanking => "text-ranking",
+        .TextRetrieval => "text-retrieval",
+        .TimeSeriesForecasting => "time-series-forecasting",
+        .TextToVideo => "text-to-video",
+        .ImageTextToText => "image-text-to-text",
+        .ImageTextToImage => "image-text-to-image",
+        .ImageTextToVideo => "image-text-to-video",
+        .VisualQuestionAnswering => "visual-question-answering",
+        .DocumentQuestionAnswering => "document-question-answering",
+        .ZeroShotImageClassification => "zero-shot-image-classification",
+        .GraphMl => "graph-ml",
+        .MaskGeneration => "mask-generation",
+        .ZeroShotObjectDetection => "zero-shot-object-detection",
+        .TextTo3D => "text-to-3d",
+        .ImageTo3D => "image-to-3d",
+        .ImageFeatureExtraction => "image-feature-extraction",
+        .VideoTextToText => "video-text-to-text",
+        .KeypointDetection => "keypoint-detection",
+        .VisualDocumentRetrieval => "visual-document-retrieval",
+        .AnyToAny => "any-to-any",
+        .VideoToVideo => "video-to-video",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCreateProviderMappingRequestBodyCase0Task {
+    fn to_json(value: ModelCreateProviderMappingRequestBodyCase0Task, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateProviderMappingRequestBodyCase0Task fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCreateProviderMappingRequestBodyCase0Task fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateProviderMappingRequestBodyCase0Task", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateProviderMappingRequestBodyCase0Task fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "conversational" => .Conversational,
+            "text-classification" => .TextClassification,
+            "token-classification" => .TokenClassification,
+            "table-question-answering" => .TableQuestionAnswering,
+            "question-answering" => .QuestionAnswering,
+            "zero-shot-classification" => .ZeroShotClassification,
+            "translation" => .Translation,
+            "summarization" => .Summarization,
+            "feature-extraction" => .FeatureExtraction,
+            "text-generation" => .TextGeneration,
+            "fill-mask" => .FillMask,
+            "sentence-similarity" => .SentenceSimilarity,
+            "text-to-speech" => .TextToSpeech,
+            "text-to-audio" => .TextToAudio,
+            "automatic-speech-recognition" => .AutomaticSpeechRecognition,
+            "audio-to-audio" => .AudioToAudio,
+            "audio-classification" => .AudioClassification,
+            "audio-text-to-text" => .AudioTextToText,
+            "voice-activity-detection" => .VoiceActivityDetection,
+            "depth-estimation" => .DepthEstimation,
+            "image-classification" => .ImageClassification,
+            "object-detection" => .ObjectDetection,
+            "image-segmentation" => .ImageSegmentation,
+            "text-to-image" => .TextToImage,
+            "image-to-text" => .ImageToText,
+            "image-to-image" => .ImageToImage,
+            "image-to-video" => .ImageToVideo,
+            "unconditional-image-generation" => .UnconditionalImageGeneration,
+            "video-classification" => .VideoClassification,
+            "reinforcement-learning" => .ReinforcementLearning,
+            "robotics" => .Robotics,
+            "tabular-classification" => .TabularClassification,
+            "tabular-regression" => .TabularRegression,
+            "tabular-to-text" => .TabularToText,
+            "table-to-text" => .TableToText,
+            "multiple-choice" => .MultipleChoice,
+            "text-ranking" => .TextRanking,
+            "text-retrieval" => .TextRetrieval,
+            "time-series-forecasting" => .TimeSeriesForecasting,
+            "text-to-video" => .TextToVideo,
+            "image-text-to-text" => .ImageTextToText,
+            "image-text-to-image" => .ImageTextToImage,
+            "image-text-to-video" => .ImageTextToVideo,
+            "visual-question-answering" => .VisualQuestionAnswering,
+            "document-question-answering" => .DocumentQuestionAnswering,
+            "zero-shot-image-classification" => .ZeroShotImageClassification,
+            "graph-ml" => .GraphMl,
+            "mask-generation" => .MaskGeneration,
+            "zero-shot-object-detection" => .ZeroShotObjectDetection,
+            "text-to-3d" => .TextTo3D,
+            "image-to-3d" => .ImageTo3D,
+            "image-feature-extraction" => .ImageFeatureExtraction,
+            "video-text-to-text" => .VideoTextToText,
+            "keypoint-detection" => .KeypointDetection,
+            "visual-document-retrieval" => .VisualDocumentRetrieval,
+            "any-to-any" => .AnyToAny,
+            "video-to-video" => .VideoToVideo,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCreateProviderMappingRequestBodyCase1 {
+    pub r#type: str,
+    pub r#provider_model: str,
+    pub r#status: Option<ModelCreateProviderMappingRequestBodyCase1Status> = .None,
+    pub r#task: ModelCreateProviderMappingRequestBodyCase1Task,
+    pub r#tags: Vec<str>,
+    pub r#adapter_type: str,
+}
+
+impl std.Json for ModelCreateProviderMappingRequestBodyCase1 {
+    fn absent() -> ModelCreateProviderMappingRequestBodyCase1 fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateProviderMappingRequestBodyCase1", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateProviderMappingRequestBodyCase1 fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateProviderMappingRequestBodyCase1 fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateProviderMappingRequestBodyCase1 {
+            r#type: json_required<str>(bytes, offsets, depth, "type", start)?,
+            r#provider_model: json_required<str>(bytes, offsets, depth, "providerModel", start)?,
+            r#status: json_optional<ModelCreateProviderMappingRequestBodyCase1Status>(bytes, offsets, depth, "status")?,
+            r#task: json_required<ModelCreateProviderMappingRequestBodyCase1Task>(bytes, offsets, depth, "task", start)?,
+            r#tags: json_required<Vec<str>>(bytes, offsets, depth, "tags", start)?,
+            r#adapter_type: json_required<str>(bytes, offsets, depth, "adapterType", start)?,
+        }
+    }
+    fn to_json(v: ModelCreateProviderMappingRequestBodyCase1, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#provider_model, "providerModel", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#task, "task", mut out, mut at, mut comma)
+        json_write(v.r#tags, "tags", mut out, mut at, mut comma)
+        json_write(v.r#adapter_type, "adapterType", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCreateProviderMappingRequestBodyCase1Status {
+    Live,
+    Staging,
+    Error,
+    Unknown(str),
+}
+
+pub fn ModelCreateProviderMappingRequestBodyCase1Status.wire(value: ModelCreateProviderMappingRequestBodyCase1Status) -> str {
+    match value {
+        .Live => "live",
+        .Staging => "staging",
+        .Error => "error",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCreateProviderMappingRequestBodyCase1Status {
+    fn to_json(value: ModelCreateProviderMappingRequestBodyCase1Status, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateProviderMappingRequestBodyCase1Status fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCreateProviderMappingRequestBodyCase1Status fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateProviderMappingRequestBodyCase1Status", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateProviderMappingRequestBodyCase1Status fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "live" => .Live,
+            "staging" => .Staging,
+            "error" => .Error,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelCreateProviderMappingRequestBodyCase1Task {
+    Conversational,
+    TextClassification,
+    TokenClassification,
+    TableQuestionAnswering,
+    QuestionAnswering,
+    ZeroShotClassification,
+    Translation,
+    Summarization,
+    FeatureExtraction,
+    TextGeneration,
+    FillMask,
+    SentenceSimilarity,
+    TextToSpeech,
+    TextToAudio,
+    AutomaticSpeechRecognition,
+    AudioToAudio,
+    AudioClassification,
+    AudioTextToText,
+    VoiceActivityDetection,
+    DepthEstimation,
+    ImageClassification,
+    ObjectDetection,
+    ImageSegmentation,
+    TextToImage,
+    ImageToText,
+    ImageToImage,
+    ImageToVideo,
+    UnconditionalImageGeneration,
+    VideoClassification,
+    ReinforcementLearning,
+    Robotics,
+    TabularClassification,
+    TabularRegression,
+    TabularToText,
+    TableToText,
+    MultipleChoice,
+    TextRanking,
+    TextRetrieval,
+    TimeSeriesForecasting,
+    TextToVideo,
+    ImageTextToText,
+    ImageTextToImage,
+    ImageTextToVideo,
+    VisualQuestionAnswering,
+    DocumentQuestionAnswering,
+    ZeroShotImageClassification,
+    GraphMl,
+    MaskGeneration,
+    ZeroShotObjectDetection,
+    TextTo3D,
+    ImageTo3D,
+    ImageFeatureExtraction,
+    VideoTextToText,
+    KeypointDetection,
+    VisualDocumentRetrieval,
+    AnyToAny,
+    VideoToVideo,
+    Unknown(str),
+}
+
+pub fn ModelCreateProviderMappingRequestBodyCase1Task.wire(value: ModelCreateProviderMappingRequestBodyCase1Task) -> str {
+    match value {
+        .Conversational => "conversational",
+        .TextClassification => "text-classification",
+        .TokenClassification => "token-classification",
+        .TableQuestionAnswering => "table-question-answering",
+        .QuestionAnswering => "question-answering",
+        .ZeroShotClassification => "zero-shot-classification",
+        .Translation => "translation",
+        .Summarization => "summarization",
+        .FeatureExtraction => "feature-extraction",
+        .TextGeneration => "text-generation",
+        .FillMask => "fill-mask",
+        .SentenceSimilarity => "sentence-similarity",
+        .TextToSpeech => "text-to-speech",
+        .TextToAudio => "text-to-audio",
+        .AutomaticSpeechRecognition => "automatic-speech-recognition",
+        .AudioToAudio => "audio-to-audio",
+        .AudioClassification => "audio-classification",
+        .AudioTextToText => "audio-text-to-text",
+        .VoiceActivityDetection => "voice-activity-detection",
+        .DepthEstimation => "depth-estimation",
+        .ImageClassification => "image-classification",
+        .ObjectDetection => "object-detection",
+        .ImageSegmentation => "image-segmentation",
+        .TextToImage => "text-to-image",
+        .ImageToText => "image-to-text",
+        .ImageToImage => "image-to-image",
+        .ImageToVideo => "image-to-video",
+        .UnconditionalImageGeneration => "unconditional-image-generation",
+        .VideoClassification => "video-classification",
+        .ReinforcementLearning => "reinforcement-learning",
+        .Robotics => "robotics",
+        .TabularClassification => "tabular-classification",
+        .TabularRegression => "tabular-regression",
+        .TabularToText => "tabular-to-text",
+        .TableToText => "table-to-text",
+        .MultipleChoice => "multiple-choice",
+        .TextRanking => "text-ranking",
+        .TextRetrieval => "text-retrieval",
+        .TimeSeriesForecasting => "time-series-forecasting",
+        .TextToVideo => "text-to-video",
+        .ImageTextToText => "image-text-to-text",
+        .ImageTextToImage => "image-text-to-image",
+        .ImageTextToVideo => "image-text-to-video",
+        .VisualQuestionAnswering => "visual-question-answering",
+        .DocumentQuestionAnswering => "document-question-answering",
+        .ZeroShotImageClassification => "zero-shot-image-classification",
+        .GraphMl => "graph-ml",
+        .MaskGeneration => "mask-generation",
+        .ZeroShotObjectDetection => "zero-shot-object-detection",
+        .TextTo3D => "text-to-3d",
+        .ImageTo3D => "image-to-3d",
+        .ImageFeatureExtraction => "image-feature-extraction",
+        .VideoTextToText => "video-text-to-text",
+        .KeypointDetection => "keypoint-detection",
+        .VisualDocumentRetrieval => "visual-document-retrieval",
+        .AnyToAny => "any-to-any",
+        .VideoToVideo => "video-to-video",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCreateProviderMappingRequestBodyCase1Task {
+    fn to_json(value: ModelCreateProviderMappingRequestBodyCase1Task, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateProviderMappingRequestBodyCase1Task fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCreateProviderMappingRequestBodyCase1Task fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateProviderMappingRequestBodyCase1Task", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateProviderMappingRequestBodyCase1Task fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "conversational" => .Conversational,
+            "text-classification" => .TextClassification,
+            "token-classification" => .TokenClassification,
+            "table-question-answering" => .TableQuestionAnswering,
+            "question-answering" => .QuestionAnswering,
+            "zero-shot-classification" => .ZeroShotClassification,
+            "translation" => .Translation,
+            "summarization" => .Summarization,
+            "feature-extraction" => .FeatureExtraction,
+            "text-generation" => .TextGeneration,
+            "fill-mask" => .FillMask,
+            "sentence-similarity" => .SentenceSimilarity,
+            "text-to-speech" => .TextToSpeech,
+            "text-to-audio" => .TextToAudio,
+            "automatic-speech-recognition" => .AutomaticSpeechRecognition,
+            "audio-to-audio" => .AudioToAudio,
+            "audio-classification" => .AudioClassification,
+            "audio-text-to-text" => .AudioTextToText,
+            "voice-activity-detection" => .VoiceActivityDetection,
+            "depth-estimation" => .DepthEstimation,
+            "image-classification" => .ImageClassification,
+            "object-detection" => .ObjectDetection,
+            "image-segmentation" => .ImageSegmentation,
+            "text-to-image" => .TextToImage,
+            "image-to-text" => .ImageToText,
+            "image-to-image" => .ImageToImage,
+            "image-to-video" => .ImageToVideo,
+            "unconditional-image-generation" => .UnconditionalImageGeneration,
+            "video-classification" => .VideoClassification,
+            "reinforcement-learning" => .ReinforcementLearning,
+            "robotics" => .Robotics,
+            "tabular-classification" => .TabularClassification,
+            "tabular-regression" => .TabularRegression,
+            "tabular-to-text" => .TabularToText,
+            "table-to-text" => .TableToText,
+            "multiple-choice" => .MultipleChoice,
+            "text-ranking" => .TextRanking,
+            "text-retrieval" => .TextRetrieval,
+            "time-series-forecasting" => .TimeSeriesForecasting,
+            "text-to-video" => .TextToVideo,
+            "image-text-to-text" => .ImageTextToText,
+            "image-text-to-image" => .ImageTextToImage,
+            "image-text-to-video" => .ImageTextToVideo,
+            "visual-question-answering" => .VisualQuestionAnswering,
+            "document-question-answering" => .DocumentQuestionAnswering,
+            "zero-shot-image-classification" => .ZeroShotImageClassification,
+            "graph-ml" => .GraphMl,
+            "mask-generation" => .MaskGeneration,
+            "zero-shot-object-detection" => .ZeroShotObjectDetection,
+            "text-to-3d" => .TextTo3D,
+            "image-to-3d" => .ImageTo3D,
+            "image-feature-extraction" => .ImageFeatureExtraction,
+            "video-text-to-text" => .VideoTextToText,
+            "keypoint-detection" => .KeypointDetection,
+            "visual-document-retrieval" => .VisualDocumentRetrieval,
+            "any-to-any" => .AnyToAny,
+            "video-to-video" => .VideoToVideo,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCreateProviderMappingResponse {
+}
+
+impl std.Json for ModelCreateProviderMappingResponse {
+    fn absent() -> ModelCreateProviderMappingResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateProviderMappingResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateProviderMappingResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateProviderMappingResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateProviderMappingResponse {
+        }
+    }
+    fn to_json(v: ModelCreateProviderMappingResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDefaultBillingEntityResponse {
+}
+
+impl std.Json for ModelDefaultBillingEntityResponse {
+    fn absent() -> ModelDefaultBillingEntityResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDefaultBillingEntityResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDefaultBillingEntityResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDefaultBillingEntityResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDefaultBillingEntityResponse {
+        }
+    }
+    fn to_json(v: ModelDefaultBillingEntityResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelReorderInferenceProvidersRequestBodyValue {
+    pub r#enabled: bool,
+    pub r#position: i32,
+}
+
+impl std.Json for ModelReorderInferenceProvidersRequestBodyValue {
+    fn absent() -> ModelReorderInferenceProvidersRequestBodyValue fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelReorderInferenceProvidersRequestBodyValue", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelReorderInferenceProvidersRequestBodyValue fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelReorderInferenceProvidersRequestBodyValue fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelReorderInferenceProvidersRequestBodyValue {
+            r#enabled: json_required<bool>(bytes, offsets, depth, "enabled", start)?,
+            r#position: json_required<i32>(bytes, offsets, depth, "position", start)?,
+        }
+    }
+    fn to_json(v: ModelReorderInferenceProvidersRequestBodyValue, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#enabled, "enabled", mut out, mut at, mut comma)
+        json_write(v.r#position, "position", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelReorderInferenceProvidersResponse {
+}
+
+impl std.Json for ModelReorderInferenceProvidersResponse {
+    fn absent() -> ModelReorderInferenceProvidersResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelReorderInferenceProvidersResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelReorderInferenceProvidersResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelReorderInferenceProvidersResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelReorderInferenceProvidersResponse {
+        }
+    }
+    fn to_json(v: ModelReorderInferenceProvidersResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSetProviderKeyRequestProvider {
+    FalAi,
+    Replicate,
+    Wavespeed,
+    Unknown(str),
+}
+
+pub fn ModelSetProviderKeyRequestProvider.wire(value: ModelSetProviderKeyRequestProvider) -> str {
+    match value {
+        .FalAi => "fal-ai",
+        .Replicate => "replicate",
+        .Wavespeed => "wavespeed",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSetProviderKeyRequestProvider {
+    fn to_json(value: ModelSetProviderKeyRequestProvider, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSetProviderKeyRequestProvider fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSetProviderKeyRequestProvider fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSetProviderKeyRequestProvider", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSetProviderKeyRequestProvider fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "fal-ai" => .FalAi,
+            "replicate" => .Replicate,
+            "wavespeed" => .Wavespeed,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelSetProviderKeyResponse {
+}
+
+impl std.Json for ModelSetProviderKeyResponse {
+    fn absent() -> ModelSetProviderKeyResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSetProviderKeyResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSetProviderKeyResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSetProviderKeyResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelSetProviderKeyResponse {
+        }
+    }
+    fn to_json(v: ModelSetProviderKeyResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSetSpendingLimitResponse {
+}
+
+impl std.Json for ModelSetSpendingLimitResponse {
+    fn absent() -> ModelSetSpendingLimitResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSetSpendingLimitResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSetSpendingLimitResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSetSpendingLimitResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelSetSpendingLimitResponse {
+        }
+    }
+    fn to_json(v: ModelSetSpendingLimitResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelUpdateMappingStatusRequestProvider {
+    Openrouter,
+    Deepinfra,
+    HfInference,
+    FalAi,
+    Replicate,
+    Wavespeed,
+    Unknown(str),
+}
+
+pub fn ModelUpdateMappingStatusRequestProvider.wire(value: ModelUpdateMappingStatusRequestProvider) -> str {
+    match value {
+        .Openrouter => "openrouter",
+        .Deepinfra => "deepinfra",
+        .HfInference => "hf-inference",
+        .FalAi => "fal-ai",
+        .Replicate => "replicate",
+        .Wavespeed => "wavespeed",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelUpdateMappingStatusRequestProvider {
+    fn to_json(value: ModelUpdateMappingStatusRequestProvider, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateMappingStatusRequestProvider fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelUpdateMappingStatusRequestProvider fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateMappingStatusRequestProvider", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateMappingStatusRequestProvider fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "openrouter" => .Openrouter,
+            "deepinfra" => .Deepinfra,
+            "hf-inference" => .HfInference,
+            "fal-ai" => .FalAi,
+            "replicate" => .Replicate,
+            "wavespeed" => .Wavespeed,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelUpdateMappingStatusRequestStatus {
+    Live,
+    Staging,
+    Error,
+    Unknown(str),
+}
+
+pub fn ModelUpdateMappingStatusRequestStatus.wire(value: ModelUpdateMappingStatusRequestStatus) -> str {
+    match value {
+        .Live => "live",
+        .Staging => "staging",
+        .Error => "error",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelUpdateMappingStatusRequestStatus {
+    fn to_json(value: ModelUpdateMappingStatusRequestStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateMappingStatusRequestStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelUpdateMappingStatusRequestStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateMappingStatusRequestStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateMappingStatusRequestStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "live" => .Live,
+            "staging" => .Staging,
+            "error" => .Error,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelUpdateMappingStatusResponse {
+}
+
+impl std.Json for ModelUpdateMappingStatusResponse {
+    fn absent() -> ModelUpdateMappingStatusResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateMappingStatusResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateMappingStatusResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateMappingStatusResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateMappingStatusResponse {
+        }
+    }
+    fn to_json(v: ModelUpdateMappingStatusResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /api/partners/{provider}/models
+pub struct CreateProviderMappingRequest {
+    pub r#provider: ModelCreateProviderMappingRequestProvider,
+    pub r#body: Option<ModelCreateProviderMappingRequestBody> = .None,
+}
+
+pub fn prepare_create_provider_mapping(input: CreateProviderMappingRequest) -> Request {
+    let path = "/api/partners/{provider}/models"
+    path = path.replace("{provider}", escape(ModelCreateProviderMappingRequestProvider.wire(input.r#provider)))
+    let body = if input.r#body is .Some(v) { std.json.encode(v) } else { "" }
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateProviderMappingError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// huggingface inference_providers.createProviderMapping (POST /api/partners/{provider}/models)
+pub fn r#create_provider_mapping(client: Client, input: CreateProviderMappingRequest) -> ModelCreateProviderMappingResponse
+    needs { Transport } fails { CreateProviderMappingError } {
+    let req = prepare_create_provider_mapping(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelCreateProviderMappingResponse>("{}")? } else { std.json.decode<ModelCreateProviderMappingResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /api/settings/inference-providers/default-billing-entity
+pub struct DefaultBillingEntityRequest {
+    pub r#org_id: Option<str> = .None,
+}
+
+pub fn prepare_default_billing_entity(input: DefaultBillingEntityRequest) -> Request {
+    let path = "/api/settings/inference-providers/default-billing-entity"
+    let body = "{"
+    if input.r#org_id is .Some(v) { add_member(mut body, "orgId", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DefaultBillingEntityError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// huggingface inference_providers.defaultBillingEntity (PUT /api/settings/inference-providers/default-billing-entity)
+pub fn r#default_billing_entity(client: Client, input: DefaultBillingEntityRequest) -> ModelDefaultBillingEntityResponse
+    needs { Transport } fails { DefaultBillingEntityError } {
+    let req = prepare_default_billing_entity(input)
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDefaultBillingEntityResponse>("{}")? } else { std.json.decode<ModelDefaultBillingEntityResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/settings/inference-providers
+pub struct ReorderInferenceProvidersRequest {
+    pub r#body: Option<Map<str, ModelReorderInferenceProvidersRequestBodyValue>> = .None,
+}
+
+pub fn prepare_reorder_inference_providers(input: ReorderInferenceProvidersRequest) -> Request {
+    let path = "/api/settings/inference-providers"
+    let body = if input.r#body is .Some(v) { std.json.encode(v) } else { "" }
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ReorderInferenceProvidersError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// huggingface inference_providers.reorderInferenceProviders (POST /api/settings/inference-providers)
+pub fn r#reorder_inference_providers(client: Client, input: ReorderInferenceProvidersRequest) -> ModelReorderInferenceProvidersResponse
+    needs { Transport } fails { ReorderInferenceProvidersError } {
+    let req = prepare_reorder_inference_providers(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelReorderInferenceProvidersResponse>("{}")? } else { std.json.decode<ModelReorderInferenceProvidersResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/settings/inference-providers/api-key
+pub struct SetProviderKeyRequest {
+    pub r#provider: ModelSetProviderKeyRequestProvider,
+    pub r#api_key: str,
+}
+
+pub fn prepare_set_provider_key(input: SetProviderKeyRequest) -> Request {
+    let path = "/api/settings/inference-providers/api-key"
+    let body = "{"
+    add_member(mut body, "provider", std.json.encode(input.r#provider))
+    add_member(mut body, "apiKey", std.json.encode(input.r#api_key))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum SetProviderKeyError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// huggingface inference_providers.setProviderKey (POST /api/settings/inference-providers/api-key)
+pub fn r#set_provider_key(client: Client, input: SetProviderKeyRequest) -> ModelSetProviderKeyResponse
+    needs { Transport } fails { SetProviderKeyError } {
+    let req = prepare_set_provider_key(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelSetProviderKeyResponse>("{}")? } else { std.json.decode<ModelSetProviderKeyResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /api/settings/inference-providers/usage-limits
+pub struct SetSpendingLimitRequest {
+    pub r#spending_limit_cents: i32,
+}
+
+pub fn prepare_set_spending_limit(input: SetSpendingLimitRequest) -> Request {
+    let path = "/api/settings/inference-providers/usage-limits"
+    let body = "{"
+    add_member(mut body, "spendingLimitCents", std.json.encode(input.r#spending_limit_cents))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum SetSpendingLimitError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// huggingface inference_providers.setSpendingLimit (PUT /api/settings/inference-providers/usage-limits)
+pub fn r#set_spending_limit(client: Client, input: SetSpendingLimitRequest) -> ModelSetSpendingLimitResponse
+    needs { Transport } fails { SetSpendingLimitError } {
+    let req = prepare_set_spending_limit(input)
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelSetSpendingLimitResponse>("{}")? } else { std.json.decode<ModelSetSpendingLimitResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /api/partners/{provider}/models/{mappingId}/status
+pub struct UpdateMappingStatusRequest {
+    pub r#provider: ModelUpdateMappingStatusRequestProvider,
+    pub r#mapping_id: str,
+    pub r#status: ModelUpdateMappingStatusRequestStatus,
+}
+
+pub fn prepare_update_mapping_status(input: UpdateMappingStatusRequest) -> Request fails { TransportError } {
+    let path = "/api/partners/{provider}/models/{mappingId}/status"
+    path = path.replace("{provider}", escape(ModelUpdateMappingStatusRequestProvider.wire(input.r#provider)))
+    if input.r#mapping_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{mappingId}", escape(input.r#mapping_id))
+    let body = "{"
+    add_member(mut body, "status", std.json.encode(input.r#status))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateMappingStatusError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// huggingface inference_providers.updateMappingStatus (PUT /api/partners/{provider}/models/{mappingId}/status)
+pub fn r#update_mapping_status(client: Client, input: UpdateMappingStatusRequest) -> ModelUpdateMappingStatusResponse
+    needs { Transport } fails { UpdateMappingStatusError } {
+    let req = match (try prepare_update_mapping_status(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelUpdateMappingStatusResponse>("{}")? } else { std.json.decode<ModelUpdateMappingStatusResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

@@ -1,0 +1,1411 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace stackit.server_backup
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBackupJob {
+    pub r#id: str,
+}
+
+impl std.Json for ModelBackupJob {
+    fn absent() -> ModelBackupJob fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBackupJob", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBackupJob fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBackupJob fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBackupJob {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+        }
+    }
+    fn to_json(v: ModelBackupJob, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBackupProperties {
+    pub r#name: str,
+    pub r#retention_period: i32,
+    pub r#volume_ids: Option<Vec<str>> = .None,
+}
+
+impl std.Json for ModelBackupProperties {
+    fn absent() -> ModelBackupProperties fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBackupProperties", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBackupProperties fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBackupProperties fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBackupProperties {
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#retention_period: json_required<i32>(bytes, offsets, depth, "retentionPeriod", start)?,
+            r#volume_ids: json_optional<Vec<str>>(bytes, offsets, depth, "volumeIds")?,
+        }
+    }
+    fn to_json(v: ModelBackupProperties, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#retention_period, "retentionPeriod", mut out, mut at, mut comma)
+        json_write_some(v.r#volume_ids, "volumeIds", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBackupSchedule {
+    pub r#backup_properties: Option<ModelBackupProperties> = .None,
+    pub r#enabled: bool,
+    pub r#id: i32,
+    pub r#name: str,
+    pub r#rrule: str,
+}
+
+impl std.Json for ModelBackupSchedule {
+    fn absent() -> ModelBackupSchedule fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBackupSchedule", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBackupSchedule fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBackupSchedule fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBackupSchedule {
+            r#backup_properties: json_optional<ModelBackupProperties>(bytes, offsets, depth, "backupProperties")?,
+            r#enabled: json_required<bool>(bytes, offsets, depth, "enabled", start)?,
+            r#id: json_required<i32>(bytes, offsets, depth, "id", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#rrule: json_required<str>(bytes, offsets, depth, "rrule", start)?,
+        }
+    }
+    fn to_json(v: ModelBackupSchedule, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#backup_properties, "backupProperties", mut out, mut at, mut comma)
+        json_write(v.r#enabled, "enabled", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#rrule, "rrule", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteBackupResponse {
+}
+
+impl std.Json for ModelDeleteBackupResponse {
+    fn absent() -> ModelDeleteBackupResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteBackupResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteBackupResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteBackupResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteBackupResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteBackupResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteBackupScheduleResponse {
+}
+
+impl std.Json for ModelDeleteBackupScheduleResponse {
+    fn absent() -> ModelDeleteBackupScheduleResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteBackupScheduleResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteBackupScheduleResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteBackupScheduleResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteBackupScheduleResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteBackupScheduleResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteVolumeBackupResponse {
+}
+
+impl std.Json for ModelDeleteVolumeBackupResponse {
+    fn absent() -> ModelDeleteVolumeBackupResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteVolumeBackupResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteVolumeBackupResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteVolumeBackupResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteVolumeBackupResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteVolumeBackupResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDisableServiceResourceResponse {
+}
+
+impl std.Json for ModelDisableServiceResourceResponse {
+    fn absent() -> ModelDisableServiceResourceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDisableServiceResourceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDisableServiceResourceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDisableServiceResourceResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDisableServiceResourceResponse {
+        }
+    }
+    fn to_json(v: ModelDisableServiceResourceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEnableServiceResourceResponse {
+}
+
+impl std.Json for ModelEnableServiceResourceResponse {
+    fn absent() -> ModelEnableServiceResourceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnableServiceResourceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnableServiceResourceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnableServiceResourceResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelEnableServiceResourceResponse {
+        }
+    }
+    fn to_json(v: ModelEnableServiceResourceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBackup {
+    pub r#created_at: str,
+    pub r#expire_at: str,
+    pub r#id: str,
+    pub r#last_restored_at: Option<str> = .None,
+    pub r#name: str,
+    pub r#size: Option<i32> = .None,
+    pub r#status: ModelBackupStatus,
+    pub r#volume_backups: Option<Vec<ModelBackupVolumeBackupsItem>> = .None,
+}
+
+impl std.Json for ModelBackup {
+    fn absent() -> ModelBackup fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBackup", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBackup fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBackup fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBackup {
+            r#created_at: json_required<str>(bytes, offsets, depth, "createdAt", start)?,
+            r#expire_at: json_required<str>(bytes, offsets, depth, "expireAt", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#last_restored_at: json_optional<str>(bytes, offsets, depth, "lastRestoredAt")?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#size: json_optional<i32>(bytes, offsets, depth, "size")?,
+            r#status: json_required<ModelBackupStatus>(bytes, offsets, depth, "status", start)?,
+            r#volume_backups: json_optional<Vec<ModelBackupVolumeBackupsItem>>(bytes, offsets, depth, "volumeBackups")?,
+        }
+    }
+    fn to_json(v: ModelBackup, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write(v.r#expire_at, "expireAt", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#last_restored_at, "lastRestoredAt", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#size, "size", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#volume_backups, "volumeBackups", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelBackupStatus {
+    InProgress,
+    Inconsistent,
+    Available,
+    Error,
+    ErrorRestoring,
+    ErrorCreating,
+    ErrorDeleting,
+    Unrecognized,
+    Unknown(str),
+}
+
+pub fn ModelBackupStatus.wire(value: ModelBackupStatus) -> str {
+    match value {
+        .InProgress => "in-progress",
+        .Inconsistent => "inconsistent",
+        .Available => "available",
+        .Error => "error",
+        .ErrorRestoring => "error-restoring",
+        .ErrorCreating => "error-creating",
+        .ErrorDeleting => "error-deleting",
+        .Unrecognized => "unrecognized",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelBackupStatus {
+    fn to_json(value: ModelBackupStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBackupStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelBackupStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBackupStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBackupStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "in-progress" => .InProgress,
+            "inconsistent" => .Inconsistent,
+            "available" => .Available,
+            "error" => .Error,
+            "error-restoring" => .ErrorRestoring,
+            "error-creating" => .ErrorCreating,
+            "error-deleting" => .ErrorDeleting,
+            "unrecognized" => .Unrecognized,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelBackupVolumeBackupsItem {
+    pub r#id: Option<str> = .None,
+    pub r#last_restored_at: Option<str> = .None,
+    pub r#last_restored_volume_id: Option<str> = .None,
+    pub r#size: Option<i32> = .None,
+    pub r#status: Option<ModelBackupVolumeBackupsItemStatus> = .None,
+    pub r#volume_id: Option<str> = .None,
+}
+
+impl std.Json for ModelBackupVolumeBackupsItem {
+    fn absent() -> ModelBackupVolumeBackupsItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBackupVolumeBackupsItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBackupVolumeBackupsItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBackupVolumeBackupsItem fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBackupVolumeBackupsItem {
+            r#id: json_optional<str>(bytes, offsets, depth, "id")?,
+            r#last_restored_at: json_optional<str>(bytes, offsets, depth, "lastRestoredAt")?,
+            r#last_restored_volume_id: json_optional<str>(bytes, offsets, depth, "lastRestoredVolumeId")?,
+            r#size: json_optional<i32>(bytes, offsets, depth, "size")?,
+            r#status: json_optional<ModelBackupVolumeBackupsItemStatus>(bytes, offsets, depth, "status")?,
+            r#volume_id: json_optional<str>(bytes, offsets, depth, "volumeId")?,
+        }
+    }
+    fn to_json(v: ModelBackupVolumeBackupsItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#last_restored_at, "lastRestoredAt", mut out, mut at, mut comma)
+        json_write_some(v.r#last_restored_volume_id, "lastRestoredVolumeId", mut out, mut at, mut comma)
+        json_write_some(v.r#size, "size", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#volume_id, "volumeId", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelBackupVolumeBackupsItemStatus {
+    Available,
+    Creating,
+    Deleting,
+    ErrorDeleting,
+    Error,
+    ErrorRestoring,
+    Restoring,
+    ErrorCreating,
+    Unrecognized,
+    Unknown(str),
+}
+
+pub fn ModelBackupVolumeBackupsItemStatus.wire(value: ModelBackupVolumeBackupsItemStatus) -> str {
+    match value {
+        .Available => "available",
+        .Creating => "creating",
+        .Deleting => "deleting",
+        .ErrorDeleting => "error-deleting",
+        .Error => "error",
+        .ErrorRestoring => "error-restoring",
+        .Restoring => "restoring",
+        .ErrorCreating => "error-creating",
+        .Unrecognized => "unrecognized",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelBackupVolumeBackupsItemStatus {
+    fn to_json(value: ModelBackupVolumeBackupsItemStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBackupVolumeBackupsItemStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelBackupVolumeBackupsItemStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBackupVolumeBackupsItemStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBackupVolumeBackupsItemStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "available" => .Available,
+            "creating" => .Creating,
+            "deleting" => .Deleting,
+            "error-deleting" => .ErrorDeleting,
+            "error" => .Error,
+            "error-restoring" => .ErrorRestoring,
+            "restoring" => .Restoring,
+            "error-creating" => .ErrorCreating,
+            "unrecognized" => .Unrecognized,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelGetBackupServiceResponse {
+    pub r#enabled: Option<bool> = .None,
+}
+
+impl std.Json for ModelGetBackupServiceResponse {
+    fn absent() -> ModelGetBackupServiceResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetBackupServiceResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetBackupServiceResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetBackupServiceResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetBackupServiceResponse {
+            r#enabled: json_optional<bool>(bytes, offsets, depth, "enabled")?,
+        }
+    }
+    fn to_json(v: ModelGetBackupServiceResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#enabled, "enabled", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetBackupPoliciesResponse {
+    pub r#items: Option<Vec<ModelBackupPolicy>> = .None,
+}
+
+impl std.Json for ModelGetBackupPoliciesResponse {
+    fn absent() -> ModelGetBackupPoliciesResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetBackupPoliciesResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetBackupPoliciesResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetBackupPoliciesResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetBackupPoliciesResponse {
+            r#items: json_optional<Vec<ModelBackupPolicy>>(bytes, offsets, depth, "items")?,
+        }
+    }
+    fn to_json(v: ModelGetBackupPoliciesResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#items, "items", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBackupPolicy {
+    pub r#backup_properties: Option<ModelBackupPolicyBackupProperties> = .None,
+    pub r#default: Option<bool> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#enabled: Option<bool> = .None,
+    pub r#id: Option<str> = .None,
+    pub r#name: Option<str> = .None,
+    pub r#rrule: Option<str> = .None,
+}
+
+impl std.Json for ModelBackupPolicy {
+    fn absent() -> ModelBackupPolicy fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBackupPolicy", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBackupPolicy fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBackupPolicy fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBackupPolicy {
+            r#backup_properties: json_optional<ModelBackupPolicyBackupProperties>(bytes, offsets, depth, "backupProperties")?,
+            r#default: json_optional<bool>(bytes, offsets, depth, "default")?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#enabled: json_optional<bool>(bytes, offsets, depth, "enabled")?,
+            r#id: json_optional<str>(bytes, offsets, depth, "id")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#rrule: json_optional<str>(bytes, offsets, depth, "rrule")?,
+        }
+    }
+    fn to_json(v: ModelBackupPolicy, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#backup_properties, "backupProperties", mut out, mut at, mut comma)
+        json_write_some(v.r#default, "default", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write_some(v.r#enabled, "enabled", mut out, mut at, mut comma)
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#rrule, "rrule", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBackupPolicyBackupProperties {
+    pub r#name: Option<str> = .None,
+    pub r#retention_period: Option<i32> = .None,
+}
+
+impl std.Json for ModelBackupPolicyBackupProperties {
+    fn absent() -> ModelBackupPolicyBackupProperties fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBackupPolicyBackupProperties", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBackupPolicyBackupProperties fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBackupPolicyBackupProperties fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBackupPolicyBackupProperties {
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#retention_period: json_optional<i32>(bytes, offsets, depth, "retentionPeriod")?,
+        }
+    }
+    fn to_json(v: ModelBackupPolicyBackupProperties, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#retention_period, "retentionPeriod", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetBackupsListResponse {
+    pub r#items: Option<Vec<ModelBackup>> = .None,
+}
+
+impl std.Json for ModelGetBackupsListResponse {
+    fn absent() -> ModelGetBackupsListResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetBackupsListResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetBackupsListResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetBackupsListResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetBackupsListResponse {
+            r#items: json_optional<Vec<ModelBackup>>(bytes, offsets, depth, "items")?,
+        }
+    }
+    fn to_json(v: ModelGetBackupsListResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#items, "items", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetBackupSchedulesResponse {
+    pub r#items: Option<Vec<ModelBackupSchedule>> = .None,
+}
+
+impl std.Json for ModelGetBackupSchedulesResponse {
+    fn absent() -> ModelGetBackupSchedulesResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetBackupSchedulesResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetBackupSchedulesResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetBackupSchedulesResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetBackupSchedulesResponse {
+            r#items: json_optional<Vec<ModelBackupSchedule>>(bytes, offsets, depth, "items")?,
+        }
+    }
+    fn to_json(v: ModelGetBackupSchedulesResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#items, "items", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelRestoreBackupResponse {
+}
+
+impl std.Json for ModelRestoreBackupResponse {
+    fn absent() -> ModelRestoreBackupResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRestoreBackupResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRestoreBackupResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRestoreBackupResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelRestoreBackupResponse {
+        }
+    }
+    fn to_json(v: ModelRestoreBackupResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelRestoreVolumeBackupResponse {
+}
+
+impl std.Json for ModelRestoreVolumeBackupResponse {
+    fn absent() -> ModelRestoreVolumeBackupResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRestoreVolumeBackupResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRestoreVolumeBackupResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRestoreVolumeBackupResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelRestoreVolumeBackupResponse {
+        }
+    }
+    fn to_json(v: ModelRestoreVolumeBackupResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /v2/projects/{projectId}/regions/{region}/servers/{serverId}/backups
+pub struct CreateBackupRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#server_id: str,
+    pub r#name: str,
+    pub r#retention_period: i32,
+    pub r#volume_ids: Option<Vec<str>> = .None,
+}
+
+pub fn prepare_create_backup(input: CreateBackupRequest) -> Request fails { TransportError } {
+    let path = "/v2/projects/{projectId}/regions/{region}/servers/{serverId}/backups"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#server_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{serverId}", escape(input.r#server_id))
+    let body = "{"
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    add_member(mut body, "retentionPeriod", std.json.encode(input.r#retention_period))
+    if input.r#volume_ids is .Some(v) { add_member(mut body, "volumeIds", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateBackupError { BadRequest, NotFound, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit server_backup.createBackup (POST /v2/projects/{projectId}/regions/{region}/servers/{serverId}/backups)
+pub fn r#create_backup(client: Client, input: CreateBackupRequest) -> ModelBackupJob
+    needs { Transport } fails { CreateBackupError } {
+    let req = match (try prepare_create_backup(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBackupJob>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v2/projects/{projectId}/regions/{region}/servers/{serverId}/backup-schedules
+pub struct CreateBackupScheduleRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#server_id: str,
+    pub r#backup_properties: Option<ModelBackupProperties> = .None,
+    pub r#enabled: bool,
+    pub r#name: str,
+    pub r#rrule: str,
+}
+
+pub fn prepare_create_backup_schedule(input: CreateBackupScheduleRequest) -> Request fails { TransportError } {
+    let path = "/v2/projects/{projectId}/regions/{region}/servers/{serverId}/backup-schedules"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#server_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{serverId}", escape(input.r#server_id))
+    let body = "{"
+    if input.r#backup_properties is .Some(v) { add_member(mut body, "backupProperties", std.json.encode(v)) }
+    add_member(mut body, "enabled", std.json.encode(input.r#enabled))
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    add_member(mut body, "rrule", std.json.encode(input.r#rrule))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateBackupScheduleError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit server_backup.createBackupSchedule (POST /v2/projects/{projectId}/regions/{region}/servers/{serverId}/backup-schedules)
+pub fn r#create_backup_schedule(client: Client, input: CreateBackupScheduleRequest) -> ModelBackupSchedule
+    needs { Transport } fails { CreateBackupScheduleError } {
+    let req = match (try prepare_create_backup_schedule(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBackupSchedule>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /v2/projects/{projectId}/regions/{region}/servers/{serverId}/backups/{backupId}
+pub struct DeleteBackupRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#server_id: str,
+    pub r#backup_id: str,
+    pub r#force: Option<bool> = .None,
+}
+
+pub fn prepare_delete_backup(input: DeleteBackupRequest) -> Request fails { TransportError } {
+    let path = "/v2/projects/{projectId}/regions/{region}/servers/{serverId}/backups/{backupId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#server_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{serverId}", escape(input.r#server_id))
+    if input.r#backup_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{backupId}", escape(input.r#backup_id))
+    if input.r#force is .Some(v) { append_query_param(mut path, "force", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteBackupError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit server_backup.deleteBackup (DELETE /v2/projects/{projectId}/regions/{region}/servers/{serverId}/backups/{backupId})
+pub fn r#delete_backup(client: Client, input: DeleteBackupRequest) -> ModelDeleteBackupResponse
+    needs { Transport } fails { DeleteBackupError } {
+    let req = match (try prepare_delete_backup(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteBackupResponse>("{}")? } else { std.json.decode<ModelDeleteBackupResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /v2/projects/{projectId}/regions/{region}/servers/{serverId}/backup-schedules/{backupScheduleId}
+pub struct DeleteBackupScheduleRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#server_id: str,
+    pub r#backup_schedule_id: str,
+}
+
+pub fn prepare_delete_backup_schedule(input: DeleteBackupScheduleRequest) -> Request fails { TransportError } {
+    let path = "/v2/projects/{projectId}/regions/{region}/servers/{serverId}/backup-schedules/{backupScheduleId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#server_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{serverId}", escape(input.r#server_id))
+    if input.r#backup_schedule_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{backupScheduleId}", escape(input.r#backup_schedule_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteBackupScheduleError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit server_backup.deleteBackupSchedule (DELETE /v2/projects/{projectId}/regions/{region}/servers/{serverId}/backup-schedules/{backupScheduleId})
+pub fn r#delete_backup_schedule(client: Client, input: DeleteBackupScheduleRequest) -> ModelDeleteBackupScheduleResponse
+    needs { Transport } fails { DeleteBackupScheduleError } {
+    let req = match (try prepare_delete_backup_schedule(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteBackupScheduleResponse>("{}")? } else { std.json.decode<ModelDeleteBackupScheduleResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /v2/projects/{projectId}/regions/{region}/servers/{serverId}/backups/{backupId}/volume-backups/{volumeBackupId}
+pub struct DeleteVolumeBackupRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#server_id: str,
+    pub r#backup_id: str,
+    pub r#volume_backup_id: str,
+    pub r#force: Option<bool> = .None,
+}
+
+pub fn prepare_delete_volume_backup(input: DeleteVolumeBackupRequest) -> Request fails { TransportError } {
+    let path = "/v2/projects/{projectId}/regions/{region}/servers/{serverId}/backups/{backupId}/volume-backups/{volumeBackupId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#server_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{serverId}", escape(input.r#server_id))
+    if input.r#backup_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{backupId}", escape(input.r#backup_id))
+    if input.r#volume_backup_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{volumeBackupId}", escape(input.r#volume_backup_id))
+    if input.r#force is .Some(v) { append_query_param(mut path, "force", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteVolumeBackupError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit server_backup.deleteVolumeBackup (DELETE /v2/projects/{projectId}/regions/{region}/servers/{serverId}/backups/{backupId}/volume-backups/{volumeBackupId})
+pub fn r#delete_volume_backup(client: Client, input: DeleteVolumeBackupRequest) -> ModelDeleteVolumeBackupResponse
+    needs { Transport } fails { DeleteVolumeBackupError } {
+    let req = match (try prepare_delete_volume_backup(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteVolumeBackupResponse>("{}")? } else { std.json.decode<ModelDeleteVolumeBackupResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /v2/projects/{projectId}/regions/{region}/servers/{serverId}/service
+pub struct DisableServiceResourceRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#server_id: str,
+}
+
+pub fn prepare_disable_service_resource(input: DisableServiceResourceRequest) -> Request fails { TransportError } {
+    let path = "/v2/projects/{projectId}/regions/{region}/servers/{serverId}/service"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#server_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{serverId}", escape(input.r#server_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DisableServiceResourceError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit server_backup.disableServiceResource (DELETE /v2/projects/{projectId}/regions/{region}/servers/{serverId}/service)
+pub fn r#disable_service_resource(client: Client, input: DisableServiceResourceRequest) -> ModelDisableServiceResourceResponse
+    needs { Transport } fails { DisableServiceResourceError } {
+    let req = match (try prepare_disable_service_resource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDisableServiceResourceResponse>("{}")? } else { std.json.decode<ModelDisableServiceResourceResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v2/projects/{projectId}/regions/{region}/servers/{serverId}/service
+pub struct EnableServiceResourceRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#server_id: str,
+    pub r#backup_policy_id: Option<str> = .None,
+}
+
+pub fn prepare_enable_service_resource(input: EnableServiceResourceRequest) -> Request fails { TransportError } {
+    let path = "/v2/projects/{projectId}/regions/{region}/servers/{serverId}/service"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#server_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{serverId}", escape(input.r#server_id))
+    let body = "{"
+    if input.r#backup_policy_id is .Some(v) { add_member(mut body, "backupPolicyId", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum EnableServiceResourceError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit server_backup.enableServiceResource (POST /v2/projects/{projectId}/regions/{region}/servers/{serverId}/service)
+pub fn r#enable_service_resource(client: Client, input: EnableServiceResourceRequest) -> ModelEnableServiceResourceResponse
+    needs { Transport } fails { EnableServiceResourceError } {
+    let req = match (try prepare_enable_service_resource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelEnableServiceResourceResponse>("{}")? } else { std.json.decode<ModelEnableServiceResourceResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v2/projects/{projectId}/regions/{region}/servers/{serverId}/backups/{backupId}
+pub struct GetBackupRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#server_id: str,
+    pub r#backup_id: str,
+}
+
+pub fn prepare_get_backup(input: GetBackupRequest) -> Request fails { TransportError } {
+    let path = "/v2/projects/{projectId}/regions/{region}/servers/{serverId}/backups/{backupId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#server_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{serverId}", escape(input.r#server_id))
+    if input.r#backup_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{backupId}", escape(input.r#backup_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetBackupError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit server_backup.getBackup (GET /v2/projects/{projectId}/regions/{region}/servers/{serverId}/backups/{backupId})
+pub fn r#get_backup(client: Client, input: GetBackupRequest) -> ModelBackup
+    needs { Transport } fails { GetBackupError } {
+    let req = match (try prepare_get_backup(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBackup>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v2/projects/{projectId}/regions/{region}/servers/{serverId}/backup-schedules/{backupScheduleId}
+pub struct GetBackupScheduleRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#server_id: str,
+    pub r#backup_schedule_id: str,
+}
+
+pub fn prepare_get_backup_schedule(input: GetBackupScheduleRequest) -> Request fails { TransportError } {
+    let path = "/v2/projects/{projectId}/regions/{region}/servers/{serverId}/backup-schedules/{backupScheduleId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#server_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{serverId}", escape(input.r#server_id))
+    if input.r#backup_schedule_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{backupScheduleId}", escape(input.r#backup_schedule_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetBackupScheduleError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit server_backup.getBackupSchedule (GET /v2/projects/{projectId}/regions/{region}/servers/{serverId}/backup-schedules/{backupScheduleId})
+pub fn r#get_backup_schedule(client: Client, input: GetBackupScheduleRequest) -> ModelBackupSchedule
+    needs { Transport } fails { GetBackupScheduleError } {
+    let req = match (try prepare_get_backup_schedule(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBackupSchedule>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v2/projects/{projectId}/regions/{region}/servers/{serverId}/service
+pub struct GetServiceResourceRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#server_id: str,
+}
+
+pub fn prepare_get_service_resource(input: GetServiceResourceRequest) -> Request fails { TransportError } {
+    let path = "/v2/projects/{projectId}/regions/{region}/servers/{serverId}/service"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#server_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{serverId}", escape(input.r#server_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetServiceResourceError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit server_backup.getServiceResource (GET /v2/projects/{projectId}/regions/{region}/servers/{serverId}/service)
+pub fn r#get_service_resource(client: Client, input: GetServiceResourceRequest) -> ModelGetBackupServiceResponse
+    needs { Transport } fails { GetServiceResourceError } {
+    let req = match (try prepare_get_service_resource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetBackupServiceResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v2/projects/{projectId}/backup-policies
+pub struct ListBackupPoliciesRequest {
+    pub r#project_id: str,
+}
+
+pub fn prepare_list_backup_policies(input: ListBackupPoliciesRequest) -> Request fails { TransportError } {
+    let path = "/v2/projects/{projectId}/backup-policies"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListBackupPoliciesError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit server_backup.listBackupPolicies (GET /v2/projects/{projectId}/backup-policies)
+pub fn r#list_backup_policies(client: Client, input: ListBackupPoliciesRequest) -> ModelGetBackupPoliciesResponse
+    needs { Transport } fails { ListBackupPoliciesError } {
+    let req = match (try prepare_list_backup_policies(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetBackupPoliciesResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v2/projects/{projectId}/regions/{region}/servers/{serverId}/backups
+pub struct ListBackupsRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#server_id: str,
+}
+
+pub fn prepare_list_backups(input: ListBackupsRequest) -> Request fails { TransportError } {
+    let path = "/v2/projects/{projectId}/regions/{region}/servers/{serverId}/backups"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#server_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{serverId}", escape(input.r#server_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListBackupsError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit server_backup.listBackups (GET /v2/projects/{projectId}/regions/{region}/servers/{serverId}/backups)
+pub fn r#list_backups(client: Client, input: ListBackupsRequest) -> ModelGetBackupsListResponse
+    needs { Transport } fails { ListBackupsError } {
+    let req = match (try prepare_list_backups(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetBackupsListResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v2/projects/{projectId}/regions/{region}/servers/{serverId}/backup-schedules
+pub struct ListBackupSchedulesRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#server_id: str,
+}
+
+pub fn prepare_list_backup_schedules(input: ListBackupSchedulesRequest) -> Request fails { TransportError } {
+    let path = "/v2/projects/{projectId}/regions/{region}/servers/{serverId}/backup-schedules"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#server_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{serverId}", escape(input.r#server_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListBackupSchedulesError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit server_backup.listBackupSchedules (GET /v2/projects/{projectId}/regions/{region}/servers/{serverId}/backup-schedules)
+pub fn r#list_backup_schedules(client: Client, input: ListBackupSchedulesRequest) -> ModelGetBackupSchedulesResponse
+    needs { Transport } fails { ListBackupSchedulesError } {
+    let req = match (try prepare_list_backup_schedules(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetBackupSchedulesResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v2/projects/{projectId}/regions/{region}/servers/{serverId}/backups/{backupId}/restore
+pub struct RestoreBackupRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#server_id: str,
+    pub r#backup_id: str,
+    pub r#start_server_after_restore: bool,
+    pub r#volume_ids: Option<Vec<str>> = .None,
+}
+
+pub fn prepare_restore_backup(input: RestoreBackupRequest) -> Request fails { TransportError } {
+    let path = "/v2/projects/{projectId}/regions/{region}/servers/{serverId}/backups/{backupId}/restore"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#server_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{serverId}", escape(input.r#server_id))
+    if input.r#backup_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{backupId}", escape(input.r#backup_id))
+    let body = "{"
+    add_member(mut body, "startServerAfterRestore", std.json.encode(input.r#start_server_after_restore))
+    if input.r#volume_ids is .Some(v) { add_member(mut body, "volumeIds", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum RestoreBackupError { BadRequest, NotFound, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit server_backup.restoreBackup (POST /v2/projects/{projectId}/regions/{region}/servers/{serverId}/backups/{backupId}/restore)
+pub fn r#restore_backup(client: Client, input: RestoreBackupRequest) -> ModelRestoreBackupResponse
+    needs { Transport } fails { RestoreBackupError } {
+    let req = match (try prepare_restore_backup(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelRestoreBackupResponse>("{}")? } else { std.json.decode<ModelRestoreBackupResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /v2/projects/{projectId}/regions/{region}/servers/{serverId}/backups/{backupId}/volume-backups/{volumeBackupId}/restore
+pub struct RestoreVolumeBackupRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#server_id: str,
+    pub r#backup_id: str,
+    pub r#volume_backup_id: str,
+    pub r#restore_volume_id: str,
+}
+
+pub fn prepare_restore_volume_backup(input: RestoreVolumeBackupRequest) -> Request fails { TransportError } {
+    let path = "/v2/projects/{projectId}/regions/{region}/servers/{serverId}/backups/{backupId}/volume-backups/{volumeBackupId}/restore"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#server_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{serverId}", escape(input.r#server_id))
+    if input.r#backup_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{backupId}", escape(input.r#backup_id))
+    if input.r#volume_backup_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{volumeBackupId}", escape(input.r#volume_backup_id))
+    let body = "{"
+    add_member(mut body, "restoreVolumeId", std.json.encode(input.r#restore_volume_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum RestoreVolumeBackupError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit server_backup.restoreVolumeBackup (POST /v2/projects/{projectId}/regions/{region}/servers/{serverId}/backups/{backupId}/volume-backups/{volumeBackupId}/restore)
+pub fn r#restore_volume_backup(client: Client, input: RestoreVolumeBackupRequest) -> ModelRestoreVolumeBackupResponse
+    needs { Transport } fails { RestoreVolumeBackupError } {
+    let req = match (try prepare_restore_volume_backup(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelRestoreVolumeBackupResponse>("{}")? } else { std.json.decode<ModelRestoreVolumeBackupResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /v2/projects/{projectId}/regions/{region}/servers/{serverId}/backup-schedules/{backupScheduleId}
+pub struct UpdateBackupScheduleRequest {
+    pub r#project_id: str,
+    pub r#region: str,
+    pub r#server_id: str,
+    pub r#backup_schedule_id: str,
+    pub r#backup_properties: Option<ModelBackupProperties> = .None,
+    pub r#enabled: bool,
+    pub r#name: str,
+    pub r#rrule: str,
+}
+
+pub fn prepare_update_backup_schedule(input: UpdateBackupScheduleRequest) -> Request fails { TransportError } {
+    let path = "/v2/projects/{projectId}/regions/{region}/servers/{serverId}/backup-schedules/{backupScheduleId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region.is_empty() { fail .InvalidRequest }
+    path = path.replace("{region}", escape(input.r#region))
+    if input.r#server_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{serverId}", escape(input.r#server_id))
+    if input.r#backup_schedule_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{backupScheduleId}", escape(input.r#backup_schedule_id))
+    let body = "{"
+    if input.r#backup_properties is .Some(v) { add_member(mut body, "backupProperties", std.json.encode(v)) }
+    add_member(mut body, "enabled", std.json.encode(input.r#enabled))
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    add_member(mut body, "rrule", std.json.encode(input.r#rrule))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateBackupScheduleError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit server_backup.updateBackupSchedule (PUT /v2/projects/{projectId}/regions/{region}/servers/{serverId}/backup-schedules/{backupScheduleId})
+pub fn r#update_backup_schedule(client: Client, input: UpdateBackupScheduleRequest) -> ModelBackupSchedule
+    needs { Transport } fails { UpdateBackupScheduleError } {
+    let req = match (try prepare_update_backup_schedule(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelBackupSchedule>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

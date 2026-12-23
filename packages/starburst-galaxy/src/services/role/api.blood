@@ -1,0 +1,588 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace starburst_galaxy.role
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelRole {
+    pub r#sync_token: str,
+    pub r#role_id: str,
+    pub r#role_name: str,
+    pub r#role_description: Option<str> = .None,
+    pub r#owning_role_id: Option<str> = .None,
+    pub r#directly_granted_roles: Vec<ModelRolegrant>,
+    pub r#all_roles: Vec<ModelRolegrant>,
+    pub r#created_on: str,
+    pub r#modified_on: str,
+}
+
+impl std.Json for ModelRole {
+    fn absent() -> ModelRole fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRole", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRole fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRole fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelRole {
+            r#sync_token: json_required<str>(bytes, offsets, depth, "syncToken", start)?,
+            r#role_id: json_required<str>(bytes, offsets, depth, "roleId", start)?,
+            r#role_name: json_required<str>(bytes, offsets, depth, "roleName", start)?,
+            r#role_description: json_optional<str>(bytes, offsets, depth, "roleDescription")?,
+            r#owning_role_id: json_optional<str>(bytes, offsets, depth, "owningRoleId")?,
+            r#directly_granted_roles: json_required<Vec<ModelRolegrant>>(bytes, offsets, depth, "directlyGrantedRoles", start)?,
+            r#all_roles: json_required<Vec<ModelRolegrant>>(bytes, offsets, depth, "allRoles", start)?,
+            r#created_on: json_required<str>(bytes, offsets, depth, "createdOn", start)?,
+            r#modified_on: json_required<str>(bytes, offsets, depth, "modifiedOn", start)?,
+        }
+    }
+    fn to_json(v: ModelRole, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#sync_token, "syncToken", mut out, mut at, mut comma)
+        json_write(v.r#role_id, "roleId", mut out, mut at, mut comma)
+        json_write(v.r#role_name, "roleName", mut out, mut at, mut comma)
+        json_write_some(v.r#role_description, "roleDescription", mut out, mut at, mut comma)
+        json_write_some(v.r#owning_role_id, "owningRoleId", mut out, mut at, mut comma)
+        json_write(v.r#directly_granted_roles, "directlyGrantedRoles", mut out, mut at, mut comma)
+        json_write(v.r#all_roles, "allRoles", mut out, mut at, mut comma)
+        json_write(v.r#created_on, "createdOn", mut out, mut at, mut comma)
+        json_write(v.r#modified_on, "modifiedOn", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelRolegrant {
+    pub r#role_name: str,
+    pub r#role_id: str,
+    pub r#principal: ModelPrincipal,
+    pub r#admin_option: bool,
+}
+
+impl std.Json for ModelRolegrant {
+    fn absent() -> ModelRolegrant fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRolegrant", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRolegrant fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRolegrant fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelRolegrant {
+            r#role_name: json_required<str>(bytes, offsets, depth, "roleName", start)?,
+            r#role_id: json_required<str>(bytes, offsets, depth, "roleId", start)?,
+            r#principal: json_required<ModelPrincipal>(bytes, offsets, depth, "principal", start)?,
+            r#admin_option: json_required<bool>(bytes, offsets, depth, "adminOption", start)?,
+        }
+    }
+    fn to_json(v: ModelRolegrant, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#role_name, "roleName", mut out, mut at, mut comma)
+        json_write(v.r#role_id, "roleId", mut out, mut at, mut comma)
+        json_write(v.r#principal, "principal", mut out, mut at, mut comma)
+        json_write(v.r#admin_option, "adminOption", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPrincipal {
+    pub r#id: str,
+    pub r#type: ModelPrincipalType,
+}
+
+impl std.Json for ModelPrincipal {
+    fn absent() -> ModelPrincipal fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPrincipal", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPrincipal fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPrincipal fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPrincipal {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#type: json_required<ModelPrincipalType>(bytes, offsets, depth, "type", start)?,
+        }
+    }
+    fn to_json(v: ModelPrincipal, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelPrincipalType {
+    User,
+    Role,
+    Group,
+    Unknown(str),
+}
+
+pub fn ModelPrincipalType.wire(value: ModelPrincipalType) -> str {
+    match value {
+        .User => "User",
+        .Role => "Role",
+        .Group => "Group",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPrincipalType {
+    fn to_json(value: ModelPrincipalType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPrincipalType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPrincipalType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPrincipalType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPrincipalType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "User" => .User,
+            "Role" => .Role,
+            "Group" => .Group,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelDeleteRoleResponse {
+}
+
+impl std.Json for ModelDeleteRoleResponse {
+    fn absent() -> ModelDeleteRoleResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteRoleResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteRoleResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteRoleResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteRoleResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteRoleResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPaginatedRolegrant {
+    pub r#next_page_token: Option<str> = .None,
+    pub r#result: Option<Vec<ModelRolegrant>> = .None,
+}
+
+impl std.Json for ModelPaginatedRolegrant {
+    fn absent() -> ModelPaginatedRolegrant fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPaginatedRolegrant", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPaginatedRolegrant fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPaginatedRolegrant fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPaginatedRolegrant {
+            r#next_page_token: json_optional<str>(bytes, offsets, depth, "nextPageToken")?,
+            r#result: json_optional<Vec<ModelRolegrant>>(bytes, offsets, depth, "result")?,
+        }
+    }
+    fn to_json(v: ModelPaginatedRolegrant, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#next_page_token, "nextPageToken", mut out, mut at, mut comma)
+        json_write_some(v.r#result, "result", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPaginatedRole {
+    pub r#next_page_token: Option<str> = .None,
+    pub r#result: Option<Vec<ModelRole>> = .None,
+}
+
+impl std.Json for ModelPaginatedRole {
+    fn absent() -> ModelPaginatedRole fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPaginatedRole", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPaginatedRole fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPaginatedRole fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPaginatedRole {
+            r#next_page_token: json_optional<str>(bytes, offsets, depth, "nextPageToken")?,
+            r#result: json_optional<Vec<ModelRole>>(bytes, offsets, depth, "result")?,
+        }
+    }
+    fn to_json(v: ModelPaginatedRole, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#next_page_token, "nextPageToken", mut out, mut at, mut comma)
+        json_write_some(v.r#result, "result", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateRoleGrantPatch {
+    pub r#role_name: Option<str> = .None,
+    pub r#role_id: Option<str> = .None,
+    pub r#admin_option: Option<bool> = .None,
+}
+
+impl std.Json for ModelUpdateRoleGrantPatch {
+    fn absent() -> ModelUpdateRoleGrantPatch fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateRoleGrantPatch", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateRoleGrantPatch fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateRoleGrantPatch fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateRoleGrantPatch {
+            r#role_name: json_optional<str>(bytes, offsets, depth, "roleName")?,
+            r#role_id: json_optional<str>(bytes, offsets, depth, "roleId")?,
+            r#admin_option: json_optional<bool>(bytes, offsets, depth, "adminOption")?,
+        }
+    }
+    fn to_json(v: ModelUpdateRoleGrantPatch, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#role_name, "roleName", mut out, mut at, mut comma)
+        json_write_some(v.r#role_id, "roleId", mut out, mut at, mut comma)
+        json_write_some(v.r#admin_option, "adminOption", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /public/api/v1/role
+pub struct CreateRoleRequest {
+    pub r#role_name: str,
+    pub r#role_description: Option<str> = .None,
+    pub r#grant_to_creating_role: bool,
+}
+
+pub fn prepare_create_role(input: CreateRoleRequest) -> Request {
+    let path = "/public/api/v1/role"
+    let body = "{"
+    add_member(mut body, "roleName", std.json.encode(input.r#role_name))
+    if input.r#role_description is .Some(v) { add_member(mut body, "roleDescription", std.json.encode(v)) }
+    add_member(mut body, "grantToCreatingRole", std.json.encode(input.r#grant_to_creating_role))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateRoleError { BadRequest, Forbidden, NotFound, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy role.createRole (POST /public/api/v1/role)
+pub fn r#create_role(client: Client, input: CreateRoleRequest) -> ModelRole
+    needs { Transport } fails { CreateRoleError } {
+    let req = prepare_create_role(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelRole>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /public/api/v1/role/{roleId}
+pub struct DeleteRoleRequest {
+    pub r#role_id: str,
+}
+
+pub fn prepare_delete_role(input: DeleteRoleRequest) -> Request fails { TransportError } {
+    let path = "/public/api/v1/role/{roleId}"
+    if input.r#role_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{roleId}", escape(input.r#role_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteRoleError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy role.deleteRole (DELETE /public/api/v1/role/{roleId})
+pub fn r#delete_role(client: Client, input: DeleteRoleRequest) -> ModelDeleteRoleResponse
+    needs { Transport } fails { DeleteRoleError } {
+    let req = match (try prepare_delete_role(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteRoleResponse>("{}")? } else { std.json.decode<ModelDeleteRoleResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /public/api/v1/role/{roleId}
+pub struct GetRoleRequest {
+    pub r#role_id: str,
+}
+
+pub fn prepare_get_role(input: GetRoleRequest) -> Request fails { TransportError } {
+    let path = "/public/api/v1/role/{roleId}"
+    if input.r#role_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{roleId}", escape(input.r#role_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetRoleError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy role.getRole (GET /public/api/v1/role/{roleId})
+pub fn r#get_role(client: Client, input: GetRoleRequest) -> ModelRole
+    needs { Transport } fails { GetRoleError } {
+    let req = match (try prepare_get_role(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelRole>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /public/api/v1/role/{roleId}/rolegrant
+pub struct ListRoleGrantsRequest {
+    pub r#role_id: str,
+    pub r#page_token: Option<str> = .None,
+    pub r#page_size: Option<i32> = .None,
+    pub r#type: Option<str> = .None,
+}
+
+pub fn prepare_list_role_grants(input: ListRoleGrantsRequest) -> Request fails { TransportError } {
+    let path = "/public/api/v1/role/{roleId}/rolegrant"
+    if input.r#role_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{roleId}", escape(input.r#role_id))
+    if input.r#page_token is .Some(v) { append_query_param(mut path, "pageToken", v) }
+    if input.r#page_size is .Some(v) { append_query_param(mut path, "pageSize", std.json.encode(v)) }
+    if input.r#type is .Some(v) { append_query_param(mut path, "type", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListRoleGrantsError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy role.listRoleGrants (GET /public/api/v1/role/{roleId}/rolegrant)
+pub fn r#list_role_grants(client: Client, input: ListRoleGrantsRequest) -> ModelPaginatedRolegrant
+    needs { Transport } fails { ListRoleGrantsError } {
+    let req = match (try prepare_list_role_grants(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPaginatedRolegrant>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /public/api/v1/role
+pub struct ListRolesRequest {
+    pub r#page_token: Option<str> = .None,
+    pub r#page_size: Option<i32> = .None,
+}
+
+pub fn prepare_list_roles(input: ListRolesRequest) -> Request {
+    let path = "/public/api/v1/role"
+    if input.r#page_token is .Some(v) { append_query_param(mut path, "pageToken", v) }
+    if input.r#page_size is .Some(v) { append_query_param(mut path, "pageSize", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListRolesError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy role.listRoles (GET /public/api/v1/role)
+pub fn r#list_roles(client: Client, input: ListRolesRequest) -> ModelPaginatedRole
+    needs { Transport } fails { ListRolesError } {
+    let req = prepare_list_roles(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPaginatedRole>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /public/api/v1/role/{roleId}
+pub struct UpdateRoleRequest {
+    pub r#role_id: str,
+    pub r#role_name: Option<str> = .None,
+    pub r#role_description: Option<str> = .None,
+    pub r#owning_role_id: Option<str> = .None,
+    pub r#directly_granted_roles: Option<Vec<ModelUpdateRoleGrantPatch>> = .None,
+}
+
+pub fn prepare_update_role(input: UpdateRoleRequest) -> Request fails { TransportError } {
+    let path = "/public/api/v1/role/{roleId}"
+    if input.r#role_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{roleId}", escape(input.r#role_id))
+    let body = "{"
+    if input.r#role_name is .Some(v) { add_member(mut body, "roleName", std.json.encode(v)) }
+    if input.r#role_description is .Some(v) { add_member(mut body, "roleDescription", std.json.encode(v)) }
+    if input.r#owning_role_id is .Some(v) { add_member(mut body, "owningRoleId", std.json.encode(v)) }
+    if input.r#directly_granted_roles is .Some(v) { add_member(mut body, "directlyGrantedRoles", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateRoleError { BadRequest, Forbidden, NotFound, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy role.updateRole (PATCH /public/api/v1/role/{roleId})
+pub fn r#update_role(client: Client, input: UpdateRoleRequest) -> ModelRole
+    needs { Transport } fails { UpdateRoleError } {
+    let req = match (try prepare_update_role(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelRole>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

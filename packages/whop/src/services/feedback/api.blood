@@ -1,0 +1,231 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace whop.feedback
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCreateFeedbackSubmissionRequestSource {
+    McpReportFeedback,
+    McpAskQuestion,
+    CliReportFeedback,
+    CliAskQuestion,
+    AiChatReportFeedback,
+    AiChatAskQuestion,
+    ApiReportFeedback,
+    ApiAskQuestion,
+    IosReportFeedback,
+    AndroidReportFeedback,
+    Unknown(str),
+}
+
+pub fn ModelCreateFeedbackSubmissionRequestSource.wire(value: ModelCreateFeedbackSubmissionRequestSource) -> str {
+    match value {
+        .McpReportFeedback => "mcp_report_feedback",
+        .McpAskQuestion => "mcp_ask_question",
+        .CliReportFeedback => "cli_report_feedback",
+        .CliAskQuestion => "cli_ask_question",
+        .AiChatReportFeedback => "ai_chat_report_feedback",
+        .AiChatAskQuestion => "ai_chat_ask_question",
+        .ApiReportFeedback => "api_report_feedback",
+        .ApiAskQuestion => "api_ask_question",
+        .IosReportFeedback => "ios_report_feedback",
+        .AndroidReportFeedback => "android_report_feedback",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCreateFeedbackSubmissionRequestSource {
+    fn to_json(value: ModelCreateFeedbackSubmissionRequestSource, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateFeedbackSubmissionRequestSource fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCreateFeedbackSubmissionRequestSource fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateFeedbackSubmissionRequestSource", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateFeedbackSubmissionRequestSource fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "mcp_report_feedback" => .McpReportFeedback,
+            "mcp_ask_question" => .McpAskQuestion,
+            "cli_report_feedback" => .CliReportFeedback,
+            "cli_ask_question" => .CliAskQuestion,
+            "ai_chat_report_feedback" => .AiChatReportFeedback,
+            "ai_chat_ask_question" => .AiChatAskQuestion,
+            "api_report_feedback" => .ApiReportFeedback,
+            "api_ask_question" => .ApiAskQuestion,
+            "ios_report_feedback" => .IosReportFeedback,
+            "android_report_feedback" => .AndroidReportFeedback,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCreateFeedbackSubmissionResponse {
+    pub r#created_at: str,
+    pub r#id: str,
+}
+
+impl std.Json for ModelCreateFeedbackSubmissionResponse {
+    fn absent() -> ModelCreateFeedbackSubmissionResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateFeedbackSubmissionResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateFeedbackSubmissionResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateFeedbackSubmissionResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateFeedbackSubmissionResponse {
+            r#created_at: json_required<str>(bytes, offsets, depth, "created_at", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+        }
+    }
+    fn to_json(v: ModelCreateFeedbackSubmissionResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /feedback_submissions
+pub struct CreateFeedbackSubmissionRequest {
+    pub r#account_id: Option<str> = .None,
+    pub r#app_version: Option<str> = .None,
+    pub r#content: str,
+    pub r#device: Option<str> = .None,
+    pub r#os_version: Option<str> = .None,
+    pub r#source: ModelCreateFeedbackSubmissionRequestSource,
+    pub r#idempotency_key: Option<str> = .None,
+}
+
+pub fn prepare_create_feedback_submission(input: CreateFeedbackSubmissionRequest) -> Request {
+    let path = "/feedback_submissions"
+    let headers: Vec<Header> = []
+    if input.r#idempotency_key is .Some(v) { headers.push(Header { name: "Idempotency-Key", value: v.clone() }) }
+    let body = "{"
+    if input.r#account_id is .Some(v) { add_member(mut body, "account_id", std.json.encode(v)) }
+    if input.r#app_version is .Some(v) { add_member(mut body, "app_version", std.json.encode(v)) }
+    add_member(mut body, "content", std.json.encode(input.r#content))
+    if input.r#device is .Some(v) { add_member(mut body, "device", std.json.encode(v)) }
+    if input.r#os_version is .Some(v) { add_member(mut body, "os_version", std.json.encode(v)) }
+    add_member(mut body, "source", std.json.encode(input.r#source))
+    body.push("}")
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum CreateFeedbackSubmissionError { BadRequest, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// whop feedback.createFeedbackSubmission (POST /feedback_submissions)
+pub fn r#create_feedback_submission(client: Client, input: CreateFeedbackSubmissionRequest) -> ModelCreateFeedbackSubmissionResponse
+    needs { Transport } fails { CreateFeedbackSubmissionError } {
+    let req = prepare_create_feedback_submission(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCreateFeedbackSubmissionResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

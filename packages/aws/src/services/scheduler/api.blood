@@ -1,0 +1,2021 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace aws.scheduler
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelScheduleState {
+    Enabled,
+    Disabled,
+    Unknown(str),
+}
+
+pub fn ModelScheduleState.wire(value: ModelScheduleState) -> str {
+    match value {
+        .Enabled => "ENABLED",
+        .Disabled => "DISABLED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelScheduleState {
+    fn to_json(value: ModelScheduleState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelScheduleState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelScheduleState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelScheduleState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelScheduleState fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "ENABLED" => .Enabled,
+            "DISABLED" => .Disabled,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelTarget {
+    pub r#arn: str,
+    pub r#role_arn: str,
+    pub r#dead_letter_config: Option<ModelDeadLetterConfig> = .None,
+    pub r#retry_policy: Option<ModelRetryPolicy> = .None,
+    pub r#input: Option<str> = .None,
+    pub r#ecs_parameters: Option<ModelEcsParameters> = .None,
+    pub r#event_bridge_parameters: Option<ModelEventBridgeParameters> = .None,
+    pub r#event_bridge_put_events_v2_parameters: Option<ModelEventBridgePutEventsV2Parameters> = .None,
+    pub r#event_bridge_put_raw_events_parameters: Option<ModelEventBridgePutRawEventsParameters> = .None,
+    pub r#kinesis_parameters: Option<ModelKinesisParameters> = .None,
+    pub r#sage_maker_pipeline_parameters: Option<ModelSageMakerPipelineParameters> = .None,
+    pub r#sqs_parameters: Option<ModelSqsParameters> = .None,
+}
+
+impl std.Json for ModelTarget {
+    fn absent() -> ModelTarget fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTarget", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTarget fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTarget fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTarget {
+            r#arn: json_required<str>(bytes, offsets, depth, "Arn", start)?,
+            r#role_arn: json_required<str>(bytes, offsets, depth, "RoleArn", start)?,
+            r#dead_letter_config: json_optional<ModelDeadLetterConfig>(bytes, offsets, depth, "DeadLetterConfig")?,
+            r#retry_policy: json_optional<ModelRetryPolicy>(bytes, offsets, depth, "RetryPolicy")?,
+            r#input: json_optional<str>(bytes, offsets, depth, "Input")?,
+            r#ecs_parameters: json_optional<ModelEcsParameters>(bytes, offsets, depth, "EcsParameters")?,
+            r#event_bridge_parameters: json_optional<ModelEventBridgeParameters>(bytes, offsets, depth, "EventBridgeParameters")?,
+            r#event_bridge_put_events_v2_parameters: json_optional<ModelEventBridgePutEventsV2Parameters>(bytes, offsets, depth, "EventBridgePutEventsV2Parameters")?,
+            r#event_bridge_put_raw_events_parameters: json_optional<ModelEventBridgePutRawEventsParameters>(bytes, offsets, depth, "EventBridgePutRawEventsParameters")?,
+            r#kinesis_parameters: json_optional<ModelKinesisParameters>(bytes, offsets, depth, "KinesisParameters")?,
+            r#sage_maker_pipeline_parameters: json_optional<ModelSageMakerPipelineParameters>(bytes, offsets, depth, "SageMakerPipelineParameters")?,
+            r#sqs_parameters: json_optional<ModelSqsParameters>(bytes, offsets, depth, "SqsParameters")?,
+        }
+    }
+    fn to_json(v: ModelTarget, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write(v.r#role_arn, "RoleArn", mut out, mut at, mut comma)
+        json_write_some(v.r#dead_letter_config, "DeadLetterConfig", mut out, mut at, mut comma)
+        json_write_some(v.r#retry_policy, "RetryPolicy", mut out, mut at, mut comma)
+        json_write_some(v.r#input, "Input", mut out, mut at, mut comma)
+        json_write_some(v.r#ecs_parameters, "EcsParameters", mut out, mut at, mut comma)
+        json_write_some(v.r#event_bridge_parameters, "EventBridgeParameters", mut out, mut at, mut comma)
+        json_write_some(v.r#event_bridge_put_events_v2_parameters, "EventBridgePutEventsV2Parameters", mut out, mut at, mut comma)
+        json_write_some(v.r#event_bridge_put_raw_events_parameters, "EventBridgePutRawEventsParameters", mut out, mut at, mut comma)
+        json_write_some(v.r#kinesis_parameters, "KinesisParameters", mut out, mut at, mut comma)
+        json_write_some(v.r#sage_maker_pipeline_parameters, "SageMakerPipelineParameters", mut out, mut at, mut comma)
+        json_write_some(v.r#sqs_parameters, "SqsParameters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeadLetterConfig {
+    pub r#arn: Option<str> = .None,
+}
+
+impl std.Json for ModelDeadLetterConfig {
+    fn absent() -> ModelDeadLetterConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeadLetterConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeadLetterConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeadLetterConfig fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDeadLetterConfig {
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+        }
+    }
+    fn to_json(v: ModelDeadLetterConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelRetryPolicy {
+    pub r#maximum_event_age_in_seconds: Option<i32> = .None,
+    pub r#maximum_retry_attempts: Option<i32> = .None,
+}
+
+impl std.Json for ModelRetryPolicy {
+    fn absent() -> ModelRetryPolicy fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRetryPolicy", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRetryPolicy fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRetryPolicy fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelRetryPolicy {
+            r#maximum_event_age_in_seconds: json_optional<i32>(bytes, offsets, depth, "MaximumEventAgeInSeconds")?,
+            r#maximum_retry_attempts: json_optional<i32>(bytes, offsets, depth, "MaximumRetryAttempts")?,
+        }
+    }
+    fn to_json(v: ModelRetryPolicy, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#maximum_event_age_in_seconds, "MaximumEventAgeInSeconds", mut out, mut at, mut comma)
+        json_write_some(v.r#maximum_retry_attempts, "MaximumRetryAttempts", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEcsParameters {
+    pub r#task_definition_arn: str,
+    pub r#task_count: Option<i32> = .None,
+    pub r#launch_type: Option<ModelLaunchType> = .None,
+    pub r#network_configuration: Option<ModelNetworkConfiguration> = .None,
+    pub r#platform_version: Option<str> = .None,
+    pub r#group: Option<str> = .None,
+    pub r#capacity_provider_strategy: Option<Vec<ModelCapacityProviderStrategyItem>> = .None,
+    pub r#enable_ecs_managed_tags: Option<bool> = .None,
+    pub r#enable_execute_command: Option<bool> = .None,
+    pub r#placement_constraints: Option<Vec<ModelPlacementConstraint>> = .None,
+    pub r#placement_strategy: Option<Vec<ModelPlacementStrategy>> = .None,
+    pub r#propagate_tags: Option<ModelPropagateTags> = .None,
+    pub r#reference_id: Option<str> = .None,
+    pub r#tags: Option<Vec<Map<str, str>>> = .None,
+}
+
+impl std.Json for ModelEcsParameters {
+    fn absent() -> ModelEcsParameters fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEcsParameters", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEcsParameters fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEcsParameters fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEcsParameters {
+            r#task_definition_arn: json_required<str>(bytes, offsets, depth, "TaskDefinitionArn", start)?,
+            r#task_count: json_optional<i32>(bytes, offsets, depth, "TaskCount")?,
+            r#launch_type: json_optional<ModelLaunchType>(bytes, offsets, depth, "LaunchType")?,
+            r#network_configuration: json_optional<ModelNetworkConfiguration>(bytes, offsets, depth, "NetworkConfiguration")?,
+            r#platform_version: json_optional<str>(bytes, offsets, depth, "PlatformVersion")?,
+            r#group: json_optional<str>(bytes, offsets, depth, "Group")?,
+            r#capacity_provider_strategy: json_optional<Vec<ModelCapacityProviderStrategyItem>>(bytes, offsets, depth, "CapacityProviderStrategy")?,
+            r#enable_ecs_managed_tags: json_optional<bool>(bytes, offsets, depth, "EnableECSManagedTags")?,
+            r#enable_execute_command: json_optional<bool>(bytes, offsets, depth, "EnableExecuteCommand")?,
+            r#placement_constraints: json_optional<Vec<ModelPlacementConstraint>>(bytes, offsets, depth, "PlacementConstraints")?,
+            r#placement_strategy: json_optional<Vec<ModelPlacementStrategy>>(bytes, offsets, depth, "PlacementStrategy")?,
+            r#propagate_tags: json_optional<ModelPropagateTags>(bytes, offsets, depth, "PropagateTags")?,
+            r#reference_id: json_optional<str>(bytes, offsets, depth, "ReferenceId")?,
+            r#tags: json_optional<Vec<Map<str, str>>>(bytes, offsets, depth, "Tags")?,
+        }
+    }
+    fn to_json(v: ModelEcsParameters, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#task_definition_arn, "TaskDefinitionArn", mut out, mut at, mut comma)
+        json_write_some(v.r#task_count, "TaskCount", mut out, mut at, mut comma)
+        json_write_some(v.r#launch_type, "LaunchType", mut out, mut at, mut comma)
+        json_write_some(v.r#network_configuration, "NetworkConfiguration", mut out, mut at, mut comma)
+        json_write_some(v.r#platform_version, "PlatformVersion", mut out, mut at, mut comma)
+        json_write_some(v.r#group, "Group", mut out, mut at, mut comma)
+        json_write_some(v.r#capacity_provider_strategy, "CapacityProviderStrategy", mut out, mut at, mut comma)
+        json_write_some(v.r#enable_ecs_managed_tags, "EnableECSManagedTags", mut out, mut at, mut comma)
+        json_write_some(v.r#enable_execute_command, "EnableExecuteCommand", mut out, mut at, mut comma)
+        json_write_some(v.r#placement_constraints, "PlacementConstraints", mut out, mut at, mut comma)
+        json_write_some(v.r#placement_strategy, "PlacementStrategy", mut out, mut at, mut comma)
+        json_write_some(v.r#propagate_tags, "PropagateTags", mut out, mut at, mut comma)
+        json_write_some(v.r#reference_id, "ReferenceId", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "Tags", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelLaunchType {
+    Ec2,
+    Fargate,
+    External,
+    Unknown(str),
+}
+
+pub fn ModelLaunchType.wire(value: ModelLaunchType) -> str {
+    match value {
+        .Ec2 => "EC2",
+        .Fargate => "FARGATE",
+        .External => "EXTERNAL",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelLaunchType {
+    fn to_json(value: ModelLaunchType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelLaunchType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelLaunchType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelLaunchType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelLaunchType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "EC2" => .Ec2,
+            "FARGATE" => .Fargate,
+            "EXTERNAL" => .External,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelNetworkConfiguration {
+    pub r#awsvpc_configuration: Option<ModelAwsVpcConfiguration> = .None,
+}
+
+impl std.Json for ModelNetworkConfiguration {
+    fn absent() -> ModelNetworkConfiguration fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNetworkConfiguration", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNetworkConfiguration fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNetworkConfiguration fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNetworkConfiguration {
+            r#awsvpc_configuration: json_optional<ModelAwsVpcConfiguration>(bytes, offsets, depth, "awsvpcConfiguration")?,
+        }
+    }
+    fn to_json(v: ModelNetworkConfiguration, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#awsvpc_configuration, "awsvpcConfiguration", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAwsVpcConfiguration {
+    pub r#subnets: Vec<str>,
+    pub r#security_groups: Option<Vec<str>> = .None,
+    pub r#assign_public_ip: Option<ModelAssignPublicIp> = .None,
+}
+
+impl std.Json for ModelAwsVpcConfiguration {
+    fn absent() -> ModelAwsVpcConfiguration fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAwsVpcConfiguration", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAwsVpcConfiguration fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAwsVpcConfiguration fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAwsVpcConfiguration {
+            r#subnets: json_required<Vec<str>>(bytes, offsets, depth, "Subnets", start)?,
+            r#security_groups: json_optional<Vec<str>>(bytes, offsets, depth, "SecurityGroups")?,
+            r#assign_public_ip: json_optional<ModelAssignPublicIp>(bytes, offsets, depth, "AssignPublicIp")?,
+        }
+    }
+    fn to_json(v: ModelAwsVpcConfiguration, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#subnets, "Subnets", mut out, mut at, mut comma)
+        json_write_some(v.r#security_groups, "SecurityGroups", mut out, mut at, mut comma)
+        json_write_some(v.r#assign_public_ip, "AssignPublicIp", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelAssignPublicIp {
+    Enabled,
+    Disabled,
+    Unknown(str),
+}
+
+pub fn ModelAssignPublicIp.wire(value: ModelAssignPublicIp) -> str {
+    match value {
+        .Enabled => "ENABLED",
+        .Disabled => "DISABLED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelAssignPublicIp {
+    fn to_json(value: ModelAssignPublicIp, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAssignPublicIp fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelAssignPublicIp fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAssignPublicIp", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAssignPublicIp fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "ENABLED" => .Enabled,
+            "DISABLED" => .Disabled,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCapacityProviderStrategyItem {
+    pub r#capacity_provider: str,
+    pub r#weight: Option<i32> = .None,
+    pub r#base: Option<i32> = .None,
+}
+
+impl std.Json for ModelCapacityProviderStrategyItem {
+    fn absent() -> ModelCapacityProviderStrategyItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCapacityProviderStrategyItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCapacityProviderStrategyItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCapacityProviderStrategyItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCapacityProviderStrategyItem {
+            r#capacity_provider: json_required<str>(bytes, offsets, depth, "capacityProvider", start)?,
+            r#weight: json_optional<i32>(bytes, offsets, depth, "weight")?,
+            r#base: json_optional<i32>(bytes, offsets, depth, "base")?,
+        }
+    }
+    fn to_json(v: ModelCapacityProviderStrategyItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#capacity_provider, "capacityProvider", mut out, mut at, mut comma)
+        json_write_some(v.r#weight, "weight", mut out, mut at, mut comma)
+        json_write_some(v.r#base, "base", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPlacementConstraint {
+    pub r#type: Option<ModelPlacementConstraintType> = .None,
+    pub r#expression: Option<str> = .None,
+}
+
+impl std.Json for ModelPlacementConstraint {
+    fn absent() -> ModelPlacementConstraint fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPlacementConstraint", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPlacementConstraint fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPlacementConstraint fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPlacementConstraint {
+            r#type: json_optional<ModelPlacementConstraintType>(bytes, offsets, depth, "type")?,
+            r#expression: json_optional<str>(bytes, offsets, depth, "expression")?,
+        }
+    }
+    fn to_json(v: ModelPlacementConstraint, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#type, "type", mut out, mut at, mut comma)
+        json_write_some(v.r#expression, "expression", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelPlacementConstraintType {
+    DistinctInstance,
+    MemberOf,
+    Unknown(str),
+}
+
+pub fn ModelPlacementConstraintType.wire(value: ModelPlacementConstraintType) -> str {
+    match value {
+        .DistinctInstance => "distinctInstance",
+        .MemberOf => "memberOf",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPlacementConstraintType {
+    fn to_json(value: ModelPlacementConstraintType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPlacementConstraintType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPlacementConstraintType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPlacementConstraintType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPlacementConstraintType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "distinctInstance" => .DistinctInstance,
+            "memberOf" => .MemberOf,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelPlacementStrategy {
+    pub r#type: Option<ModelPlacementStrategyType> = .None,
+    pub r#field: Option<str> = .None,
+}
+
+impl std.Json for ModelPlacementStrategy {
+    fn absent() -> ModelPlacementStrategy fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPlacementStrategy", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPlacementStrategy fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPlacementStrategy fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPlacementStrategy {
+            r#type: json_optional<ModelPlacementStrategyType>(bytes, offsets, depth, "type")?,
+            r#field: json_optional<str>(bytes, offsets, depth, "field")?,
+        }
+    }
+    fn to_json(v: ModelPlacementStrategy, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#type, "type", mut out, mut at, mut comma)
+        json_write_some(v.r#field, "field", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelPlacementStrategyType {
+    Random,
+    Spread,
+    Binpack,
+    Unknown(str),
+}
+
+pub fn ModelPlacementStrategyType.wire(value: ModelPlacementStrategyType) -> str {
+    match value {
+        .Random => "random",
+        .Spread => "spread",
+        .Binpack => "binpack",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPlacementStrategyType {
+    fn to_json(value: ModelPlacementStrategyType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPlacementStrategyType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPlacementStrategyType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPlacementStrategyType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPlacementStrategyType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "random" => .Random,
+            "spread" => .Spread,
+            "binpack" => .Binpack,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelPropagateTags {
+    TaskDefinition,
+    Unknown(str),
+}
+
+pub fn ModelPropagateTags.wire(value: ModelPropagateTags) -> str {
+    match value {
+        .TaskDefinition => "TASK_DEFINITION",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPropagateTags {
+    fn to_json(value: ModelPropagateTags, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPropagateTags fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPropagateTags fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPropagateTags", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPropagateTags fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "TASK_DEFINITION" => .TaskDefinition,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelEventBridgeParameters {
+    pub r#detail_type: str,
+    pub r#source: str,
+}
+
+impl std.Json for ModelEventBridgeParameters {
+    fn absent() -> ModelEventBridgeParameters fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEventBridgeParameters", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEventBridgeParameters fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEventBridgeParameters fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEventBridgeParameters {
+            r#detail_type: json_required<str>(bytes, offsets, depth, "DetailType", start)?,
+            r#source: json_required<str>(bytes, offsets, depth, "Source", start)?,
+        }
+    }
+    fn to_json(v: ModelEventBridgeParameters, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#detail_type, "DetailType", mut out, mut at, mut comma)
+        json_write(v.r#source, "Source", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEventBridgePutEventsV2Parameters {
+    pub r#detail_type: str,
+    pub r#source: str,
+}
+
+impl std.Json for ModelEventBridgePutEventsV2Parameters {
+    fn absent() -> ModelEventBridgePutEventsV2Parameters fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEventBridgePutEventsV2Parameters", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEventBridgePutEventsV2Parameters fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEventBridgePutEventsV2Parameters fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEventBridgePutEventsV2Parameters {
+            r#detail_type: json_required<str>(bytes, offsets, depth, "DetailType", start)?,
+            r#source: json_required<str>(bytes, offsets, depth, "Source", start)?,
+        }
+    }
+    fn to_json(v: ModelEventBridgePutEventsV2Parameters, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#detail_type, "DetailType", mut out, mut at, mut comma)
+        json_write(v.r#source, "Source", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEventBridgePutRawEventsParameters {
+    pub r#metadata: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelEventBridgePutRawEventsParameters {
+    fn absent() -> ModelEventBridgePutRawEventsParameters fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEventBridgePutRawEventsParameters", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEventBridgePutRawEventsParameters fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEventBridgePutRawEventsParameters fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEventBridgePutRawEventsParameters {
+            r#metadata: json_optional<Map<str, str>>(bytes, offsets, depth, "Metadata")?,
+        }
+    }
+    fn to_json(v: ModelEventBridgePutRawEventsParameters, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#metadata, "Metadata", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelKinesisParameters {
+    pub r#partition_key: str,
+}
+
+impl std.Json for ModelKinesisParameters {
+    fn absent() -> ModelKinesisParameters fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelKinesisParameters", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelKinesisParameters fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelKinesisParameters fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelKinesisParameters {
+            r#partition_key: json_required<str>(bytes, offsets, depth, "PartitionKey", start)?,
+        }
+    }
+    fn to_json(v: ModelKinesisParameters, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#partition_key, "PartitionKey", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSageMakerPipelineParameters {
+    pub r#pipeline_parameter_list: Option<Vec<ModelSageMakerPipelineParameter>> = .None,
+}
+
+impl std.Json for ModelSageMakerPipelineParameters {
+    fn absent() -> ModelSageMakerPipelineParameters fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSageMakerPipelineParameters", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSageMakerPipelineParameters fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSageMakerPipelineParameters fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSageMakerPipelineParameters {
+            r#pipeline_parameter_list: json_optional<Vec<ModelSageMakerPipelineParameter>>(bytes, offsets, depth, "PipelineParameterList")?,
+        }
+    }
+    fn to_json(v: ModelSageMakerPipelineParameters, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#pipeline_parameter_list, "PipelineParameterList", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSageMakerPipelineParameter {
+    pub r#name: str,
+    pub r#value: str,
+}
+
+impl std.Json for ModelSageMakerPipelineParameter {
+    fn absent() -> ModelSageMakerPipelineParameter fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSageMakerPipelineParameter", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSageMakerPipelineParameter fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSageMakerPipelineParameter fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSageMakerPipelineParameter {
+            r#name: json_required<str>(bytes, offsets, depth, "Name", start)?,
+            r#value: json_required<str>(bytes, offsets, depth, "Value", start)?,
+        }
+    }
+    fn to_json(v: ModelSageMakerPipelineParameter, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#name, "Name", mut out, mut at, mut comma)
+        json_write(v.r#value, "Value", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSqsParameters {
+    pub r#message_group_id: Option<str> = .None,
+}
+
+impl std.Json for ModelSqsParameters {
+    fn absent() -> ModelSqsParameters fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSqsParameters", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSqsParameters fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSqsParameters fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSqsParameters {
+            r#message_group_id: json_optional<str>(bytes, offsets, depth, "MessageGroupId")?,
+        }
+    }
+    fn to_json(v: ModelSqsParameters, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#message_group_id, "MessageGroupId", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelFlexibleTimeWindow {
+    pub r#mode: ModelFlexibleTimeWindowMode,
+    pub r#maximum_window_in_minutes: Option<i32> = .None,
+}
+
+impl std.Json for ModelFlexibleTimeWindow {
+    fn absent() -> ModelFlexibleTimeWindow fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelFlexibleTimeWindow", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelFlexibleTimeWindow fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelFlexibleTimeWindow fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelFlexibleTimeWindow {
+            r#mode: json_required<ModelFlexibleTimeWindowMode>(bytes, offsets, depth, "Mode", start)?,
+            r#maximum_window_in_minutes: json_optional<i32>(bytes, offsets, depth, "MaximumWindowInMinutes")?,
+        }
+    }
+    fn to_json(v: ModelFlexibleTimeWindow, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#mode, "Mode", mut out, mut at, mut comma)
+        json_write_some(v.r#maximum_window_in_minutes, "MaximumWindowInMinutes", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelFlexibleTimeWindowMode {
+    Off,
+    Flexible,
+    Unknown(str),
+}
+
+pub fn ModelFlexibleTimeWindowMode.wire(value: ModelFlexibleTimeWindowMode) -> str {
+    match value {
+        .Off => "OFF",
+        .Flexible => "FLEXIBLE",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelFlexibleTimeWindowMode {
+    fn to_json(value: ModelFlexibleTimeWindowMode, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelFlexibleTimeWindowMode fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelFlexibleTimeWindowMode fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelFlexibleTimeWindowMode", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelFlexibleTimeWindowMode fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "OFF" => .Off,
+            "FLEXIBLE" => .Flexible,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelActionAfterCompletion {
+    None,
+    Delete,
+    Unknown(str),
+}
+
+pub fn ModelActionAfterCompletion.wire(value: ModelActionAfterCompletion) -> str {
+    match value {
+        .None => "NONE",
+        .Delete => "DELETE",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelActionAfterCompletion {
+    fn to_json(value: ModelActionAfterCompletion, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelActionAfterCompletion fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelActionAfterCompletion fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelActionAfterCompletion", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelActionAfterCompletion fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "NONE" => .None,
+            "DELETE" => .Delete,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCreateScheduleOutput {
+    pub r#schedule_arn: str,
+}
+
+impl std.Json for ModelCreateScheduleOutput {
+    fn absent() -> ModelCreateScheduleOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateScheduleOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateScheduleOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateScheduleOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateScheduleOutput {
+            r#schedule_arn: json_required<str>(bytes, offsets, depth, "ScheduleArn", start)?,
+        }
+    }
+    fn to_json(v: ModelCreateScheduleOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#schedule_arn, "ScheduleArn", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTag {
+    pub r#key: str,
+    pub r#value: str,
+}
+
+impl std.Json for ModelTag {
+    fn absent() -> ModelTag fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTag", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTag fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTag fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTag {
+            r#key: json_required<str>(bytes, offsets, depth, "Key", start)?,
+            r#value: json_required<str>(bytes, offsets, depth, "Value", start)?,
+        }
+    }
+    fn to_json(v: ModelTag, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#key, "Key", mut out, mut at, mut comma)
+        json_write(v.r#value, "Value", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCreateScheduleGroupOutput {
+    pub r#schedule_group_arn: str,
+}
+
+impl std.Json for ModelCreateScheduleGroupOutput {
+    fn absent() -> ModelCreateScheduleGroupOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateScheduleGroupOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateScheduleGroupOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateScheduleGroupOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateScheduleGroupOutput {
+            r#schedule_group_arn: json_required<str>(bytes, offsets, depth, "ScheduleGroupArn", start)?,
+        }
+    }
+    fn to_json(v: ModelCreateScheduleGroupOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#schedule_group_arn, "ScheduleGroupArn", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteScheduleOutput {
+}
+
+impl std.Json for ModelDeleteScheduleOutput {
+    fn absent() -> ModelDeleteScheduleOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteScheduleOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteScheduleOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteScheduleOutput fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteScheduleOutput {
+        }
+    }
+    fn to_json(v: ModelDeleteScheduleOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteScheduleGroupOutput {
+}
+
+impl std.Json for ModelDeleteScheduleGroupOutput {
+    fn absent() -> ModelDeleteScheduleGroupOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteScheduleGroupOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteScheduleGroupOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteScheduleGroupOutput fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteScheduleGroupOutput {
+        }
+    }
+    fn to_json(v: ModelDeleteScheduleGroupOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetScheduleOutput {
+    pub r#arn: Option<str> = .None,
+    pub r#group_name: Option<str> = .None,
+    pub r#name: Option<str> = .None,
+    pub r#schedule_expression: Option<str> = .None,
+    pub r#start_date: Option<AwsTimestamp> = .None,
+    pub r#end_date: Option<AwsTimestamp> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#schedule_expression_timezone: Option<str> = .None,
+    pub r#state: Option<ModelScheduleState> = .None,
+    pub r#creation_date: Option<AwsTimestamp> = .None,
+    pub r#last_modification_date: Option<AwsTimestamp> = .None,
+    pub r#kms_key_arn: Option<str> = .None,
+    pub r#target: Option<ModelTarget> = .None,
+    pub r#flexible_time_window: Option<ModelFlexibleTimeWindow> = .None,
+    pub r#action_after_completion: Option<ModelActionAfterCompletion> = .None,
+}
+
+impl std.Json for ModelGetScheduleOutput {
+    fn absent() -> ModelGetScheduleOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetScheduleOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetScheduleOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetScheduleOutput fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetScheduleOutput {
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+            r#group_name: json_optional<str>(bytes, offsets, depth, "GroupName")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "Name")?,
+            r#schedule_expression: json_optional<str>(bytes, offsets, depth, "ScheduleExpression")?,
+            r#start_date: json_optional<AwsTimestamp>(bytes, offsets, depth, "StartDate")?,
+            r#end_date: json_optional<AwsTimestamp>(bytes, offsets, depth, "EndDate")?,
+            r#description: json_optional<str>(bytes, offsets, depth, "Description")?,
+            r#schedule_expression_timezone: json_optional<str>(bytes, offsets, depth, "ScheduleExpressionTimezone")?,
+            r#state: json_optional<ModelScheduleState>(bytes, offsets, depth, "State")?,
+            r#creation_date: json_optional<AwsTimestamp>(bytes, offsets, depth, "CreationDate")?,
+            r#last_modification_date: json_optional<AwsTimestamp>(bytes, offsets, depth, "LastModificationDate")?,
+            r#kms_key_arn: json_optional<str>(bytes, offsets, depth, "KmsKeyArn")?,
+            r#target: json_optional<ModelTarget>(bytes, offsets, depth, "Target")?,
+            r#flexible_time_window: json_optional<ModelFlexibleTimeWindow>(bytes, offsets, depth, "FlexibleTimeWindow")?,
+            r#action_after_completion: json_optional<ModelActionAfterCompletion>(bytes, offsets, depth, "ActionAfterCompletion")?,
+        }
+    }
+    fn to_json(v: ModelGetScheduleOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write_some(v.r#group_name, "GroupName", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "Name", mut out, mut at, mut comma)
+        json_write_some(v.r#schedule_expression, "ScheduleExpression", mut out, mut at, mut comma)
+        json_write_some(v.r#start_date, "StartDate", mut out, mut at, mut comma)
+        json_write_some(v.r#end_date, "EndDate", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "Description", mut out, mut at, mut comma)
+        json_write_some(v.r#schedule_expression_timezone, "ScheduleExpressionTimezone", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "State", mut out, mut at, mut comma)
+        json_write_some(v.r#creation_date, "CreationDate", mut out, mut at, mut comma)
+        json_write_some(v.r#last_modification_date, "LastModificationDate", mut out, mut at, mut comma)
+        json_write_some(v.r#kms_key_arn, "KmsKeyArn", mut out, mut at, mut comma)
+        json_write_some(v.r#target, "Target", mut out, mut at, mut comma)
+        json_write_some(v.r#flexible_time_window, "FlexibleTimeWindow", mut out, mut at, mut comma)
+        json_write_some(v.r#action_after_completion, "ActionAfterCompletion", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetScheduleGroupOutput {
+    pub r#arn: Option<str> = .None,
+    pub r#name: Option<str> = .None,
+    pub r#state: Option<ModelScheduleGroupState> = .None,
+    pub r#creation_date: Option<AwsTimestamp> = .None,
+    pub r#last_modification_date: Option<AwsTimestamp> = .None,
+}
+
+impl std.Json for ModelGetScheduleGroupOutput {
+    fn absent() -> ModelGetScheduleGroupOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetScheduleGroupOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetScheduleGroupOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetScheduleGroupOutput fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetScheduleGroupOutput {
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "Name")?,
+            r#state: json_optional<ModelScheduleGroupState>(bytes, offsets, depth, "State")?,
+            r#creation_date: json_optional<AwsTimestamp>(bytes, offsets, depth, "CreationDate")?,
+            r#last_modification_date: json_optional<AwsTimestamp>(bytes, offsets, depth, "LastModificationDate")?,
+        }
+    }
+    fn to_json(v: ModelGetScheduleGroupOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "Name", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "State", mut out, mut at, mut comma)
+        json_write_some(v.r#creation_date, "CreationDate", mut out, mut at, mut comma)
+        json_write_some(v.r#last_modification_date, "LastModificationDate", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelScheduleGroupState {
+    Active,
+    Deleting,
+    Unknown(str),
+}
+
+pub fn ModelScheduleGroupState.wire(value: ModelScheduleGroupState) -> str {
+    match value {
+        .Active => "ACTIVE",
+        .Deleting => "DELETING",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelScheduleGroupState {
+    fn to_json(value: ModelScheduleGroupState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelScheduleGroupState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelScheduleGroupState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelScheduleGroupState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelScheduleGroupState fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "ACTIVE" => .Active,
+            "DELETING" => .Deleting,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelListScheduleGroupsOutput {
+    pub r#next_token: Option<str> = .None,
+    pub r#schedule_groups: Vec<ModelScheduleGroupSummary>,
+}
+
+impl std.Json for ModelListScheduleGroupsOutput {
+    fn absent() -> ModelListScheduleGroupsOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListScheduleGroupsOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListScheduleGroupsOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListScheduleGroupsOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListScheduleGroupsOutput {
+            r#next_token: json_optional<str>(bytes, offsets, depth, "NextToken")?,
+            r#schedule_groups: json_required<Vec<ModelScheduleGroupSummary>>(bytes, offsets, depth, "ScheduleGroups", start)?,
+        }
+    }
+    fn to_json(v: ModelListScheduleGroupsOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#next_token, "NextToken", mut out, mut at, mut comma)
+        json_write(v.r#schedule_groups, "ScheduleGroups", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelScheduleGroupSummary {
+    pub r#arn: Option<str> = .None,
+    pub r#name: Option<str> = .None,
+    pub r#state: Option<ModelScheduleGroupState> = .None,
+    pub r#creation_date: Option<AwsTimestamp> = .None,
+    pub r#last_modification_date: Option<AwsTimestamp> = .None,
+}
+
+impl std.Json for ModelScheduleGroupSummary {
+    fn absent() -> ModelScheduleGroupSummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelScheduleGroupSummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelScheduleGroupSummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelScheduleGroupSummary fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelScheduleGroupSummary {
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "Name")?,
+            r#state: json_optional<ModelScheduleGroupState>(bytes, offsets, depth, "State")?,
+            r#creation_date: json_optional<AwsTimestamp>(bytes, offsets, depth, "CreationDate")?,
+            r#last_modification_date: json_optional<AwsTimestamp>(bytes, offsets, depth, "LastModificationDate")?,
+        }
+    }
+    fn to_json(v: ModelScheduleGroupSummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "Name", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "State", mut out, mut at, mut comma)
+        json_write_some(v.r#creation_date, "CreationDate", mut out, mut at, mut comma)
+        json_write_some(v.r#last_modification_date, "LastModificationDate", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListSchedulesOutput {
+    pub r#next_token: Option<str> = .None,
+    pub r#schedules: Vec<ModelScheduleSummary>,
+}
+
+impl std.Json for ModelListSchedulesOutput {
+    fn absent() -> ModelListSchedulesOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListSchedulesOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListSchedulesOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListSchedulesOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListSchedulesOutput {
+            r#next_token: json_optional<str>(bytes, offsets, depth, "NextToken")?,
+            r#schedules: json_required<Vec<ModelScheduleSummary>>(bytes, offsets, depth, "Schedules", start)?,
+        }
+    }
+    fn to_json(v: ModelListSchedulesOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#next_token, "NextToken", mut out, mut at, mut comma)
+        json_write(v.r#schedules, "Schedules", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelScheduleSummary {
+    pub r#arn: Option<str> = .None,
+    pub r#name: Option<str> = .None,
+    pub r#group_name: Option<str> = .None,
+    pub r#state: Option<ModelScheduleState> = .None,
+    pub r#creation_date: Option<AwsTimestamp> = .None,
+    pub r#last_modification_date: Option<AwsTimestamp> = .None,
+    pub r#target: Option<ModelTargetSummary> = .None,
+}
+
+impl std.Json for ModelScheduleSummary {
+    fn absent() -> ModelScheduleSummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelScheduleSummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelScheduleSummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelScheduleSummary fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelScheduleSummary {
+            r#arn: json_optional<str>(bytes, offsets, depth, "Arn")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "Name")?,
+            r#group_name: json_optional<str>(bytes, offsets, depth, "GroupName")?,
+            r#state: json_optional<ModelScheduleState>(bytes, offsets, depth, "State")?,
+            r#creation_date: json_optional<AwsTimestamp>(bytes, offsets, depth, "CreationDate")?,
+            r#last_modification_date: json_optional<AwsTimestamp>(bytes, offsets, depth, "LastModificationDate")?,
+            r#target: json_optional<ModelTargetSummary>(bytes, offsets, depth, "Target")?,
+        }
+    }
+    fn to_json(v: ModelScheduleSummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#arn, "Arn", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "Name", mut out, mut at, mut comma)
+        json_write_some(v.r#group_name, "GroupName", mut out, mut at, mut comma)
+        json_write_some(v.r#state, "State", mut out, mut at, mut comma)
+        json_write_some(v.r#creation_date, "CreationDate", mut out, mut at, mut comma)
+        json_write_some(v.r#last_modification_date, "LastModificationDate", mut out, mut at, mut comma)
+        json_write_some(v.r#target, "Target", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTargetSummary {
+    pub r#arn: str,
+}
+
+impl std.Json for ModelTargetSummary {
+    fn absent() -> ModelTargetSummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTargetSummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTargetSummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTargetSummary fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTargetSummary {
+            r#arn: json_required<str>(bytes, offsets, depth, "Arn", start)?,
+        }
+    }
+    fn to_json(v: ModelTargetSummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#arn, "Arn", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListTagsForResourceOutput {
+    pub r#tags: Option<Vec<ModelTag>> = .None,
+}
+
+impl std.Json for ModelListTagsForResourceOutput {
+    fn absent() -> ModelListTagsForResourceOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListTagsForResourceOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListTagsForResourceOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListTagsForResourceOutput fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListTagsForResourceOutput {
+            r#tags: json_optional<Vec<ModelTag>>(bytes, offsets, depth, "Tags")?,
+        }
+    }
+    fn to_json(v: ModelListTagsForResourceOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#tags, "Tags", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTagResourceOutput {
+}
+
+impl std.Json for ModelTagResourceOutput {
+    fn absent() -> ModelTagResourceOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTagResourceOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTagResourceOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTagResourceOutput fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelTagResourceOutput {
+        }
+    }
+    fn to_json(v: ModelTagResourceOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUntagResourceOutput {
+}
+
+impl std.Json for ModelUntagResourceOutput {
+    fn absent() -> ModelUntagResourceOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUntagResourceOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUntagResourceOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUntagResourceOutput fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelUntagResourceOutput {
+        }
+    }
+    fn to_json(v: ModelUntagResourceOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateScheduleOutput {
+    pub r#schedule_arn: str,
+}
+
+impl std.Json for ModelUpdateScheduleOutput {
+    fn absent() -> ModelUpdateScheduleOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateScheduleOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateScheduleOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateScheduleOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateScheduleOutput {
+            r#schedule_arn: json_required<str>(bytes, offsets, depth, "ScheduleArn", start)?,
+        }
+    }
+    fn to_json(v: ModelUpdateScheduleOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#schedule_arn, "ScheduleArn", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /schedules/{Name}
+pub struct CreateScheduleRequest {
+    pub r#name: str,
+    pub r#group_name: Option<str> = .None,
+    pub r#schedule_expression: str,
+    pub r#start_date: Option<AwsTimestamp> = .None,
+    pub r#end_date: Option<AwsTimestamp> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#schedule_expression_timezone: Option<str> = .None,
+    pub r#state: Option<ModelScheduleState> = .None,
+    pub r#kms_key_arn: Option<str> = .None,
+    pub r#target: ModelTarget,
+    pub r#flexible_time_window: ModelFlexibleTimeWindow,
+    pub r#client_token: str,
+    pub r#action_after_completion: Option<ModelActionAfterCompletion> = .None,
+}
+
+pub fn prepare_create_schedule(input: CreateScheduleRequest) -> Request fails { TransportError } {
+    let path = "/schedules/{Name}"
+    if input.r#name.is_empty() { fail .InvalidRequest }
+    path = path.replace("{Name}", escape(input.r#name))
+    let body = "{"
+    if input.r#group_name is .Some(v) { add_member(mut body, "GroupName", std.json.encode(v)) }
+    add_member(mut body, "ScheduleExpression", std.json.encode(input.r#schedule_expression))
+    if input.r#start_date is .Some(v) { add_member(mut body, "StartDate", std.json.encode(v)) }
+    if input.r#end_date is .Some(v) { add_member(mut body, "EndDate", std.json.encode(v)) }
+    if input.r#description is .Some(v) { add_member(mut body, "Description", std.json.encode(v)) }
+    if input.r#schedule_expression_timezone is .Some(v) { add_member(mut body, "ScheduleExpressionTimezone", std.json.encode(v)) }
+    if input.r#state is .Some(v) { add_member(mut body, "State", std.json.encode(v)) }
+    if input.r#kms_key_arn is .Some(v) { add_member(mut body, "KmsKeyArn", std.json.encode(v)) }
+    add_member(mut body, "Target", std.json.encode(input.r#target))
+    add_member(mut body, "FlexibleTimeWindow", std.json.encode(input.r#flexible_time_window))
+    add_member(mut body, "ClientToken", std.json.encode(input.r#client_token))
+    if input.r#action_after_completion is .Some(v) { add_member(mut body, "ActionAfterCompletion", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateScheduleError { ConflictException, InternalServerException, ResourceNotFoundException, ServiceQuotaExceededException, ThrottlingException, ValidationException, ExecutionRoleNotAssumable, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws scheduler.createSchedule (POST /schedules/{Name})
+pub fn r#create_schedule(client: AwsClient, input: CreateScheduleRequest) -> ModelCreateScheduleOutput
+    needs { Transport, std.sys.Clock } fails { CreateScheduleError } {
+    let req = match (try prepare_create_schedule(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "scheduler", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if tag == "ExecutionRoleNotAssumable" { fail .ExecutionRoleNotAssumable }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCreateScheduleOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /schedule-groups/{Name}
+pub struct CreateScheduleGroupRequest {
+    pub r#name: str,
+    pub r#tags: Option<Vec<ModelTag>> = .None,
+    pub r#client_token: str,
+}
+
+pub fn prepare_create_schedule_group(input: CreateScheduleGroupRequest) -> Request fails { TransportError } {
+    let path = "/schedule-groups/{Name}"
+    if input.r#name.is_empty() { fail .InvalidRequest }
+    path = path.replace("{Name}", escape(input.r#name))
+    let body = "{"
+    if input.r#tags is .Some(v) { add_member(mut body, "Tags", std.json.encode(v)) }
+    add_member(mut body, "ClientToken", std.json.encode(input.r#client_token))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateScheduleGroupError { ConflictException, InternalServerException, ServiceQuotaExceededException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws scheduler.createScheduleGroup (POST /schedule-groups/{Name})
+pub fn r#create_schedule_group(client: AwsClient, input: CreateScheduleGroupRequest) -> ModelCreateScheduleGroupOutput
+    needs { Transport, std.sys.Clock } fails { CreateScheduleGroupError } {
+    let req = match (try prepare_create_schedule_group(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "scheduler", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCreateScheduleGroupOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /schedules/{Name}
+pub struct DeleteScheduleRequest {
+    pub r#name: str,
+    pub r#group_name: Option<str> = .None,
+    pub r#client_token: str,
+}
+
+pub fn prepare_delete_schedule(input: DeleteScheduleRequest) -> Request fails { TransportError } {
+    let path = "/schedules/{Name}"
+    if input.r#name.is_empty() { fail .InvalidRequest }
+    path = path.replace("{Name}", escape(input.r#name))
+    if input.r#group_name is .Some(v) { append_query_param(mut path, "groupName", v) }
+    append_query_param(mut path, "clientToken", input.r#client_token)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteScheduleError { ConflictException, InternalServerException, ResourceNotFoundException, ServiceQuotaExceededException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws scheduler.deleteSchedule (DELETE /schedules/{Name})
+pub fn r#delete_schedule(client: AwsClient, input: DeleteScheduleRequest) -> ModelDeleteScheduleOutput
+    needs { Transport, std.sys.Clock } fails { DeleteScheduleError } {
+    let req = match (try prepare_delete_schedule(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "scheduler", "DELETE", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteScheduleOutput>("{}")? } else { std.json.decode<ModelDeleteScheduleOutput>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /schedule-groups/{Name}
+pub struct DeleteScheduleGroupRequest {
+    pub r#name: str,
+    pub r#client_token: str,
+}
+
+pub fn prepare_delete_schedule_group(input: DeleteScheduleGroupRequest) -> Request fails { TransportError } {
+    let path = "/schedule-groups/{Name}"
+    if input.r#name.is_empty() { fail .InvalidRequest }
+    path = path.replace("{Name}", escape(input.r#name))
+    append_query_param(mut path, "clientToken", input.r#client_token)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteScheduleGroupError { ConflictException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws scheduler.deleteScheduleGroup (DELETE /schedule-groups/{Name})
+pub fn r#delete_schedule_group(client: AwsClient, input: DeleteScheduleGroupRequest) -> ModelDeleteScheduleGroupOutput
+    needs { Transport, std.sys.Clock } fails { DeleteScheduleGroupError } {
+    let req = match (try prepare_delete_schedule_group(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "scheduler", "DELETE", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteScheduleGroupOutput>("{}")? } else { std.json.decode<ModelDeleteScheduleGroupOutput>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /schedules/{Name}
+pub struct GetScheduleRequest {
+    pub r#name: str,
+    pub r#group_name: Option<str> = .None,
+}
+
+pub fn prepare_get_schedule(input: GetScheduleRequest) -> Request fails { TransportError } {
+    let path = "/schedules/{Name}"
+    if input.r#name.is_empty() { fail .InvalidRequest }
+    path = path.replace("{Name}", escape(input.r#name))
+    if input.r#group_name is .Some(v) { append_query_param(mut path, "groupName", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetScheduleError { InternalServerException, ResourceNotFoundException, ServiceQuotaExceededException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws scheduler.getSchedule (GET /schedules/{Name})
+pub fn r#get_schedule(client: AwsClient, input: GetScheduleRequest) -> ModelGetScheduleOutput
+    needs { Transport, std.sys.Clock } fails { GetScheduleError } {
+    let req = match (try prepare_get_schedule(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "scheduler", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetScheduleOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /schedule-groups/{Name}
+pub struct GetScheduleGroupRequest {
+    pub r#name: str,
+}
+
+pub fn prepare_get_schedule_group(input: GetScheduleGroupRequest) -> Request fails { TransportError } {
+    let path = "/schedule-groups/{Name}"
+    if input.r#name.is_empty() { fail .InvalidRequest }
+    path = path.replace("{Name}", escape(input.r#name))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetScheduleGroupError { InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws scheduler.getScheduleGroup (GET /schedule-groups/{Name})
+pub fn r#get_schedule_group(client: AwsClient, input: GetScheduleGroupRequest) -> ModelGetScheduleGroupOutput
+    needs { Transport, std.sys.Clock } fails { GetScheduleGroupError } {
+    let req = match (try prepare_get_schedule_group(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "scheduler", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetScheduleGroupOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /schedule-groups
+pub struct ListScheduleGroupsRequest {
+    pub r#name_prefix: Option<str> = .None,
+    pub r#next_token: Option<str> = .None,
+    pub r#max_results: Option<i32> = .None,
+}
+
+pub fn prepare_list_schedule_groups(input: ListScheduleGroupsRequest) -> Request {
+    let path = "/schedule-groups"
+    if input.r#name_prefix is .Some(v) { append_query_param(mut path, "NamePrefix", v) }
+    if input.r#next_token is .Some(v) { append_query_param(mut path, "NextToken", v) }
+    if input.r#max_results is .Some(v) { append_query_param(mut path, "MaxResults", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListScheduleGroupsError { InternalServerException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws scheduler.listScheduleGroups (GET /schedule-groups)
+pub fn r#list_schedule_groups(client: AwsClient, input: ListScheduleGroupsRequest) -> ModelListScheduleGroupsOutput
+    needs { Transport, std.sys.Clock } fails { ListScheduleGroupsError } {
+    let req = prepare_list_schedule_groups(input)
+    let res = match (try aws_rest_send(client, "scheduler", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListScheduleGroupsOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /schedules
+pub struct ListSchedulesRequest {
+    pub r#group_name: Option<str> = .None,
+    pub r#name_prefix: Option<str> = .None,
+    pub r#state: Option<ModelScheduleState> = .None,
+    pub r#next_token: Option<str> = .None,
+    pub r#max_results: Option<i32> = .None,
+}
+
+pub fn prepare_list_schedules(input: ListSchedulesRequest) -> Request {
+    let path = "/schedules"
+    if input.r#group_name is .Some(v) { append_query_param(mut path, "ScheduleGroup", v) }
+    if input.r#name_prefix is .Some(v) { append_query_param(mut path, "NamePrefix", v) }
+    if input.r#state is .Some(v) { append_query_param(mut path, "State", ModelScheduleState.wire(v)) }
+    if input.r#next_token is .Some(v) { append_query_param(mut path, "NextToken", v) }
+    if input.r#max_results is .Some(v) { append_query_param(mut path, "MaxResults", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListSchedulesError { InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws scheduler.listSchedules (GET /schedules)
+pub fn r#list_schedules(client: AwsClient, input: ListSchedulesRequest) -> ModelListSchedulesOutput
+    needs { Transport, std.sys.Clock } fails { ListSchedulesError } {
+    let req = prepare_list_schedules(input)
+    let res = match (try aws_rest_send(client, "scheduler", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListSchedulesOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /tags/{ResourceArn}
+pub struct ListTagsForResourceRequest {
+    pub r#resource_arn: str,
+}
+
+pub fn prepare_list_tags_for_resource(input: ListTagsForResourceRequest) -> Request fails { TransportError } {
+    let path = "/tags/{ResourceArn}"
+    if input.r#resource_arn.is_empty() { fail .InvalidRequest }
+    path = path.replace("{ResourceArn}", escape(input.r#resource_arn))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListTagsForResourceError { InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws scheduler.listTagsForResource (GET /tags/{ResourceArn})
+pub fn r#list_tags_for_resource(client: AwsClient, input: ListTagsForResourceRequest) -> ModelListTagsForResourceOutput
+    needs { Transport, std.sys.Clock } fails { ListTagsForResourceError } {
+    let req = match (try prepare_list_tags_for_resource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "scheduler", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListTagsForResourceOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /tags/{ResourceArn}
+pub struct TagResourceRequest {
+    pub r#resource_arn: str,
+    pub r#tags: Vec<ModelTag>,
+}
+
+pub fn prepare_tag_resource(input: TagResourceRequest) -> Request fails { TransportError } {
+    let path = "/tags/{ResourceArn}"
+    if input.r#resource_arn.is_empty() { fail .InvalidRequest }
+    path = path.replace("{ResourceArn}", escape(input.r#resource_arn))
+    let body = "{"
+    add_member(mut body, "Tags", std.json.encode(input.r#tags))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum TagResourceError { ConflictException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws scheduler.tagResource (POST /tags/{ResourceArn})
+pub fn r#tag_resource(client: AwsClient, input: TagResourceRequest) -> ModelTagResourceOutput
+    needs { Transport, std.sys.Clock } fails { TagResourceError } {
+    let req = match (try prepare_tag_resource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "scheduler", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelTagResourceOutput>("{}")? } else { std.json.decode<ModelTagResourceOutput>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /tags/{ResourceArn}
+pub struct UntagResourceRequest {
+    pub r#resource_arn: str,
+    pub r#tag_keys: Vec<str>,
+}
+
+pub fn prepare_untag_resource(input: UntagResourceRequest) -> Request fails { TransportError } {
+    let path = "/tags/{ResourceArn}"
+    if input.r#resource_arn.is_empty() { fail .InvalidRequest }
+    path = path.replace("{ResourceArn}", escape(input.r#resource_arn))
+    for item in input.r#tag_keys { append_query_param(mut path, "TagKeys", item) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UntagResourceError { ConflictException, InternalServerException, ResourceNotFoundException, ThrottlingException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws scheduler.untagResource (DELETE /tags/{ResourceArn})
+pub fn r#untag_resource(client: AwsClient, input: UntagResourceRequest) -> ModelUntagResourceOutput
+    needs { Transport, std.sys.Clock } fails { UntagResourceError } {
+    let req = match (try prepare_untag_resource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "scheduler", "DELETE", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelUntagResourceOutput>("{}")? } else { std.json.decode<ModelUntagResourceOutput>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /schedules/{Name}
+pub struct UpdateScheduleRequest {
+    pub r#name: str,
+    pub r#group_name: Option<str> = .None,
+    pub r#schedule_expression: str,
+    pub r#start_date: Option<AwsTimestamp> = .None,
+    pub r#end_date: Option<AwsTimestamp> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#schedule_expression_timezone: Option<str> = .None,
+    pub r#state: Option<ModelScheduleState> = .None,
+    pub r#kms_key_arn: Option<str> = .None,
+    pub r#target: ModelTarget,
+    pub r#flexible_time_window: ModelFlexibleTimeWindow,
+    pub r#client_token: str,
+    pub r#action_after_completion: Option<ModelActionAfterCompletion> = .None,
+}
+
+pub fn prepare_update_schedule(input: UpdateScheduleRequest) -> Request fails { TransportError } {
+    let path = "/schedules/{Name}"
+    if input.r#name.is_empty() { fail .InvalidRequest }
+    path = path.replace("{Name}", escape(input.r#name))
+    let body = "{"
+    if input.r#group_name is .Some(v) { add_member(mut body, "GroupName", std.json.encode(v)) }
+    add_member(mut body, "ScheduleExpression", std.json.encode(input.r#schedule_expression))
+    if input.r#start_date is .Some(v) { add_member(mut body, "StartDate", std.json.encode(v)) }
+    if input.r#end_date is .Some(v) { add_member(mut body, "EndDate", std.json.encode(v)) }
+    if input.r#description is .Some(v) { add_member(mut body, "Description", std.json.encode(v)) }
+    if input.r#schedule_expression_timezone is .Some(v) { add_member(mut body, "ScheduleExpressionTimezone", std.json.encode(v)) }
+    if input.r#state is .Some(v) { add_member(mut body, "State", std.json.encode(v)) }
+    if input.r#kms_key_arn is .Some(v) { add_member(mut body, "KmsKeyArn", std.json.encode(v)) }
+    add_member(mut body, "Target", std.json.encode(input.r#target))
+    add_member(mut body, "FlexibleTimeWindow", std.json.encode(input.r#flexible_time_window))
+    add_member(mut body, "ClientToken", std.json.encode(input.r#client_token))
+    if input.r#action_after_completion is .Some(v) { add_member(mut body, "ActionAfterCompletion", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateScheduleError { ConflictException, InternalServerException, ResourceNotFoundException, ServiceQuotaExceededException, ThrottlingException, ValidationException, ExecutionRoleNotAssumable, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws scheduler.updateSchedule (PUT /schedules/{Name})
+pub fn r#update_schedule(client: AwsClient, input: UpdateScheduleRequest) -> ModelUpdateScheduleOutput
+    needs { Transport, std.sys.Clock } fails { UpdateScheduleError } {
+    let req = match (try prepare_update_schedule(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "scheduler", "PUT", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if tag == "ExecutionRoleNotAssumable" { fail .ExecutionRoleNotAssumable }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelUpdateScheduleOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

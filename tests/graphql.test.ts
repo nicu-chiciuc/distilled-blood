@@ -2,9 +2,9 @@ import { fixtures } from "./blood.ts";
 import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { httpPackage } from "../src/native-http.ts";
-import { readEndpoint, readSchema, renderGraphql, writeGraphql } from "../src/graphql.ts";
-import { cache } from "../src/upstream.ts";
+import { httpPackage } from "../generator/native-http.ts";
+import { readEndpoint, readSchema, renderGraphql, writeGraphql } from "../generator/graphql.ts";
+import { cache } from "../generator/upstream.ts";
 
 const blood = resolve(process.env.BLOOD_BIN ?? join(cache, "blood/blood"));
 

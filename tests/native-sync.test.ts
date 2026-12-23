@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { nativeSync } from "../src/native-sync.ts";
-import { unpack } from "../src/snapshot.ts";
-import { cache, git } from "../src/upstream.ts";
+import { nativeSync } from "../generator/native-sync.ts";
+import { unpack } from "../generator/snapshot.ts";
+import { cache, git } from "../generator/upstream.ts";
 
 const method = "export const read: API.OperationMethod<Read, Output> = API.makeOperation();\n";
 

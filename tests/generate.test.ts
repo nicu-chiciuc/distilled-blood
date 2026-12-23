@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
-import { render, parts } from "../src/generate.ts";
-import { type Model, type Operation, type Member } from "../src/model.ts";
+import { render, parts } from "../generator/generate.ts";
+import { type Model, type Operation, type Member } from "../generator/model.ts";
 function model(members: Record<string, Member>, overrides: Partial<Operation> = {}): Model {
   return {
     provider: "example",

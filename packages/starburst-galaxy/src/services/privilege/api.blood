@@ -1,0 +1,708 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace starburst_galaxy.privilege
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelGrantKind {
+    Allow,
+    Deny,
+    Unknown(str),
+}
+
+pub fn ModelGrantKind.wire(value: ModelGrantKind) -> str {
+    match value {
+        .Allow => "Allow",
+        .Deny => "Deny",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelGrantKind {
+    fn to_json(value: ModelGrantKind, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGrantKind fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelGrantKind fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGrantKind", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGrantKind fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Allow" => .Allow,
+            "Deny" => .Deny,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelEntityKind {
+    Account,
+    Aimodel,
+    Agentskill,
+    Externalmcpserver,
+    Agentpersona,
+    Cluster,
+    Catalog,
+    Schema,
+    Table,
+    Column,
+    Location,
+    Function,
+    Tag,
+    Tablebranch,
+    Policy,
+    Rowfilter,
+    Dataproduct,
+    Datadomain,
+    Unknown(str),
+}
+
+pub fn ModelEntityKind.wire(value: ModelEntityKind) -> str {
+    match value {
+        .Account => "Account",
+        .Aimodel => "AiModel",
+        .Agentskill => "AgentSkill",
+        .Externalmcpserver => "ExternalMcpServer",
+        .Agentpersona => "AgentPersona",
+        .Cluster => "Cluster",
+        .Catalog => "Catalog",
+        .Schema => "Schema",
+        .Table => "Table",
+        .Column => "Column",
+        .Location => "Location",
+        .Function => "Function",
+        .Tag => "Tag",
+        .Tablebranch => "TableBranch",
+        .Policy => "Policy",
+        .Rowfilter => "RowFilter",
+        .Dataproduct => "DataProduct",
+        .Datadomain => "DataDomain",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelEntityKind {
+    fn to_json(value: ModelEntityKind, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEntityKind fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelEntityKind fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEntityKind", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEntityKind fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Account" => .Account,
+            "AiModel" => .Aimodel,
+            "AgentSkill" => .Agentskill,
+            "ExternalMcpServer" => .Externalmcpserver,
+            "AgentPersona" => .Agentpersona,
+            "Cluster" => .Cluster,
+            "Catalog" => .Catalog,
+            "Schema" => .Schema,
+            "Table" => .Table,
+            "Column" => .Column,
+            "Location" => .Location,
+            "Function" => .Function,
+            "Tag" => .Tag,
+            "TableBranch" => .Tablebranch,
+            "Policy" => .Policy,
+            "RowFilter" => .Rowfilter,
+            "DataProduct" => .Dataproduct,
+            "DataDomain" => .Datadomain,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelPrivilegeEnum {
+    Managesecurity,
+    Createrole,
+    Createuser,
+    Createcluster,
+    Createcatalog,
+    Createaimodel,
+    Useaimodel,
+    Viewauditlog,
+    Managebilling,
+    Managenotifications,
+    Viewallqueryhistory,
+    Managesso,
+    Ssouserpasswordlogin,
+    Viewalldatalineage,
+    Usecluster,
+    Enabledisablecluster,
+    Monitorcluster,
+    Troubleshootquery,
+    Createschema,
+    Createtable,
+    Createbranch,
+    Insert,
+    Delete,
+    Select,
+    Update,
+    Managedataobservability,
+    Createsql,
+    Execute,
+    Manageserviceaccount,
+    Manageserviceaccounttoken,
+    Manageoauthclient,
+    Viewpublicoauthclient,
+    Manageaccountwork,
+    Createtag,
+    Applytag,
+    Generativeaifeatures,
+    Manageingeststreams,
+    Createfunction,
+    Cancelquery,
+    Viewdataproduct,
+    Managecertification,
+    Downloadqueryresults,
+    Managequeryroutingrules,
+    Manageicehouseops,
+    Createdatadomain,
+    Viewallqueryprofilerresults,
+    Createagentskill,
+    Useagentskill,
+    Publishdataproduct,
+    Createdataproduct,
+    Alter,
+    View,
+    Createexternalmcpserver,
+    Useexternalmcpserver,
+    Createagentpersona,
+    Useagentpersona,
+    Managemcpserver,
+    Unknown(str),
+}
+
+pub fn ModelPrivilegeEnum.wire(value: ModelPrivilegeEnum) -> str {
+    match value {
+        .Managesecurity => "ManageSecurity",
+        .Createrole => "CreateRole",
+        .Createuser => "CreateUser",
+        .Createcluster => "CreateCluster",
+        .Createcatalog => "CreateCatalog",
+        .Createaimodel => "CreateAiModel",
+        .Useaimodel => "UseAiModel",
+        .Viewauditlog => "ViewAuditLog",
+        .Managebilling => "ManageBilling",
+        .Managenotifications => "ManageNotifications",
+        .Viewallqueryhistory => "ViewAllQueryHistory",
+        .Managesso => "ManageSso",
+        .Ssouserpasswordlogin => "SsoUserPasswordLogin",
+        .Viewalldatalineage => "ViewAllDataLineage",
+        .Usecluster => "UseCluster",
+        .Enabledisablecluster => "EnableDisableCluster",
+        .Monitorcluster => "MonitorCluster",
+        .Troubleshootquery => "TroubleshootQuery",
+        .Createschema => "CreateSchema",
+        .Createtable => "CreateTable",
+        .Createbranch => "CreateBranch",
+        .Insert => "Insert",
+        .Delete => "Delete",
+        .Select => "Select",
+        .Update => "Update",
+        .Managedataobservability => "ManageDataObservability",
+        .Createsql => "CreateSql",
+        .Execute => "Execute",
+        .Manageserviceaccount => "ManageServiceAccount",
+        .Manageserviceaccounttoken => "ManageServiceAccountToken",
+        .Manageoauthclient => "ManageOauthClient",
+        .Viewpublicoauthclient => "ViewPublicOauthClient",
+        .Manageaccountwork => "ManageAccountWork",
+        .Createtag => "CreateTag",
+        .Applytag => "ApplyTag",
+        .Generativeaifeatures => "GenerativeAiFeatures",
+        .Manageingeststreams => "ManageIngestStreams",
+        .Createfunction => "CreateFunction",
+        .Cancelquery => "CancelQuery",
+        .Viewdataproduct => "ViewDataProduct",
+        .Managecertification => "ManageCertification",
+        .Downloadqueryresults => "DownloadQueryResults",
+        .Managequeryroutingrules => "ManageQueryRoutingRules",
+        .Manageicehouseops => "ManageIcehouseOps",
+        .Createdatadomain => "CreateDataDomain",
+        .Viewallqueryprofilerresults => "ViewAllQueryProfilerResults",
+        .Createagentskill => "CreateAgentSkill",
+        .Useagentskill => "UseAgentSkill",
+        .Publishdataproduct => "PublishDataProduct",
+        .Createdataproduct => "CreateDataProduct",
+        .Alter => "Alter",
+        .View => "View",
+        .Createexternalmcpserver => "CreateExternalMcpServer",
+        .Useexternalmcpserver => "UseExternalMcpServer",
+        .Createagentpersona => "CreateAgentPersona",
+        .Useagentpersona => "UseAgentPersona",
+        .Managemcpserver => "ManageMcpServer",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPrivilegeEnum {
+    fn to_json(value: ModelPrivilegeEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPrivilegeEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPrivilegeEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPrivilegeEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPrivilegeEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "ManageSecurity" => .Managesecurity,
+            "CreateRole" => .Createrole,
+            "CreateUser" => .Createuser,
+            "CreateCluster" => .Createcluster,
+            "CreateCatalog" => .Createcatalog,
+            "CreateAiModel" => .Createaimodel,
+            "UseAiModel" => .Useaimodel,
+            "ViewAuditLog" => .Viewauditlog,
+            "ManageBilling" => .Managebilling,
+            "ManageNotifications" => .Managenotifications,
+            "ViewAllQueryHistory" => .Viewallqueryhistory,
+            "ManageSso" => .Managesso,
+            "SsoUserPasswordLogin" => .Ssouserpasswordlogin,
+            "ViewAllDataLineage" => .Viewalldatalineage,
+            "UseCluster" => .Usecluster,
+            "EnableDisableCluster" => .Enabledisablecluster,
+            "MonitorCluster" => .Monitorcluster,
+            "TroubleshootQuery" => .Troubleshootquery,
+            "CreateSchema" => .Createschema,
+            "CreateTable" => .Createtable,
+            "CreateBranch" => .Createbranch,
+            "Insert" => .Insert,
+            "Delete" => .Delete,
+            "Select" => .Select,
+            "Update" => .Update,
+            "ManageDataObservability" => .Managedataobservability,
+            "CreateSql" => .Createsql,
+            "Execute" => .Execute,
+            "ManageServiceAccount" => .Manageserviceaccount,
+            "ManageServiceAccountToken" => .Manageserviceaccounttoken,
+            "ManageOauthClient" => .Manageoauthclient,
+            "ViewPublicOauthClient" => .Viewpublicoauthclient,
+            "ManageAccountWork" => .Manageaccountwork,
+            "CreateTag" => .Createtag,
+            "ApplyTag" => .Applytag,
+            "GenerativeAiFeatures" => .Generativeaifeatures,
+            "ManageIngestStreams" => .Manageingeststreams,
+            "CreateFunction" => .Createfunction,
+            "CancelQuery" => .Cancelquery,
+            "ViewDataProduct" => .Viewdataproduct,
+            "ManageCertification" => .Managecertification,
+            "DownloadQueryResults" => .Downloadqueryresults,
+            "ManageQueryRoutingRules" => .Managequeryroutingrules,
+            "ManageIcehouseOps" => .Manageicehouseops,
+            "CreateDataDomain" => .Createdatadomain,
+            "ViewAllQueryProfilerResults" => .Viewallqueryprofilerresults,
+            "CreateAgentSkill" => .Createagentskill,
+            "UseAgentSkill" => .Useagentskill,
+            "PublishDataProduct" => .Publishdataproduct,
+            "CreateDataProduct" => .Createdataproduct,
+            "Alter" => .Alter,
+            "View" => .View,
+            "CreateExternalMcpServer" => .Createexternalmcpserver,
+            "UseExternalMcpServer" => .Useexternalmcpserver,
+            "CreateAgentPersona" => .Createagentpersona,
+            "UseAgentPersona" => .Useagentpersona,
+            "ManageMcpServer" => .Managemcpserver,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelGrantRolePrivilegeResponse {
+}
+
+impl std.Json for ModelGrantRolePrivilegeResponse {
+    fn absent() -> ModelGrantRolePrivilegeResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGrantRolePrivilegeResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGrantRolePrivilegeResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGrantRolePrivilegeResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelGrantRolePrivilegeResponse {
+        }
+    }
+    fn to_json(v: ModelGrantRolePrivilegeResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPaginatedGrantedPrivilege {
+    pub r#next_page_token: Option<str> = .None,
+    pub r#result: Option<Vec<ModelGrantedPrivilege>> = .None,
+}
+
+impl std.Json for ModelPaginatedGrantedPrivilege {
+    fn absent() -> ModelPaginatedGrantedPrivilege fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPaginatedGrantedPrivilege", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPaginatedGrantedPrivilege fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPaginatedGrantedPrivilege fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPaginatedGrantedPrivilege {
+            r#next_page_token: json_optional<str>(bytes, offsets, depth, "nextPageToken")?,
+            r#result: json_optional<Vec<ModelGrantedPrivilege>>(bytes, offsets, depth, "result")?,
+        }
+    }
+    fn to_json(v: ModelPaginatedGrantedPrivilege, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#next_page_token, "nextPageToken", mut out, mut at, mut comma)
+        json_write_some(v.r#result, "result", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGrantedPrivilege {
+    pub r#grant_kind: ModelGrantKind,
+    pub r#entity_id: str,
+    pub r#entity_kind: ModelEntityKind,
+    pub r#grant_option: bool,
+    pub r#privilege: ModelPrivilegeEnum,
+    pub r#schema_name: Option<str> = .None,
+    pub r#table_name: Option<str> = .None,
+    pub r#column_name: Option<str> = .None,
+}
+
+impl std.Json for ModelGrantedPrivilege {
+    fn absent() -> ModelGrantedPrivilege fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGrantedPrivilege", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGrantedPrivilege fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGrantedPrivilege fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGrantedPrivilege {
+            r#grant_kind: json_required<ModelGrantKind>(bytes, offsets, depth, "grantKind", start)?,
+            r#entity_id: json_required<str>(bytes, offsets, depth, "entityId", start)?,
+            r#entity_kind: json_required<ModelEntityKind>(bytes, offsets, depth, "entityKind", start)?,
+            r#grant_option: json_required<bool>(bytes, offsets, depth, "grantOption", start)?,
+            r#privilege: json_required<ModelPrivilegeEnum>(bytes, offsets, depth, "privilege", start)?,
+            r#schema_name: json_optional<str>(bytes, offsets, depth, "schemaName")?,
+            r#table_name: json_optional<str>(bytes, offsets, depth, "tableName")?,
+            r#column_name: json_optional<str>(bytes, offsets, depth, "columnName")?,
+        }
+    }
+    fn to_json(v: ModelGrantedPrivilege, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#grant_kind, "grantKind", mut out, mut at, mut comma)
+        json_write(v.r#entity_id, "entityId", mut out, mut at, mut comma)
+        json_write(v.r#entity_kind, "entityKind", mut out, mut at, mut comma)
+        json_write(v.r#grant_option, "grantOption", mut out, mut at, mut comma)
+        json_write(v.r#privilege, "privilege", mut out, mut at, mut comma)
+        json_write_some(v.r#schema_name, "schemaName", mut out, mut at, mut comma)
+        json_write_some(v.r#table_name, "tableName", mut out, mut at, mut comma)
+        json_write_some(v.r#column_name, "columnName", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelRevokeAction {
+    Revokegrantoption,
+    Removerolegrant,
+    Unknown(str),
+}
+
+pub fn ModelRevokeAction.wire(value: ModelRevokeAction) -> str {
+    match value {
+        .Revokegrantoption => "RevokeGrantOption",
+        .Removerolegrant => "RemoveRoleGrant",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelRevokeAction {
+    fn to_json(value: ModelRevokeAction, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRevokeAction fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelRevokeAction fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRevokeAction", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRevokeAction fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "RevokeGrantOption" => .Revokegrantoption,
+            "RemoveRoleGrant" => .Removerolegrant,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelRevokeRolePrivilegeResponse {
+}
+
+impl std.Json for ModelRevokeRolePrivilegeResponse {
+    fn absent() -> ModelRevokeRolePrivilegeResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRevokeRolePrivilegeResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRevokeRolePrivilegeResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRevokeRolePrivilegeResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelRevokeRolePrivilegeResponse {
+        }
+    }
+    fn to_json(v: ModelRevokeRolePrivilegeResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /public/api/v1/role/{roleId}/privilege:grant
+pub struct GrantRolePrivilegeRequest {
+    pub r#role_id: str,
+    pub r#grant_kind: ModelGrantKind,
+    pub r#entity_id: str,
+    pub r#entity_kind: ModelEntityKind,
+    pub r#grant_option: bool,
+    pub r#privilege: ModelPrivilegeEnum,
+    pub r#schema_name: Option<str> = .None,
+    pub r#table_name: Option<str> = .None,
+    pub r#column_name: Option<str> = .None,
+}
+
+pub fn prepare_grant_role_privilege(input: GrantRolePrivilegeRequest) -> Request fails { TransportError } {
+    let path = "/public/api/v1/role/{roleId}/privilege:grant"
+    if input.r#role_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{roleId}", escape(input.r#role_id))
+    let body = "{"
+    add_member(mut body, "grantKind", std.json.encode(input.r#grant_kind))
+    add_member(mut body, "entityId", std.json.encode(input.r#entity_id))
+    add_member(mut body, "entityKind", std.json.encode(input.r#entity_kind))
+    add_member(mut body, "grantOption", std.json.encode(input.r#grant_option))
+    add_member(mut body, "privilege", std.json.encode(input.r#privilege))
+    if input.r#schema_name is .Some(v) { add_member(mut body, "schemaName", std.json.encode(v)) }
+    if input.r#table_name is .Some(v) { add_member(mut body, "tableName", std.json.encode(v)) }
+    if input.r#column_name is .Some(v) { add_member(mut body, "columnName", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GrantRolePrivilegeError { BadRequest, Forbidden, NotFound, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy privilege.grantRolePrivilege (POST /public/api/v1/role/{roleId}/privilege:grant)
+pub fn r#grant_role_privilege(client: Client, input: GrantRolePrivilegeRequest) -> ModelGrantRolePrivilegeResponse
+    needs { Transport } fails { GrantRolePrivilegeError } {
+    let req = match (try prepare_grant_role_privilege(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelGrantRolePrivilegeResponse>("{}")? } else { std.json.decode<ModelGrantRolePrivilegeResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /public/api/v1/role/{roleId}/privilege
+pub struct ListRolePrivilegesRequest {
+    pub r#role_id: str,
+    pub r#page_token: Option<str> = .None,
+    pub r#page_size: Option<i32> = .None,
+    pub r#list_all_privileges: Option<bool> = .None,
+}
+
+pub fn prepare_list_role_privileges(input: ListRolePrivilegesRequest) -> Request fails { TransportError } {
+    let path = "/public/api/v1/role/{roleId}/privilege"
+    if input.r#role_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{roleId}", escape(input.r#role_id))
+    if input.r#page_token is .Some(v) { append_query_param(mut path, "pageToken", v) }
+    if input.r#page_size is .Some(v) { append_query_param(mut path, "pageSize", std.json.encode(v)) }
+    if input.r#list_all_privileges is .Some(v) { append_query_param(mut path, "listAllPrivileges", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListRolePrivilegesError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy privilege.listRolePrivileges (GET /public/api/v1/role/{roleId}/privilege)
+pub fn r#list_role_privileges(client: Client, input: ListRolePrivilegesRequest) -> ModelPaginatedGrantedPrivilege
+    needs { Transport } fails { ListRolePrivilegesError } {
+    let req = match (try prepare_list_role_privileges(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPaginatedGrantedPrivilege>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /public/api/v1/role/{roleId}/privilege:revoke
+pub struct RevokeRolePrivilegeRequest {
+    pub r#role_id: str,
+    pub r#entity_id: str,
+    pub r#entity_kind: ModelEntityKind,
+    pub r#privilege: ModelPrivilegeEnum,
+    pub r#schema_name: Option<str> = .None,
+    pub r#table_name: Option<str> = .None,
+    pub r#column_name: Option<str> = .None,
+    pub r#revoke_action: ModelRevokeAction,
+}
+
+pub fn prepare_revoke_role_privilege(input: RevokeRolePrivilegeRequest) -> Request fails { TransportError } {
+    let path = "/public/api/v1/role/{roleId}/privilege:revoke"
+    if input.r#role_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{roleId}", escape(input.r#role_id))
+    let body = "{"
+    add_member(mut body, "entityId", std.json.encode(input.r#entity_id))
+    add_member(mut body, "entityKind", std.json.encode(input.r#entity_kind))
+    add_member(mut body, "privilege", std.json.encode(input.r#privilege))
+    if input.r#schema_name is .Some(v) { add_member(mut body, "schemaName", std.json.encode(v)) }
+    if input.r#table_name is .Some(v) { add_member(mut body, "tableName", std.json.encode(v)) }
+    if input.r#column_name is .Some(v) { add_member(mut body, "columnName", std.json.encode(v)) }
+    add_member(mut body, "revokeAction", std.json.encode(input.r#revoke_action))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum RevokeRolePrivilegeError { BadRequest, Forbidden, NotFound, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy privilege.revokeRolePrivilege (POST /public/api/v1/role/{roleId}/privilege:revoke)
+pub fn r#revoke_role_privilege(client: Client, input: RevokeRolePrivilegeRequest) -> ModelRevokeRolePrivilegeResponse
+    needs { Transport } fails { RevokeRolePrivilegeError } {
+    let req = match (try prepare_revoke_role_privilege(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelRevokeRolePrivilegeResponse>("{}")? } else { std.json.decode<ModelRevokeRolePrivilegeResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

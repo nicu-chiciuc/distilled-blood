@@ -1,0 +1,2942 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace aws.s3vectors
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelDataType {
+    Float32,
+    Unknown(str),
+}
+
+pub fn ModelDataType.wire(value: ModelDataType) -> str {
+    match value {
+        .Float32 => "float32",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelDataType {
+    fn to_json(value: ModelDataType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDataType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelDataType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDataType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDataType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "float32" => .Float32,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelDistanceMetric {
+    Euclidean,
+    Cosine,
+    Unknown(str),
+}
+
+pub fn ModelDistanceMetric.wire(value: ModelDistanceMetric) -> str {
+    match value {
+        .Euclidean => "euclidean",
+        .Cosine => "cosine",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelDistanceMetric {
+    fn to_json(value: ModelDistanceMetric, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDistanceMetric fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelDistanceMetric fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDistanceMetric", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDistanceMetric fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "euclidean" => .Euclidean,
+            "cosine" => .Cosine,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelMetadataConfiguration {
+    pub r#non_filterable_metadata_keys: Option<Vec<str>> = .None,
+    pub r#text_search_configurations: Option<Vec<ModelTextSearchConfiguration>> = .None,
+}
+
+impl std.Json for ModelMetadataConfiguration {
+    fn absent() -> ModelMetadataConfiguration fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMetadataConfiguration", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMetadataConfiguration fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMetadataConfiguration fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMetadataConfiguration {
+            r#non_filterable_metadata_keys: json_optional<Vec<str>>(bytes, offsets, depth, "nonFilterableMetadataKeys")?,
+            r#text_search_configurations: json_optional<Vec<ModelTextSearchConfiguration>>(bytes, offsets, depth, "textSearchConfigurations")?,
+        }
+    }
+    fn to_json(v: ModelMetadataConfiguration, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#non_filterable_metadata_keys, "nonFilterableMetadataKeys", mut out, mut at, mut comma)
+        json_write_some(v.r#text_search_configurations, "textSearchConfigurations", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTextSearchConfiguration {
+    pub r#metadata_key: str,
+    pub r#language: Option<ModelLanguageCode> = .None,
+    pub r#status: Option<ModelAnalyzerStatus> = .None,
+}
+
+impl std.Json for ModelTextSearchConfiguration {
+    fn absent() -> ModelTextSearchConfiguration fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTextSearchConfiguration", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTextSearchConfiguration fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTextSearchConfiguration fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTextSearchConfiguration {
+            r#metadata_key: json_required<str>(bytes, offsets, depth, "metadataKey", start)?,
+            r#language: json_optional<ModelLanguageCode>(bytes, offsets, depth, "language")?,
+            r#status: json_optional<ModelAnalyzerStatus>(bytes, offsets, depth, "status")?,
+        }
+    }
+    fn to_json(v: ModelTextSearchConfiguration, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#metadata_key, "metadataKey", mut out, mut at, mut comma)
+        json_write_some(v.r#language, "language", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelLanguageCode {
+    En,
+    Fr,
+    Es,
+    Pt,
+    It,
+    De,
+    Nl,
+    Zh,
+    Ja,
+    Ko,
+    Unknown(str),
+}
+
+pub fn ModelLanguageCode.wire(value: ModelLanguageCode) -> str {
+    match value {
+        .En => "en",
+        .Fr => "fr",
+        .Es => "es",
+        .Pt => "pt",
+        .It => "it",
+        .De => "de",
+        .Nl => "nl",
+        .Zh => "zh",
+        .Ja => "ja",
+        .Ko => "ko",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelLanguageCode {
+    fn to_json(value: ModelLanguageCode, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelLanguageCode fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelLanguageCode fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelLanguageCode", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelLanguageCode fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "en" => .En,
+            "fr" => .Fr,
+            "es" => .Es,
+            "pt" => .Pt,
+            "it" => .It,
+            "de" => .De,
+            "nl" => .Nl,
+            "zh" => .Zh,
+            "ja" => .Ja,
+            "ko" => .Ko,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelAnalyzerStatus {
+    Active,
+    Building,
+    Unknown(str),
+}
+
+pub fn ModelAnalyzerStatus.wire(value: ModelAnalyzerStatus) -> str {
+    match value {
+        .Active => "ACTIVE",
+        .Building => "BUILDING",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelAnalyzerStatus {
+    fn to_json(value: ModelAnalyzerStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAnalyzerStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelAnalyzerStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAnalyzerStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAnalyzerStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "ACTIVE" => .Active,
+            "BUILDING" => .Building,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelEncryptionConfiguration {
+    pub r#sse_type: Option<ModelSseType> = .None,
+    pub r#kms_key_arn: Option<str> = .None,
+}
+
+impl std.Json for ModelEncryptionConfiguration {
+    fn absent() -> ModelEncryptionConfiguration fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEncryptionConfiguration", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEncryptionConfiguration fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEncryptionConfiguration fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEncryptionConfiguration {
+            r#sse_type: json_optional<ModelSseType>(bytes, offsets, depth, "sseType")?,
+            r#kms_key_arn: json_optional<str>(bytes, offsets, depth, "kmsKeyArn")?,
+        }
+    }
+    fn to_json(v: ModelEncryptionConfiguration, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#sse_type, "sseType", mut out, mut at, mut comma)
+        json_write_some(v.r#kms_key_arn, "kmsKeyArn", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSseType {
+    Aes256,
+    AwsKms,
+    Unknown(str),
+}
+
+pub fn ModelSseType.wire(value: ModelSseType) -> str {
+    match value {
+        .Aes256 => "AES256",
+        .AwsKms => "aws:kms",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSseType {
+    fn to_json(value: ModelSseType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSseType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSseType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSseType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSseType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "AES256" => .Aes256,
+            "aws:kms" => .AwsKms,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCreateIndexOutput {
+    pub r#index_arn: str,
+}
+
+impl std.Json for ModelCreateIndexOutput {
+    fn absent() -> ModelCreateIndexOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateIndexOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateIndexOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateIndexOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateIndexOutput {
+            r#index_arn: json_required<str>(bytes, offsets, depth, "indexArn", start)?,
+        }
+    }
+    fn to_json(v: ModelCreateIndexOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#index_arn, "indexArn", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCreateVectorBucketOutput {
+    pub r#vector_bucket_arn: str,
+}
+
+impl std.Json for ModelCreateVectorBucketOutput {
+    fn absent() -> ModelCreateVectorBucketOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateVectorBucketOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateVectorBucketOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateVectorBucketOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateVectorBucketOutput {
+            r#vector_bucket_arn: json_required<str>(bytes, offsets, depth, "vectorBucketArn", start)?,
+        }
+    }
+    fn to_json(v: ModelCreateVectorBucketOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#vector_bucket_arn, "vectorBucketArn", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteIndexOutput {
+}
+
+impl std.Json for ModelDeleteIndexOutput {
+    fn absent() -> ModelDeleteIndexOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteIndexOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteIndexOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteIndexOutput fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteIndexOutput {
+        }
+    }
+    fn to_json(v: ModelDeleteIndexOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteVectorBucketOutput {
+}
+
+impl std.Json for ModelDeleteVectorBucketOutput {
+    fn absent() -> ModelDeleteVectorBucketOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteVectorBucketOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteVectorBucketOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteVectorBucketOutput fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteVectorBucketOutput {
+        }
+    }
+    fn to_json(v: ModelDeleteVectorBucketOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteVectorBucketPolicyOutput {
+}
+
+impl std.Json for ModelDeleteVectorBucketPolicyOutput {
+    fn absent() -> ModelDeleteVectorBucketPolicyOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteVectorBucketPolicyOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteVectorBucketPolicyOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteVectorBucketPolicyOutput fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteVectorBucketPolicyOutput {
+        }
+    }
+    fn to_json(v: ModelDeleteVectorBucketPolicyOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteVectorsOutput {
+}
+
+impl std.Json for ModelDeleteVectorsOutput {
+    fn absent() -> ModelDeleteVectorsOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteVectorsOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteVectorsOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteVectorsOutput fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteVectorsOutput {
+        }
+    }
+    fn to_json(v: ModelDeleteVectorsOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetIndexOutput {
+    pub r#index: ModelIndex,
+}
+
+impl std.Json for ModelGetIndexOutput {
+    fn absent() -> ModelGetIndexOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetIndexOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetIndexOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetIndexOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetIndexOutput {
+            r#index: json_required<ModelIndex>(bytes, offsets, depth, "index", start)?,
+        }
+    }
+    fn to_json(v: ModelGetIndexOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#index, "index", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelIndex {
+    pub r#vector_bucket_name: str,
+    pub r#index_name: str,
+    pub r#index_arn: str,
+    pub r#creation_time: AwsTimestamp,
+    pub r#data_type: ModelDataType,
+    pub r#dimension: i32,
+    pub r#distance_metric: ModelDistanceMetric,
+    pub r#metadata_configuration: Option<ModelMetadataConfiguration> = .None,
+    pub r#encryption_configuration: Option<ModelEncryptionConfiguration> = .None,
+    pub r#index_mode: Option<ModelIndexMode> = .None,
+}
+
+impl std.Json for ModelIndex {
+    fn absent() -> ModelIndex fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelIndex", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelIndex fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelIndex fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelIndex {
+            r#vector_bucket_name: json_required<str>(bytes, offsets, depth, "vectorBucketName", start)?,
+            r#index_name: json_required<str>(bytes, offsets, depth, "indexName", start)?,
+            r#index_arn: json_required<str>(bytes, offsets, depth, "indexArn", start)?,
+            r#creation_time: json_required<AwsTimestamp>(bytes, offsets, depth, "creationTime", start)?,
+            r#data_type: json_required<ModelDataType>(bytes, offsets, depth, "dataType", start)?,
+            r#dimension: json_required<i32>(bytes, offsets, depth, "dimension", start)?,
+            r#distance_metric: json_required<ModelDistanceMetric>(bytes, offsets, depth, "distanceMetric", start)?,
+            r#metadata_configuration: json_optional<ModelMetadataConfiguration>(bytes, offsets, depth, "metadataConfiguration")?,
+            r#encryption_configuration: json_optional<ModelEncryptionConfiguration>(bytes, offsets, depth, "encryptionConfiguration")?,
+            r#index_mode: json_optional<ModelIndexMode>(bytes, offsets, depth, "indexMode")?,
+        }
+    }
+    fn to_json(v: ModelIndex, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#vector_bucket_name, "vectorBucketName", mut out, mut at, mut comma)
+        json_write(v.r#index_name, "indexName", mut out, mut at, mut comma)
+        json_write(v.r#index_arn, "indexArn", mut out, mut at, mut comma)
+        json_write(v.r#creation_time, "creationTime", mut out, mut at, mut comma)
+        json_write(v.r#data_type, "dataType", mut out, mut at, mut comma)
+        json_write(v.r#dimension, "dimension", mut out, mut at, mut comma)
+        json_write(v.r#distance_metric, "distanceMetric", mut out, mut at, mut comma)
+        json_write_some(v.r#metadata_configuration, "metadataConfiguration", mut out, mut at, mut comma)
+        json_write_some(v.r#encryption_configuration, "encryptionConfiguration", mut out, mut at, mut comma)
+        json_write_some(v.r#index_mode, "indexMode", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelIndexMode {
+    Classic,
+    Enhanced,
+    Unknown(str),
+}
+
+pub fn ModelIndexMode.wire(value: ModelIndexMode) -> str {
+    match value {
+        .Classic => "CLASSIC",
+        .Enhanced => "ENHANCED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelIndexMode {
+    fn to_json(value: ModelIndexMode, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelIndexMode fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelIndexMode fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelIndexMode", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelIndexMode fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "CLASSIC" => .Classic,
+            "ENHANCED" => .Enhanced,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelGetVectorBucketOutput {
+    pub r#vector_bucket: ModelVectorBucket,
+}
+
+impl std.Json for ModelGetVectorBucketOutput {
+    fn absent() -> ModelGetVectorBucketOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetVectorBucketOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetVectorBucketOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetVectorBucketOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetVectorBucketOutput {
+            r#vector_bucket: json_required<ModelVectorBucket>(bytes, offsets, depth, "vectorBucket", start)?,
+        }
+    }
+    fn to_json(v: ModelGetVectorBucketOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#vector_bucket, "vectorBucket", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelVectorBucket {
+    pub r#vector_bucket_name: str,
+    pub r#vector_bucket_arn: str,
+    pub r#creation_time: AwsTimestamp,
+    pub r#encryption_configuration: Option<ModelEncryptionConfiguration> = .None,
+    pub r#default_index_mode: Option<ModelIndexMode> = .None,
+}
+
+impl std.Json for ModelVectorBucket {
+    fn absent() -> ModelVectorBucket fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelVectorBucket", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelVectorBucket fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelVectorBucket fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelVectorBucket {
+            r#vector_bucket_name: json_required<str>(bytes, offsets, depth, "vectorBucketName", start)?,
+            r#vector_bucket_arn: json_required<str>(bytes, offsets, depth, "vectorBucketArn", start)?,
+            r#creation_time: json_required<AwsTimestamp>(bytes, offsets, depth, "creationTime", start)?,
+            r#encryption_configuration: json_optional<ModelEncryptionConfiguration>(bytes, offsets, depth, "encryptionConfiguration")?,
+            r#default_index_mode: json_optional<ModelIndexMode>(bytes, offsets, depth, "defaultIndexMode")?,
+        }
+    }
+    fn to_json(v: ModelVectorBucket, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#vector_bucket_name, "vectorBucketName", mut out, mut at, mut comma)
+        json_write(v.r#vector_bucket_arn, "vectorBucketArn", mut out, mut at, mut comma)
+        json_write(v.r#creation_time, "creationTime", mut out, mut at, mut comma)
+        json_write_some(v.r#encryption_configuration, "encryptionConfiguration", mut out, mut at, mut comma)
+        json_write_some(v.r#default_index_mode, "defaultIndexMode", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetVectorBucketLoggingOutput {
+    pub r#vector_bucket_logging_status: ModelVectorBucketLoggingStatus,
+}
+
+impl std.Json for ModelGetVectorBucketLoggingOutput {
+    fn absent() -> ModelGetVectorBucketLoggingOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetVectorBucketLoggingOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetVectorBucketLoggingOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetVectorBucketLoggingOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetVectorBucketLoggingOutput {
+            r#vector_bucket_logging_status: json_required<ModelVectorBucketLoggingStatus>(bytes, offsets, depth, "vectorBucketLoggingStatus", start)?,
+        }
+    }
+    fn to_json(v: ModelGetVectorBucketLoggingOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#vector_bucket_logging_status, "vectorBucketLoggingStatus", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelVectorBucketLoggingStatus {
+    pub r#logging_enabled: Option<ModelLoggingEnabled> = .None,
+}
+
+impl std.Json for ModelVectorBucketLoggingStatus {
+    fn absent() -> ModelVectorBucketLoggingStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelVectorBucketLoggingStatus", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelVectorBucketLoggingStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelVectorBucketLoggingStatus fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelVectorBucketLoggingStatus {
+            r#logging_enabled: json_optional<ModelLoggingEnabled>(bytes, offsets, depth, "loggingEnabled")?,
+        }
+    }
+    fn to_json(v: ModelVectorBucketLoggingStatus, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#logging_enabled, "loggingEnabled", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelLoggingEnabled {
+    pub r#target_bucket: str,
+    pub r#target_prefix: str,
+    pub r#target_object_key_format: ModelTargetObjectKeyFormat,
+}
+
+impl std.Json for ModelLoggingEnabled {
+    fn absent() -> ModelLoggingEnabled fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelLoggingEnabled", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelLoggingEnabled fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelLoggingEnabled fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelLoggingEnabled {
+            r#target_bucket: json_required<str>(bytes, offsets, depth, "targetBucket", start)?,
+            r#target_prefix: json_required<str>(bytes, offsets, depth, "targetPrefix", start)?,
+            r#target_object_key_format: json_required<ModelTargetObjectKeyFormat>(bytes, offsets, depth, "targetObjectKeyFormat", start)?,
+        }
+    }
+    fn to_json(v: ModelLoggingEnabled, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#target_bucket, "targetBucket", mut out, mut at, mut comma)
+        json_write(v.r#target_prefix, "targetPrefix", mut out, mut at, mut comma)
+        json_write(v.r#target_object_key_format, "targetObjectKeyFormat", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTargetObjectKeyFormat {
+    pub r#partitioned_prefix: ModelPartitionedPrefix,
+}
+
+impl std.Json for ModelTargetObjectKeyFormat {
+    fn absent() -> ModelTargetObjectKeyFormat fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTargetObjectKeyFormat", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTargetObjectKeyFormat fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTargetObjectKeyFormat fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTargetObjectKeyFormat {
+            r#partitioned_prefix: json_required<ModelPartitionedPrefix>(bytes, offsets, depth, "partitionedPrefix", start)?,
+        }
+    }
+    fn to_json(v: ModelTargetObjectKeyFormat, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#partitioned_prefix, "partitionedPrefix", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPartitionedPrefix {
+    pub r#partition_date_source: ModelPartitionDateSource,
+}
+
+impl std.Json for ModelPartitionedPrefix {
+    fn absent() -> ModelPartitionedPrefix fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPartitionedPrefix", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPartitionedPrefix fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPartitionedPrefix fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPartitionedPrefix {
+            r#partition_date_source: json_required<ModelPartitionDateSource>(bytes, offsets, depth, "partitionDateSource", start)?,
+        }
+    }
+    fn to_json(v: ModelPartitionedPrefix, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#partition_date_source, "partitionDateSource", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelPartitionDateSource {
+    EventTime,
+    DeliveryTime,
+    Unknown(str),
+}
+
+pub fn ModelPartitionDateSource.wire(value: ModelPartitionDateSource) -> str {
+    match value {
+        .EventTime => "EventTime",
+        .DeliveryTime => "DeliveryTime",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPartitionDateSource {
+    fn to_json(value: ModelPartitionDateSource, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPartitionDateSource fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPartitionDateSource fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPartitionDateSource", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPartitionDateSource fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "EventTime" => .EventTime,
+            "DeliveryTime" => .DeliveryTime,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelGetVectorBucketPolicyOutput {
+    pub r#policy: Option<str> = .None,
+}
+
+impl std.Json for ModelGetVectorBucketPolicyOutput {
+    fn absent() -> ModelGetVectorBucketPolicyOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetVectorBucketPolicyOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetVectorBucketPolicyOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetVectorBucketPolicyOutput fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetVectorBucketPolicyOutput {
+            r#policy: json_optional<str>(bytes, offsets, depth, "policy")?,
+        }
+    }
+    fn to_json(v: ModelGetVectorBucketPolicyOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#policy, "policy", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetVectorsOutput {
+    pub r#vectors: Vec<ModelGetOutputVector>,
+}
+
+impl std.Json for ModelGetVectorsOutput {
+    fn absent() -> ModelGetVectorsOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetVectorsOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetVectorsOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetVectorsOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetVectorsOutput {
+            r#vectors: json_required<Vec<ModelGetOutputVector>>(bytes, offsets, depth, "vectors", start)?,
+        }
+    }
+    fn to_json(v: ModelGetVectorsOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#vectors, "vectors", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetOutputVector {
+    pub r#key: str,
+    pub r#data: Option<ModelVectorData> = .None,
+    pub r#metadata: Option<std.json.Value> = .None,
+}
+
+impl std.Json for ModelGetOutputVector {
+    fn absent() -> ModelGetOutputVector fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetOutputVector", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetOutputVector fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetOutputVector fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetOutputVector {
+            r#key: json_required<str>(bytes, offsets, depth, "key", start)?,
+            r#data: json_optional<ModelVectorData>(bytes, offsets, depth, "data")?,
+            r#metadata: json_present<std.json.Value>(bytes, offsets, depth, "metadata")?,
+        }
+    }
+    fn to_json(v: ModelGetOutputVector, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#key, "key", mut out, mut at, mut comma)
+        json_write_some(v.r#data, "data", mut out, mut at, mut comma)
+        json_write_some(v.r#metadata, "metadata", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelVectorData {
+    Float32(Vec<f32>),
+}
+
+impl std.Json for ModelVectorData {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelVectorData", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Float32(v) => {
+                std.json.put(mut out, mut at, "{")
+                std.json.put_str(mut out, mut at, "float32")
+                std.json.put(mut out, mut at, ":")
+                std.Json.to_json(v, mut out, mut at)
+                std.json.put(mut out, mut at, "}")
+            },
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelVectorData>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let .Some(field) = c.next_field()? else { fail std.json.Bad { at, expected: "ModelVectorData", found: .Other } }
+        let selected: ModelVectorData = if field.key_eq("float32") { .Float32(field.value.decode<Vec<f32>>()?) } else { fail std.json.Bad { at, expected: "ModelVectorData", found: .Other } }
+        if c.next_field()? is .Some(_) { fail std.json.Bad { at, expected: "ModelVectorData", found: .Other } }
+        at = end
+        move selected
+        
+    }
+}
+
+pub struct ModelListIndexesOutput {
+    pub r#next_token: Option<str> = .None,
+    pub r#indexes: Vec<ModelIndexSummary>,
+}
+
+impl std.Json for ModelListIndexesOutput {
+    fn absent() -> ModelListIndexesOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListIndexesOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListIndexesOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListIndexesOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListIndexesOutput {
+            r#next_token: json_optional<str>(bytes, offsets, depth, "nextToken")?,
+            r#indexes: json_required<Vec<ModelIndexSummary>>(bytes, offsets, depth, "indexes", start)?,
+        }
+    }
+    fn to_json(v: ModelListIndexesOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#next_token, "nextToken", mut out, mut at, mut comma)
+        json_write(v.r#indexes, "indexes", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelIndexSummary {
+    pub r#vector_bucket_name: str,
+    pub r#index_name: str,
+    pub r#index_arn: str,
+    pub r#creation_time: AwsTimestamp,
+}
+
+impl std.Json for ModelIndexSummary {
+    fn absent() -> ModelIndexSummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelIndexSummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelIndexSummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelIndexSummary fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelIndexSummary {
+            r#vector_bucket_name: json_required<str>(bytes, offsets, depth, "vectorBucketName", start)?,
+            r#index_name: json_required<str>(bytes, offsets, depth, "indexName", start)?,
+            r#index_arn: json_required<str>(bytes, offsets, depth, "indexArn", start)?,
+            r#creation_time: json_required<AwsTimestamp>(bytes, offsets, depth, "creationTime", start)?,
+        }
+    }
+    fn to_json(v: ModelIndexSummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#vector_bucket_name, "vectorBucketName", mut out, mut at, mut comma)
+        json_write(v.r#index_name, "indexName", mut out, mut at, mut comma)
+        json_write(v.r#index_arn, "indexArn", mut out, mut at, mut comma)
+        json_write(v.r#creation_time, "creationTime", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListTagsForResourceOutput {
+    pub r#tags: Map<str, str>,
+}
+
+impl std.Json for ModelListTagsForResourceOutput {
+    fn absent() -> ModelListTagsForResourceOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListTagsForResourceOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListTagsForResourceOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListTagsForResourceOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListTagsForResourceOutput {
+            r#tags: json_required<Map<str, str>>(bytes, offsets, depth, "tags", start)?,
+        }
+    }
+    fn to_json(v: ModelListTagsForResourceOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#tags, "tags", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListVectorBucketsOutput {
+    pub r#next_token: Option<str> = .None,
+    pub r#vector_buckets: Vec<ModelVectorBucketSummary>,
+}
+
+impl std.Json for ModelListVectorBucketsOutput {
+    fn absent() -> ModelListVectorBucketsOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListVectorBucketsOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListVectorBucketsOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListVectorBucketsOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListVectorBucketsOutput {
+            r#next_token: json_optional<str>(bytes, offsets, depth, "nextToken")?,
+            r#vector_buckets: json_required<Vec<ModelVectorBucketSummary>>(bytes, offsets, depth, "vectorBuckets", start)?,
+        }
+    }
+    fn to_json(v: ModelListVectorBucketsOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#next_token, "nextToken", mut out, mut at, mut comma)
+        json_write(v.r#vector_buckets, "vectorBuckets", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelVectorBucketSummary {
+    pub r#vector_bucket_name: str,
+    pub r#vector_bucket_arn: str,
+    pub r#creation_time: AwsTimestamp,
+}
+
+impl std.Json for ModelVectorBucketSummary {
+    fn absent() -> ModelVectorBucketSummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelVectorBucketSummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelVectorBucketSummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelVectorBucketSummary fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelVectorBucketSummary {
+            r#vector_bucket_name: json_required<str>(bytes, offsets, depth, "vectorBucketName", start)?,
+            r#vector_bucket_arn: json_required<str>(bytes, offsets, depth, "vectorBucketArn", start)?,
+            r#creation_time: json_required<AwsTimestamp>(bytes, offsets, depth, "creationTime", start)?,
+        }
+    }
+    fn to_json(v: ModelVectorBucketSummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#vector_bucket_name, "vectorBucketName", mut out, mut at, mut comma)
+        json_write(v.r#vector_bucket_arn, "vectorBucketArn", mut out, mut at, mut comma)
+        json_write(v.r#creation_time, "creationTime", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListVectorsOutput {
+    pub r#next_token: Option<str> = .None,
+    pub r#vectors: Vec<ModelListOutputVector>,
+}
+
+impl std.Json for ModelListVectorsOutput {
+    fn absent() -> ModelListVectorsOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListVectorsOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListVectorsOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListVectorsOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListVectorsOutput {
+            r#next_token: json_optional<str>(bytes, offsets, depth, "nextToken")?,
+            r#vectors: json_required<Vec<ModelListOutputVector>>(bytes, offsets, depth, "vectors", start)?,
+        }
+    }
+    fn to_json(v: ModelListVectorsOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#next_token, "nextToken", mut out, mut at, mut comma)
+        json_write(v.r#vectors, "vectors", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListOutputVector {
+    pub r#key: str,
+    pub r#data: Option<ModelVectorData> = .None,
+    pub r#metadata: Option<std.json.Value> = .None,
+}
+
+impl std.Json for ModelListOutputVector {
+    fn absent() -> ModelListOutputVector fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListOutputVector", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListOutputVector fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListOutputVector fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListOutputVector {
+            r#key: json_required<str>(bytes, offsets, depth, "key", start)?,
+            r#data: json_optional<ModelVectorData>(bytes, offsets, depth, "data")?,
+            r#metadata: json_present<std.json.Value>(bytes, offsets, depth, "metadata")?,
+        }
+    }
+    fn to_json(v: ModelListOutputVector, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#key, "key", mut out, mut at, mut comma)
+        json_write_some(v.r#data, "data", mut out, mut at, mut comma)
+        json_write_some(v.r#metadata, "metadata", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPutVectorBucketDefaultIndexModeOutput {
+}
+
+impl std.Json for ModelPutVectorBucketDefaultIndexModeOutput {
+    fn absent() -> ModelPutVectorBucketDefaultIndexModeOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPutVectorBucketDefaultIndexModeOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPutVectorBucketDefaultIndexModeOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPutVectorBucketDefaultIndexModeOutput fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelPutVectorBucketDefaultIndexModeOutput {
+        }
+    }
+    fn to_json(v: ModelPutVectorBucketDefaultIndexModeOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPutVectorBucketLoggingOutput {
+}
+
+impl std.Json for ModelPutVectorBucketLoggingOutput {
+    fn absent() -> ModelPutVectorBucketLoggingOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPutVectorBucketLoggingOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPutVectorBucketLoggingOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPutVectorBucketLoggingOutput fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelPutVectorBucketLoggingOutput {
+        }
+    }
+    fn to_json(v: ModelPutVectorBucketLoggingOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPutVectorBucketPolicyOutput {
+}
+
+impl std.Json for ModelPutVectorBucketPolicyOutput {
+    fn absent() -> ModelPutVectorBucketPolicyOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPutVectorBucketPolicyOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPutVectorBucketPolicyOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPutVectorBucketPolicyOutput fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelPutVectorBucketPolicyOutput {
+        }
+    }
+    fn to_json(v: ModelPutVectorBucketPolicyOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPutInputVector {
+    pub r#key: str,
+    pub r#data: ModelVectorData,
+    pub r#metadata: Option<std.json.Value> = .None,
+}
+
+impl std.Json for ModelPutInputVector {
+    fn absent() -> ModelPutInputVector fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPutInputVector", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPutInputVector fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPutInputVector fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPutInputVector {
+            r#key: json_required<str>(bytes, offsets, depth, "key", start)?,
+            r#data: json_required<ModelVectorData>(bytes, offsets, depth, "data", start)?,
+            r#metadata: json_present<std.json.Value>(bytes, offsets, depth, "metadata")?,
+        }
+    }
+    fn to_json(v: ModelPutInputVector, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#key, "key", mut out, mut at, mut comma)
+        json_write(v.r#data, "data", mut out, mut at, mut comma)
+        json_write_some(v.r#metadata, "metadata", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPutVectorsOutput {
+}
+
+impl std.Json for ModelPutVectorsOutput {
+    fn absent() -> ModelPutVectorsOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPutVectorsOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPutVectorsOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPutVectorsOutput fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelPutVectorsOutput {
+        }
+    }
+    fn to_json(v: ModelPutVectorsOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelQueryText {
+    pub r#text: str,
+    pub r#metadata_key: str,
+}
+
+impl std.Json for ModelQueryText {
+    fn absent() -> ModelQueryText fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelQueryText", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelQueryText fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelQueryText fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelQueryText {
+            r#text: json_required<str>(bytes, offsets, depth, "text", start)?,
+            r#metadata_key: json_required<str>(bytes, offsets, depth, "metadataKey", start)?,
+        }
+    }
+    fn to_json(v: ModelQueryText, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#text, "text", mut out, mut at, mut comma)
+        json_write(v.r#metadata_key, "metadataKey", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelQueryVectorsOutput {
+    pub r#vectors: Vec<ModelQueryOutputVector>,
+    pub r#distance_metric: ModelDistanceMetric,
+    pub r#next_token: Option<str> = .None,
+}
+
+impl std.Json for ModelQueryVectorsOutput {
+    fn absent() -> ModelQueryVectorsOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelQueryVectorsOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelQueryVectorsOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelQueryVectorsOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelQueryVectorsOutput {
+            r#vectors: json_required<Vec<ModelQueryOutputVector>>(bytes, offsets, depth, "vectors", start)?,
+            r#distance_metric: json_required<ModelDistanceMetric>(bytes, offsets, depth, "distanceMetric", start)?,
+            r#next_token: json_optional<str>(bytes, offsets, depth, "nextToken")?,
+        }
+    }
+    fn to_json(v: ModelQueryVectorsOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#vectors, "vectors", mut out, mut at, mut comma)
+        json_write(v.r#distance_metric, "distanceMetric", mut out, mut at, mut comma)
+        json_write_some(v.r#next_token, "nextToken", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelQueryOutputVector {
+    pub r#distance: Option<f32> = .None,
+    pub r#scores: Option<ModelQueryScores> = .None,
+    pub r#key: str,
+    pub r#metadata: Option<std.json.Value> = .None,
+}
+
+impl std.Json for ModelQueryOutputVector {
+    fn absent() -> ModelQueryOutputVector fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelQueryOutputVector", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelQueryOutputVector fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelQueryOutputVector fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelQueryOutputVector {
+            r#distance: json_optional<f32>(bytes, offsets, depth, "distance")?,
+            r#scores: json_optional<ModelQueryScores>(bytes, offsets, depth, "scores")?,
+            r#key: json_required<str>(bytes, offsets, depth, "key", start)?,
+            r#metadata: json_present<std.json.Value>(bytes, offsets, depth, "metadata")?,
+        }
+    }
+    fn to_json(v: ModelQueryOutputVector, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#distance, "distance", mut out, mut at, mut comma)
+        json_write_some(v.r#scores, "scores", mut out, mut at, mut comma)
+        json_write(v.r#key, "key", mut out, mut at, mut comma)
+        json_write_some(v.r#metadata, "metadata", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelQueryScores {
+    pub r#fused: Option<f32> = .None,
+    pub r#bm25_scores: Option<Vec<ModelBm25Score>> = .None,
+    pub r#vector_distance: Option<f32> = .None,
+}
+
+impl std.Json for ModelQueryScores {
+    fn absent() -> ModelQueryScores fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelQueryScores", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelQueryScores fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelQueryScores fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelQueryScores {
+            r#fused: json_optional<f32>(bytes, offsets, depth, "fused")?,
+            r#bm25_scores: json_optional<Vec<ModelBm25Score>>(bytes, offsets, depth, "bm25Scores")?,
+            r#vector_distance: json_optional<f32>(bytes, offsets, depth, "vectorDistance")?,
+        }
+    }
+    fn to_json(v: ModelQueryScores, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#fused, "fused", mut out, mut at, mut comma)
+        json_write_some(v.r#bm25_scores, "bm25Scores", mut out, mut at, mut comma)
+        json_write_some(v.r#vector_distance, "vectorDistance", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelBm25Score {
+    pub r#metadata_key: str,
+    pub r#score: f32,
+}
+
+impl std.Json for ModelBm25Score {
+    fn absent() -> ModelBm25Score fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBm25Score", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBm25Score fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBm25Score fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBm25Score {
+            r#metadata_key: json_required<str>(bytes, offsets, depth, "metadataKey", start)?,
+            r#score: json_required<f32>(bytes, offsets, depth, "score", start)?,
+        }
+    }
+    fn to_json(v: ModelBm25Score, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#metadata_key, "metadataKey", mut out, mut at, mut comma)
+        json_write(v.r#score, "score", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTagResourceOutput {
+}
+
+impl std.Json for ModelTagResourceOutput {
+    fn absent() -> ModelTagResourceOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTagResourceOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTagResourceOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTagResourceOutput fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelTagResourceOutput {
+        }
+    }
+    fn to_json(v: ModelTagResourceOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUntagResourceOutput {
+}
+
+impl std.Json for ModelUntagResourceOutput {
+    fn absent() -> ModelUntagResourceOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUntagResourceOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUntagResourceOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUntagResourceOutput fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelUntagResourceOutput {
+        }
+    }
+    fn to_json(v: ModelUntagResourceOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateIndexModeOutput {
+}
+
+impl std.Json for ModelUpdateIndexModeOutput {
+    fn absent() -> ModelUpdateIndexModeOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateIndexModeOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateIndexModeOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateIndexModeOutput fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateIndexModeOutput {
+        }
+    }
+    fn to_json(v: ModelUpdateIndexModeOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMetadataConfigurationAdd {
+    pub r#text_search_configurations: Option<Vec<ModelTextSearchConfiguration>> = .None,
+}
+
+impl std.Json for ModelMetadataConfigurationAdd {
+    fn absent() -> ModelMetadataConfigurationAdd fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMetadataConfigurationAdd", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMetadataConfigurationAdd fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMetadataConfigurationAdd fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMetadataConfigurationAdd {
+            r#text_search_configurations: json_optional<Vec<ModelTextSearchConfiguration>>(bytes, offsets, depth, "textSearchConfigurations")?,
+        }
+    }
+    fn to_json(v: ModelMetadataConfigurationAdd, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#text_search_configurations, "textSearchConfigurations", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMetadataConfigurationDelete {
+    pub r#text_search_configurations: Option<Vec<ModelTextSearchConfigurationKey>> = .None,
+}
+
+impl std.Json for ModelMetadataConfigurationDelete {
+    fn absent() -> ModelMetadataConfigurationDelete fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMetadataConfigurationDelete", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMetadataConfigurationDelete fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMetadataConfigurationDelete fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMetadataConfigurationDelete {
+            r#text_search_configurations: json_optional<Vec<ModelTextSearchConfigurationKey>>(bytes, offsets, depth, "textSearchConfigurations")?,
+        }
+    }
+    fn to_json(v: ModelMetadataConfigurationDelete, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#text_search_configurations, "textSearchConfigurations", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTextSearchConfigurationKey {
+    pub r#metadata_key: str,
+}
+
+impl std.Json for ModelTextSearchConfigurationKey {
+    fn absent() -> ModelTextSearchConfigurationKey fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTextSearchConfigurationKey", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTextSearchConfigurationKey fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTextSearchConfigurationKey fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTextSearchConfigurationKey {
+            r#metadata_key: json_required<str>(bytes, offsets, depth, "metadataKey", start)?,
+        }
+    }
+    fn to_json(v: ModelTextSearchConfigurationKey, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#metadata_key, "metadataKey", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateMetadataConfigurationOutput {
+    pub r#index_arn: str,
+}
+
+impl std.Json for ModelUpdateMetadataConfigurationOutput {
+    fn absent() -> ModelUpdateMetadataConfigurationOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateMetadataConfigurationOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateMetadataConfigurationOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateMetadataConfigurationOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateMetadataConfigurationOutput {
+            r#index_arn: json_required<str>(bytes, offsets, depth, "indexArn", start)?,
+        }
+    }
+    fn to_json(v: ModelUpdateMetadataConfigurationOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#index_arn, "indexArn", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /CreateIndex
+pub struct CreateIndexRequest {
+    pub r#vector_bucket_name: Option<str> = .None,
+    pub r#vector_bucket_arn: Option<str> = .None,
+    pub r#index_name: str,
+    pub r#data_type: ModelDataType,
+    pub r#dimension: i32,
+    pub r#distance_metric: ModelDistanceMetric,
+    pub r#metadata_configuration: Option<ModelMetadataConfiguration> = .None,
+    pub r#encryption_configuration: Option<ModelEncryptionConfiguration> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+}
+
+pub fn prepare_create_index(input: CreateIndexRequest) -> Request {
+    let path = "/CreateIndex"
+    let body = "{"
+    if input.r#vector_bucket_name is .Some(v) { add_member(mut body, "vectorBucketName", std.json.encode(v)) }
+    if input.r#vector_bucket_arn is .Some(v) { add_member(mut body, "vectorBucketArn", std.json.encode(v)) }
+    add_member(mut body, "indexName", std.json.encode(input.r#index_name))
+    add_member(mut body, "dataType", std.json.encode(input.r#data_type))
+    add_member(mut body, "dimension", std.json.encode(input.r#dimension))
+    add_member(mut body, "distanceMetric", std.json.encode(input.r#distance_metric))
+    if input.r#metadata_configuration is .Some(v) { add_member(mut body, "metadataConfiguration", std.json.encode(v)) }
+    if input.r#encryption_configuration is .Some(v) { add_member(mut body, "encryptionConfiguration", std.json.encode(v)) }
+    if input.r#tags is .Some(v) { add_member(mut body, "tags", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateIndexError { ConflictException, NotFoundException, ServiceQuotaExceededException, ServiceUnavailableException, AccessDeniedException, InternalServerException, RequestTimeoutException, TooManyRequestsException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3vectors.createIndex (POST /CreateIndex)
+pub fn r#create_index(client: AwsClient, input: CreateIndexRequest) -> ModelCreateIndexOutput
+    needs { Transport, std.sys.Clock } fails { CreateIndexError } {
+    let req = prepare_create_index(input)
+    let res = match (try aws_rest_send(client, "s3vectors", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "NotFoundException" { fail .NotFoundException }
+            if tag == "NotFound" { fail .NotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceUnavailableException" { fail .ServiceUnavailableException }
+            if tag == "ServiceUnavailable" { fail .ServiceUnavailableException }
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "RequestTimeoutException" { fail .RequestTimeoutException }
+            if tag == "RequestTimeout" { fail .RequestTimeoutException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCreateIndexOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /CreateVectorBucket
+pub struct CreateVectorBucketRequest {
+    pub r#vector_bucket_name: str,
+    pub r#encryption_configuration: Option<ModelEncryptionConfiguration> = .None,
+    pub r#tags: Option<Map<str, str>> = .None,
+}
+
+pub fn prepare_create_vector_bucket(input: CreateVectorBucketRequest) -> Request {
+    let path = "/CreateVectorBucket"
+    let body = "{"
+    add_member(mut body, "vectorBucketName", std.json.encode(input.r#vector_bucket_name))
+    if input.r#encryption_configuration is .Some(v) { add_member(mut body, "encryptionConfiguration", std.json.encode(v)) }
+    if input.r#tags is .Some(v) { add_member(mut body, "tags", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateVectorBucketError { ConflictException, ServiceQuotaExceededException, ServiceUnavailableException, AccessDeniedException, InternalServerException, RequestTimeoutException, TooManyRequestsException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3vectors.createVectorBucket (POST /CreateVectorBucket)
+pub fn r#create_vector_bucket(client: AwsClient, input: CreateVectorBucketRequest) -> ModelCreateVectorBucketOutput
+    needs { Transport, std.sys.Clock } fails { CreateVectorBucketError } {
+    let req = prepare_create_vector_bucket(input)
+    let res = match (try aws_rest_send(client, "s3vectors", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceUnavailableException" { fail .ServiceUnavailableException }
+            if tag == "ServiceUnavailable" { fail .ServiceUnavailableException }
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "RequestTimeoutException" { fail .RequestTimeoutException }
+            if tag == "RequestTimeout" { fail .RequestTimeoutException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCreateVectorBucketOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /DeleteIndex
+pub struct DeleteIndexRequest {
+    pub r#vector_bucket_name: Option<str> = .None,
+    pub r#index_name: Option<str> = .None,
+    pub r#index_arn: Option<str> = .None,
+}
+
+pub fn prepare_delete_index(input: DeleteIndexRequest) -> Request {
+    let path = "/DeleteIndex"
+    let body = "{"
+    if input.r#vector_bucket_name is .Some(v) { add_member(mut body, "vectorBucketName", std.json.encode(v)) }
+    if input.r#index_name is .Some(v) { add_member(mut body, "indexName", std.json.encode(v)) }
+    if input.r#index_arn is .Some(v) { add_member(mut body, "indexArn", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteIndexError { NotFoundException, ServiceUnavailableException, AccessDeniedException, InternalServerException, RequestTimeoutException, TooManyRequestsException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3vectors.deleteIndex (POST /DeleteIndex)
+pub fn r#delete_index(client: AwsClient, input: DeleteIndexRequest) -> ModelDeleteIndexOutput
+    needs { Transport, std.sys.Clock } fails { DeleteIndexError } {
+    let req = prepare_delete_index(input)
+    let res = match (try aws_rest_send(client, "s3vectors", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "NotFoundException" { fail .NotFoundException }
+            if tag == "NotFound" { fail .NotFoundException }
+            if tag == "ServiceUnavailableException" { fail .ServiceUnavailableException }
+            if tag == "ServiceUnavailable" { fail .ServiceUnavailableException }
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "RequestTimeoutException" { fail .RequestTimeoutException }
+            if tag == "RequestTimeout" { fail .RequestTimeoutException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteIndexOutput>("{}")? } else { std.json.decode<ModelDeleteIndexOutput>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /DeleteVectorBucket
+pub struct DeleteVectorBucketRequest {
+    pub r#vector_bucket_name: Option<str> = .None,
+    pub r#vector_bucket_arn: Option<str> = .None,
+}
+
+pub fn prepare_delete_vector_bucket(input: DeleteVectorBucketRequest) -> Request {
+    let path = "/DeleteVectorBucket"
+    let body = "{"
+    if input.r#vector_bucket_name is .Some(v) { add_member(mut body, "vectorBucketName", std.json.encode(v)) }
+    if input.r#vector_bucket_arn is .Some(v) { add_member(mut body, "vectorBucketArn", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteVectorBucketError { ConflictException, NotFoundException, ServiceUnavailableException, AccessDeniedException, InternalServerException, RequestTimeoutException, TooManyRequestsException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3vectors.deleteVectorBucket (POST /DeleteVectorBucket)
+pub fn r#delete_vector_bucket(client: AwsClient, input: DeleteVectorBucketRequest) -> ModelDeleteVectorBucketOutput
+    needs { Transport, std.sys.Clock } fails { DeleteVectorBucketError } {
+    let req = prepare_delete_vector_bucket(input)
+    let res = match (try aws_rest_send(client, "s3vectors", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "NotFoundException" { fail .NotFoundException }
+            if tag == "NotFound" { fail .NotFoundException }
+            if tag == "ServiceUnavailableException" { fail .ServiceUnavailableException }
+            if tag == "ServiceUnavailable" { fail .ServiceUnavailableException }
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "RequestTimeoutException" { fail .RequestTimeoutException }
+            if tag == "RequestTimeout" { fail .RequestTimeoutException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteVectorBucketOutput>("{}")? } else { std.json.decode<ModelDeleteVectorBucketOutput>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /DeleteVectorBucketPolicy
+pub struct DeleteVectorBucketPolicyRequest {
+    pub r#vector_bucket_name: Option<str> = .None,
+    pub r#vector_bucket_arn: Option<str> = .None,
+}
+
+pub fn prepare_delete_vector_bucket_policy(input: DeleteVectorBucketPolicyRequest) -> Request {
+    let path = "/DeleteVectorBucketPolicy"
+    let body = "{"
+    if input.r#vector_bucket_name is .Some(v) { add_member(mut body, "vectorBucketName", std.json.encode(v)) }
+    if input.r#vector_bucket_arn is .Some(v) { add_member(mut body, "vectorBucketArn", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteVectorBucketPolicyError { NotFoundException, ServiceUnavailableException, AccessDeniedException, InternalServerException, RequestTimeoutException, TooManyRequestsException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3vectors.deleteVectorBucketPolicy (POST /DeleteVectorBucketPolicy)
+pub fn r#delete_vector_bucket_policy(client: AwsClient, input: DeleteVectorBucketPolicyRequest) -> ModelDeleteVectorBucketPolicyOutput
+    needs { Transport, std.sys.Clock } fails { DeleteVectorBucketPolicyError } {
+    let req = prepare_delete_vector_bucket_policy(input)
+    let res = match (try aws_rest_send(client, "s3vectors", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "NotFoundException" { fail .NotFoundException }
+            if tag == "NotFound" { fail .NotFoundException }
+            if tag == "ServiceUnavailableException" { fail .ServiceUnavailableException }
+            if tag == "ServiceUnavailable" { fail .ServiceUnavailableException }
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "RequestTimeoutException" { fail .RequestTimeoutException }
+            if tag == "RequestTimeout" { fail .RequestTimeoutException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteVectorBucketPolicyOutput>("{}")? } else { std.json.decode<ModelDeleteVectorBucketPolicyOutput>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /DeleteVectors
+pub struct DeleteVectorsRequest {
+    pub r#vector_bucket_name: Option<str> = .None,
+    pub r#index_name: Option<str> = .None,
+    pub r#index_arn: Option<str> = .None,
+    pub r#keys: Vec<str>,
+}
+
+pub fn prepare_delete_vectors(input: DeleteVectorsRequest) -> Request {
+    let path = "/DeleteVectors"
+    let body = "{"
+    if input.r#vector_bucket_name is .Some(v) { add_member(mut body, "vectorBucketName", std.json.encode(v)) }
+    if input.r#index_name is .Some(v) { add_member(mut body, "indexName", std.json.encode(v)) }
+    if input.r#index_arn is .Some(v) { add_member(mut body, "indexArn", std.json.encode(v)) }
+    add_member(mut body, "keys", std.json.encode(input.r#keys))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteVectorsError { AccessDeniedException, KmsDisabledException, KmsInvalidKeyUsageException, KmsInvalidStateException, KmsNotFoundException, NotFoundException, ServiceUnavailableException, InternalServerException, RequestTimeoutException, TooManyRequestsException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3vectors.deleteVectors (POST /DeleteVectors)
+pub fn r#delete_vectors(client: AwsClient, input: DeleteVectorsRequest) -> ModelDeleteVectorsOutput
+    needs { Transport, std.sys.Clock } fails { DeleteVectorsError } {
+    let req = prepare_delete_vectors(input)
+    let res = match (try aws_rest_send(client, "s3vectors", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "KmsDisabledException" { fail .KmsDisabledException }
+            if tag == "KmsDisabled" { fail .KmsDisabledException }
+            if tag == "KmsInvalidKeyUsageException" { fail .KmsInvalidKeyUsageException }
+            if tag == "KmsInvalidKeyUsage" { fail .KmsInvalidKeyUsageException }
+            if tag == "KmsInvalidStateException" { fail .KmsInvalidStateException }
+            if tag == "KmsInvalidState" { fail .KmsInvalidStateException }
+            if tag == "KmsNotFoundException" { fail .KmsNotFoundException }
+            if tag == "KmsNotFound" { fail .KmsNotFoundException }
+            if tag == "NotFoundException" { fail .NotFoundException }
+            if tag == "NotFound" { fail .NotFoundException }
+            if tag == "ServiceUnavailableException" { fail .ServiceUnavailableException }
+            if tag == "ServiceUnavailable" { fail .ServiceUnavailableException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "RequestTimeoutException" { fail .RequestTimeoutException }
+            if tag == "RequestTimeout" { fail .RequestTimeoutException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteVectorsOutput>("{}")? } else { std.json.decode<ModelDeleteVectorsOutput>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /GetIndex
+pub struct GetIndexRequest {
+    pub r#vector_bucket_name: Option<str> = .None,
+    pub r#index_name: Option<str> = .None,
+    pub r#index_arn: Option<str> = .None,
+}
+
+pub fn prepare_get_index(input: GetIndexRequest) -> Request {
+    let path = "/GetIndex"
+    let body = "{"
+    if input.r#vector_bucket_name is .Some(v) { add_member(mut body, "vectorBucketName", std.json.encode(v)) }
+    if input.r#index_name is .Some(v) { add_member(mut body, "indexName", std.json.encode(v)) }
+    if input.r#index_arn is .Some(v) { add_member(mut body, "indexArn", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetIndexError { NotFoundException, ServiceUnavailableException, AccessDeniedException, InternalServerException, RequestTimeoutException, TooManyRequestsException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3vectors.getIndex (POST /GetIndex)
+pub fn r#get_index(client: AwsClient, input: GetIndexRequest) -> ModelGetIndexOutput
+    needs { Transport, std.sys.Clock } fails { GetIndexError } {
+    let req = prepare_get_index(input)
+    let res = match (try aws_rest_send(client, "s3vectors", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "NotFoundException" { fail .NotFoundException }
+            if tag == "NotFound" { fail .NotFoundException }
+            if tag == "ServiceUnavailableException" { fail .ServiceUnavailableException }
+            if tag == "ServiceUnavailable" { fail .ServiceUnavailableException }
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "RequestTimeoutException" { fail .RequestTimeoutException }
+            if tag == "RequestTimeout" { fail .RequestTimeoutException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetIndexOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /GetVectorBucket
+pub struct GetVectorBucketRequest {
+    pub r#vector_bucket_name: Option<str> = .None,
+    pub r#vector_bucket_arn: Option<str> = .None,
+}
+
+pub fn prepare_get_vector_bucket(input: GetVectorBucketRequest) -> Request {
+    let path = "/GetVectorBucket"
+    let body = "{"
+    if input.r#vector_bucket_name is .Some(v) { add_member(mut body, "vectorBucketName", std.json.encode(v)) }
+    if input.r#vector_bucket_arn is .Some(v) { add_member(mut body, "vectorBucketArn", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetVectorBucketError { NotFoundException, ServiceUnavailableException, AccessDeniedException, InternalServerException, RequestTimeoutException, TooManyRequestsException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3vectors.getVectorBucket (POST /GetVectorBucket)
+pub fn r#get_vector_bucket(client: AwsClient, input: GetVectorBucketRequest) -> ModelGetVectorBucketOutput
+    needs { Transport, std.sys.Clock } fails { GetVectorBucketError } {
+    let req = prepare_get_vector_bucket(input)
+    let res = match (try aws_rest_send(client, "s3vectors", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "NotFoundException" { fail .NotFoundException }
+            if tag == "NotFound" { fail .NotFoundException }
+            if tag == "ServiceUnavailableException" { fail .ServiceUnavailableException }
+            if tag == "ServiceUnavailable" { fail .ServiceUnavailableException }
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "RequestTimeoutException" { fail .RequestTimeoutException }
+            if tag == "RequestTimeout" { fail .RequestTimeoutException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetVectorBucketOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /GetVectorBucketLogging
+pub struct GetVectorBucketLoggingRequest {
+    pub r#vector_bucket_name: Option<str> = .None,
+    pub r#vector_bucket_arn: Option<str> = .None,
+}
+
+pub fn prepare_get_vector_bucket_logging(input: GetVectorBucketLoggingRequest) -> Request {
+    let path = "/GetVectorBucketLogging"
+    let body = "{"
+    if input.r#vector_bucket_name is .Some(v) { add_member(mut body, "vectorBucketName", std.json.encode(v)) }
+    if input.r#vector_bucket_arn is .Some(v) { add_member(mut body, "vectorBucketArn", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetVectorBucketLoggingError { NotFoundException, ServiceUnavailableException, AccessDeniedException, InternalServerException, RequestTimeoutException, TooManyRequestsException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3vectors.getVectorBucketLogging (POST /GetVectorBucketLogging)
+pub fn r#get_vector_bucket_logging(client: AwsClient, input: GetVectorBucketLoggingRequest) -> ModelGetVectorBucketLoggingOutput
+    needs { Transport, std.sys.Clock } fails { GetVectorBucketLoggingError } {
+    let req = prepare_get_vector_bucket_logging(input)
+    let res = match (try aws_rest_send(client, "s3vectors", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "NotFoundException" { fail .NotFoundException }
+            if tag == "NotFound" { fail .NotFoundException }
+            if tag == "ServiceUnavailableException" { fail .ServiceUnavailableException }
+            if tag == "ServiceUnavailable" { fail .ServiceUnavailableException }
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "RequestTimeoutException" { fail .RequestTimeoutException }
+            if tag == "RequestTimeout" { fail .RequestTimeoutException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetVectorBucketLoggingOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /GetVectorBucketPolicy
+pub struct GetVectorBucketPolicyRequest {
+    pub r#vector_bucket_name: Option<str> = .None,
+    pub r#vector_bucket_arn: Option<str> = .None,
+}
+
+pub fn prepare_get_vector_bucket_policy(input: GetVectorBucketPolicyRequest) -> Request {
+    let path = "/GetVectorBucketPolicy"
+    let body = "{"
+    if input.r#vector_bucket_name is .Some(v) { add_member(mut body, "vectorBucketName", std.json.encode(v)) }
+    if input.r#vector_bucket_arn is .Some(v) { add_member(mut body, "vectorBucketArn", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetVectorBucketPolicyError { NotFoundException, ServiceUnavailableException, AccessDeniedException, InternalServerException, RequestTimeoutException, TooManyRequestsException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3vectors.getVectorBucketPolicy (POST /GetVectorBucketPolicy)
+pub fn r#get_vector_bucket_policy(client: AwsClient, input: GetVectorBucketPolicyRequest) -> ModelGetVectorBucketPolicyOutput
+    needs { Transport, std.sys.Clock } fails { GetVectorBucketPolicyError } {
+    let req = prepare_get_vector_bucket_policy(input)
+    let res = match (try aws_rest_send(client, "s3vectors", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "NotFoundException" { fail .NotFoundException }
+            if tag == "NotFound" { fail .NotFoundException }
+            if tag == "ServiceUnavailableException" { fail .ServiceUnavailableException }
+            if tag == "ServiceUnavailable" { fail .ServiceUnavailableException }
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "RequestTimeoutException" { fail .RequestTimeoutException }
+            if tag == "RequestTimeout" { fail .RequestTimeoutException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetVectorBucketPolicyOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /GetVectors
+pub struct GetVectorsRequest {
+    pub r#vector_bucket_name: Option<str> = .None,
+    pub r#index_name: Option<str> = .None,
+    pub r#index_arn: Option<str> = .None,
+    pub r#keys: Vec<str>,
+    pub r#return_data: Option<bool> = .None,
+    pub r#return_metadata: Option<bool> = .None,
+}
+
+pub fn prepare_get_vectors(input: GetVectorsRequest) -> Request {
+    let path = "/GetVectors"
+    let body = "{"
+    if input.r#vector_bucket_name is .Some(v) { add_member(mut body, "vectorBucketName", std.json.encode(v)) }
+    if input.r#index_name is .Some(v) { add_member(mut body, "indexName", std.json.encode(v)) }
+    if input.r#index_arn is .Some(v) { add_member(mut body, "indexArn", std.json.encode(v)) }
+    add_member(mut body, "keys", std.json.encode(input.r#keys))
+    if input.r#return_data is .Some(v) { add_member(mut body, "returnData", std.json.encode(v)) }
+    if input.r#return_metadata is .Some(v) { add_member(mut body, "returnMetadata", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetVectorsError { KmsDisabledException, KmsInvalidKeyUsageException, KmsInvalidStateException, KmsNotFoundException, NotFoundException, ServiceUnavailableException, AccessDeniedException, InternalServerException, RequestTimeoutException, TooManyRequestsException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3vectors.getVectors (POST /GetVectors)
+pub fn r#get_vectors(client: AwsClient, input: GetVectorsRequest) -> ModelGetVectorsOutput
+    needs { Transport, std.sys.Clock } fails { GetVectorsError } {
+    let req = prepare_get_vectors(input)
+    let res = match (try aws_rest_send(client, "s3vectors", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "KmsDisabledException" { fail .KmsDisabledException }
+            if tag == "KmsDisabled" { fail .KmsDisabledException }
+            if tag == "KmsInvalidKeyUsageException" { fail .KmsInvalidKeyUsageException }
+            if tag == "KmsInvalidKeyUsage" { fail .KmsInvalidKeyUsageException }
+            if tag == "KmsInvalidStateException" { fail .KmsInvalidStateException }
+            if tag == "KmsInvalidState" { fail .KmsInvalidStateException }
+            if tag == "KmsNotFoundException" { fail .KmsNotFoundException }
+            if tag == "KmsNotFound" { fail .KmsNotFoundException }
+            if tag == "NotFoundException" { fail .NotFoundException }
+            if tag == "NotFound" { fail .NotFoundException }
+            if tag == "ServiceUnavailableException" { fail .ServiceUnavailableException }
+            if tag == "ServiceUnavailable" { fail .ServiceUnavailableException }
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "RequestTimeoutException" { fail .RequestTimeoutException }
+            if tag == "RequestTimeout" { fail .RequestTimeoutException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetVectorsOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /ListIndexes
+pub struct ListIndexesRequest {
+    pub r#vector_bucket_name: Option<str> = .None,
+    pub r#vector_bucket_arn: Option<str> = .None,
+    pub r#max_results: Option<i32> = .None,
+    pub r#next_token: Option<str> = .None,
+    pub r#prefix: Option<str> = .None,
+}
+
+pub fn prepare_list_indexes(input: ListIndexesRequest) -> Request {
+    let path = "/ListIndexes"
+    let body = "{"
+    if input.r#vector_bucket_name is .Some(v) { add_member(mut body, "vectorBucketName", std.json.encode(v)) }
+    if input.r#vector_bucket_arn is .Some(v) { add_member(mut body, "vectorBucketArn", std.json.encode(v)) }
+    if input.r#max_results is .Some(v) { add_member(mut body, "maxResults", std.json.encode(v)) }
+    if input.r#next_token is .Some(v) { add_member(mut body, "nextToken", std.json.encode(v)) }
+    if input.r#prefix is .Some(v) { add_member(mut body, "prefix", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListIndexesError { NotFoundException, ServiceUnavailableException, AccessDeniedException, InternalServerException, RequestTimeoutException, TooManyRequestsException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3vectors.listIndexes (POST /ListIndexes)
+pub fn r#list_indexes(client: AwsClient, input: ListIndexesRequest) -> ModelListIndexesOutput
+    needs { Transport, std.sys.Clock } fails { ListIndexesError } {
+    let req = prepare_list_indexes(input)
+    let res = match (try aws_rest_send(client, "s3vectors", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "NotFoundException" { fail .NotFoundException }
+            if tag == "NotFound" { fail .NotFoundException }
+            if tag == "ServiceUnavailableException" { fail .ServiceUnavailableException }
+            if tag == "ServiceUnavailable" { fail .ServiceUnavailableException }
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "RequestTimeoutException" { fail .RequestTimeoutException }
+            if tag == "RequestTimeout" { fail .RequestTimeoutException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListIndexesOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /tags/{resourceArn}
+pub struct ListTagsForResourceRequest {
+    pub r#resource_arn: str,
+}
+
+pub fn prepare_list_tags_for_resource(input: ListTagsForResourceRequest) -> Request fails { TransportError } {
+    let path = "/tags/{resourceArn}"
+    if input.r#resource_arn.is_empty() { fail .InvalidRequest }
+    path = path.replace("{resourceArn}", escape(input.r#resource_arn))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListTagsForResourceError { NotFoundException, ServiceUnavailableException, AccessDeniedException, InternalServerException, RequestTimeoutException, TooManyRequestsException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3vectors.listTagsForResource (GET /tags/{resourceArn})
+pub fn r#list_tags_for_resource(client: AwsClient, input: ListTagsForResourceRequest) -> ModelListTagsForResourceOutput
+    needs { Transport, std.sys.Clock } fails { ListTagsForResourceError } {
+    let req = match (try prepare_list_tags_for_resource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "s3vectors", "GET", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "NotFoundException" { fail .NotFoundException }
+            if tag == "NotFound" { fail .NotFoundException }
+            if tag == "ServiceUnavailableException" { fail .ServiceUnavailableException }
+            if tag == "ServiceUnavailable" { fail .ServiceUnavailableException }
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "RequestTimeoutException" { fail .RequestTimeoutException }
+            if tag == "RequestTimeout" { fail .RequestTimeoutException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListTagsForResourceOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /ListVectorBuckets
+pub struct ListVectorBucketsRequest {
+    pub r#max_results: Option<i32> = .None,
+    pub r#next_token: Option<str> = .None,
+    pub r#prefix: Option<str> = .None,
+}
+
+pub fn prepare_list_vector_buckets(input: ListVectorBucketsRequest) -> Request {
+    let path = "/ListVectorBuckets"
+    let body = "{"
+    if input.r#max_results is .Some(v) { add_member(mut body, "maxResults", std.json.encode(v)) }
+    if input.r#next_token is .Some(v) { add_member(mut body, "nextToken", std.json.encode(v)) }
+    if input.r#prefix is .Some(v) { add_member(mut body, "prefix", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListVectorBucketsError { ServiceUnavailableException, AccessDeniedException, InternalServerException, RequestTimeoutException, TooManyRequestsException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3vectors.listVectorBuckets (POST /ListVectorBuckets)
+pub fn r#list_vector_buckets(client: AwsClient, input: ListVectorBucketsRequest) -> ModelListVectorBucketsOutput
+    needs { Transport, std.sys.Clock } fails { ListVectorBucketsError } {
+    let req = prepare_list_vector_buckets(input)
+    let res = match (try aws_rest_send(client, "s3vectors", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ServiceUnavailableException" { fail .ServiceUnavailableException }
+            if tag == "ServiceUnavailable" { fail .ServiceUnavailableException }
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "RequestTimeoutException" { fail .RequestTimeoutException }
+            if tag == "RequestTimeout" { fail .RequestTimeoutException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListVectorBucketsOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /ListVectors
+pub struct ListVectorsRequest {
+    pub r#vector_bucket_name: Option<str> = .None,
+    pub r#index_name: Option<str> = .None,
+    pub r#index_arn: Option<str> = .None,
+    pub r#max_results: Option<i32> = .None,
+    pub r#next_token: Option<str> = .None,
+    pub r#segment_count: Option<i32> = .None,
+    pub r#segment_index: Option<i32> = .None,
+    pub r#return_data: Option<bool> = .None,
+    pub r#return_metadata: Option<bool> = .None,
+}
+
+pub fn prepare_list_vectors(input: ListVectorsRequest) -> Request {
+    let path = "/ListVectors"
+    let body = "{"
+    if input.r#vector_bucket_name is .Some(v) { add_member(mut body, "vectorBucketName", std.json.encode(v)) }
+    if input.r#index_name is .Some(v) { add_member(mut body, "indexName", std.json.encode(v)) }
+    if input.r#index_arn is .Some(v) { add_member(mut body, "indexArn", std.json.encode(v)) }
+    if input.r#max_results is .Some(v) { add_member(mut body, "maxResults", std.json.encode(v)) }
+    if input.r#next_token is .Some(v) { add_member(mut body, "nextToken", std.json.encode(v)) }
+    if input.r#segment_count is .Some(v) { add_member(mut body, "segmentCount", std.json.encode(v)) }
+    if input.r#segment_index is .Some(v) { add_member(mut body, "segmentIndex", std.json.encode(v)) }
+    if input.r#return_data is .Some(v) { add_member(mut body, "returnData", std.json.encode(v)) }
+    if input.r#return_metadata is .Some(v) { add_member(mut body, "returnMetadata", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListVectorsError { AccessDeniedException, NotFoundException, ServiceUnavailableException, InternalServerException, RequestTimeoutException, TooManyRequestsException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3vectors.listVectors (POST /ListVectors)
+pub fn r#list_vectors(client: AwsClient, input: ListVectorsRequest) -> ModelListVectorsOutput
+    needs { Transport, std.sys.Clock } fails { ListVectorsError } {
+    let req = prepare_list_vectors(input)
+    let res = match (try aws_rest_send(client, "s3vectors", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "NotFoundException" { fail .NotFoundException }
+            if tag == "NotFound" { fail .NotFoundException }
+            if tag == "ServiceUnavailableException" { fail .ServiceUnavailableException }
+            if tag == "ServiceUnavailable" { fail .ServiceUnavailableException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "RequestTimeoutException" { fail .RequestTimeoutException }
+            if tag == "RequestTimeout" { fail .RequestTimeoutException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListVectorsOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /PutVectorBucketDefaultIndexMode
+pub struct PutVectorBucketDefaultIndexModeRequest {
+    pub r#vector_bucket_name: Option<str> = .None,
+    pub r#vector_bucket_arn: Option<str> = .None,
+    pub r#default_index_mode: ModelIndexMode,
+}
+
+pub fn prepare_put_vector_bucket_default_index_mode(input: PutVectorBucketDefaultIndexModeRequest) -> Request {
+    let path = "/PutVectorBucketDefaultIndexMode"
+    let body = "{"
+    if input.r#vector_bucket_name is .Some(v) { add_member(mut body, "vectorBucketName", std.json.encode(v)) }
+    if input.r#vector_bucket_arn is .Some(v) { add_member(mut body, "vectorBucketArn", std.json.encode(v)) }
+    add_member(mut body, "defaultIndexMode", std.json.encode(input.r#default_index_mode))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PutVectorBucketDefaultIndexModeError { NotFoundException, ServiceUnavailableException, AccessDeniedException, InternalServerException, RequestTimeoutException, TooManyRequestsException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3vectors.putVectorBucketDefaultIndexMode (POST /PutVectorBucketDefaultIndexMode)
+pub fn r#put_vector_bucket_default_index_mode(client: AwsClient, input: PutVectorBucketDefaultIndexModeRequest) -> ModelPutVectorBucketDefaultIndexModeOutput
+    needs { Transport, std.sys.Clock } fails { PutVectorBucketDefaultIndexModeError } {
+    let req = prepare_put_vector_bucket_default_index_mode(input)
+    let res = match (try aws_rest_send(client, "s3vectors", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "NotFoundException" { fail .NotFoundException }
+            if tag == "NotFound" { fail .NotFoundException }
+            if tag == "ServiceUnavailableException" { fail .ServiceUnavailableException }
+            if tag == "ServiceUnavailable" { fail .ServiceUnavailableException }
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "RequestTimeoutException" { fail .RequestTimeoutException }
+            if tag == "RequestTimeout" { fail .RequestTimeoutException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelPutVectorBucketDefaultIndexModeOutput>("{}")? } else { std.json.decode<ModelPutVectorBucketDefaultIndexModeOutput>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /PutVectorBucketLogging
+pub struct PutVectorBucketLoggingRequest {
+    pub r#vector_bucket_name: Option<str> = .None,
+    pub r#vector_bucket_arn: Option<str> = .None,
+    pub r#vector_bucket_logging_status: ModelVectorBucketLoggingStatus,
+}
+
+pub fn prepare_put_vector_bucket_logging(input: PutVectorBucketLoggingRequest) -> Request {
+    let path = "/PutVectorBucketLogging"
+    let body = "{"
+    if input.r#vector_bucket_name is .Some(v) { add_member(mut body, "vectorBucketName", std.json.encode(v)) }
+    if input.r#vector_bucket_arn is .Some(v) { add_member(mut body, "vectorBucketArn", std.json.encode(v)) }
+    add_member(mut body, "vectorBucketLoggingStatus", std.json.encode(input.r#vector_bucket_logging_status))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PutVectorBucketLoggingError { ConflictException, NotFoundException, ServiceUnavailableException, AccessDeniedException, InternalServerException, RequestTimeoutException, TooManyRequestsException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3vectors.putVectorBucketLogging (POST /PutVectorBucketLogging)
+pub fn r#put_vector_bucket_logging(client: AwsClient, input: PutVectorBucketLoggingRequest) -> ModelPutVectorBucketLoggingOutput
+    needs { Transport, std.sys.Clock } fails { PutVectorBucketLoggingError } {
+    let req = prepare_put_vector_bucket_logging(input)
+    let res = match (try aws_rest_send(client, "s3vectors", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "NotFoundException" { fail .NotFoundException }
+            if tag == "NotFound" { fail .NotFoundException }
+            if tag == "ServiceUnavailableException" { fail .ServiceUnavailableException }
+            if tag == "ServiceUnavailable" { fail .ServiceUnavailableException }
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "RequestTimeoutException" { fail .RequestTimeoutException }
+            if tag == "RequestTimeout" { fail .RequestTimeoutException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelPutVectorBucketLoggingOutput>("{}")? } else { std.json.decode<ModelPutVectorBucketLoggingOutput>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /PutVectorBucketPolicy
+pub struct PutVectorBucketPolicyRequest {
+    pub r#vector_bucket_name: Option<str> = .None,
+    pub r#vector_bucket_arn: Option<str> = .None,
+    pub r#policy: str,
+}
+
+pub fn prepare_put_vector_bucket_policy(input: PutVectorBucketPolicyRequest) -> Request {
+    let path = "/PutVectorBucketPolicy"
+    let body = "{"
+    if input.r#vector_bucket_name is .Some(v) { add_member(mut body, "vectorBucketName", std.json.encode(v)) }
+    if input.r#vector_bucket_arn is .Some(v) { add_member(mut body, "vectorBucketArn", std.json.encode(v)) }
+    add_member(mut body, "policy", std.json.encode(input.r#policy))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PutVectorBucketPolicyError { NotFoundException, ServiceUnavailableException, AccessDeniedException, InternalServerException, RequestTimeoutException, TooManyRequestsException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3vectors.putVectorBucketPolicy (POST /PutVectorBucketPolicy)
+pub fn r#put_vector_bucket_policy(client: AwsClient, input: PutVectorBucketPolicyRequest) -> ModelPutVectorBucketPolicyOutput
+    needs { Transport, std.sys.Clock } fails { PutVectorBucketPolicyError } {
+    let req = prepare_put_vector_bucket_policy(input)
+    let res = match (try aws_rest_send(client, "s3vectors", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "NotFoundException" { fail .NotFoundException }
+            if tag == "NotFound" { fail .NotFoundException }
+            if tag == "ServiceUnavailableException" { fail .ServiceUnavailableException }
+            if tag == "ServiceUnavailable" { fail .ServiceUnavailableException }
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "RequestTimeoutException" { fail .RequestTimeoutException }
+            if tag == "RequestTimeout" { fail .RequestTimeoutException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelPutVectorBucketPolicyOutput>("{}")? } else { std.json.decode<ModelPutVectorBucketPolicyOutput>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /PutVectors
+pub struct PutVectorsRequest {
+    pub r#vector_bucket_name: Option<str> = .None,
+    pub r#index_name: Option<str> = .None,
+    pub r#index_arn: Option<str> = .None,
+    pub r#vectors: Vec<ModelPutInputVector>,
+}
+
+pub fn prepare_put_vectors(input: PutVectorsRequest) -> Request {
+    let path = "/PutVectors"
+    let body = "{"
+    if input.r#vector_bucket_name is .Some(v) { add_member(mut body, "vectorBucketName", std.json.encode(v)) }
+    if input.r#index_name is .Some(v) { add_member(mut body, "indexName", std.json.encode(v)) }
+    if input.r#index_arn is .Some(v) { add_member(mut body, "indexArn", std.json.encode(v)) }
+    add_member(mut body, "vectors", std.json.encode(input.r#vectors))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PutVectorsError { AccessDeniedException, KmsDisabledException, KmsInvalidKeyUsageException, KmsInvalidStateException, KmsNotFoundException, NotFoundException, ServiceQuotaExceededException, ServiceUnavailableException, InternalServerException, RequestTimeoutException, TooManyRequestsException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3vectors.putVectors (POST /PutVectors)
+pub fn r#put_vectors(client: AwsClient, input: PutVectorsRequest) -> ModelPutVectorsOutput
+    needs { Transport, std.sys.Clock } fails { PutVectorsError } {
+    let req = prepare_put_vectors(input)
+    let res = match (try aws_rest_send(client, "s3vectors", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "KmsDisabledException" { fail .KmsDisabledException }
+            if tag == "KmsDisabled" { fail .KmsDisabledException }
+            if tag == "KmsInvalidKeyUsageException" { fail .KmsInvalidKeyUsageException }
+            if tag == "KmsInvalidKeyUsage" { fail .KmsInvalidKeyUsageException }
+            if tag == "KmsInvalidStateException" { fail .KmsInvalidStateException }
+            if tag == "KmsInvalidState" { fail .KmsInvalidStateException }
+            if tag == "KmsNotFoundException" { fail .KmsNotFoundException }
+            if tag == "KmsNotFound" { fail .KmsNotFoundException }
+            if tag == "NotFoundException" { fail .NotFoundException }
+            if tag == "NotFound" { fail .NotFoundException }
+            if tag == "ServiceQuotaExceededException" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceQuotaExceeded" { fail .ServiceQuotaExceededException }
+            if tag == "ServiceUnavailableException" { fail .ServiceUnavailableException }
+            if tag == "ServiceUnavailable" { fail .ServiceUnavailableException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "RequestTimeoutException" { fail .RequestTimeoutException }
+            if tag == "RequestTimeout" { fail .RequestTimeoutException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelPutVectorsOutput>("{}")? } else { std.json.decode<ModelPutVectorsOutput>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /QueryVectors
+pub struct QueryVectorsRequest {
+    pub r#vector_bucket_name: Option<str> = .None,
+    pub r#index_name: Option<str> = .None,
+    pub r#index_arn: Option<str> = .None,
+    pub r#top_k: i32,
+    pub r#query_vector: Option<ModelVectorData> = .None,
+    pub r#filter: Option<std.json.Value> = .None,
+    pub r#query_mode: Option<ModelIndexMode> = .None,
+    pub r#return_metadata: Option<bool> = .None,
+    pub r#return_distance: Option<bool> = .None,
+    pub r#query_texts: Option<Vec<ModelQueryText>> = .None,
+    pub r#return_scores: Option<bool> = .None,
+    pub r#next_token: Option<str> = .None,
+}
+
+pub fn prepare_query_vectors(input: QueryVectorsRequest) -> Request {
+    let path = "/QueryVectors"
+    let body = "{"
+    if input.r#vector_bucket_name is .Some(v) { add_member(mut body, "vectorBucketName", std.json.encode(v)) }
+    if input.r#index_name is .Some(v) { add_member(mut body, "indexName", std.json.encode(v)) }
+    if input.r#index_arn is .Some(v) { add_member(mut body, "indexArn", std.json.encode(v)) }
+    add_member(mut body, "topK", std.json.encode(input.r#top_k))
+    if input.r#query_vector is .Some(v) { add_member(mut body, "queryVector", std.json.encode(v)) }
+    if input.r#filter is .Some(v) { add_member(mut body, "filter", std.json.encode(v)) }
+    if input.r#query_mode is .Some(v) { add_member(mut body, "queryMode", std.json.encode(v)) }
+    if input.r#return_metadata is .Some(v) { add_member(mut body, "returnMetadata", std.json.encode(v)) }
+    if input.r#return_distance is .Some(v) { add_member(mut body, "returnDistance", std.json.encode(v)) }
+    if input.r#query_texts is .Some(v) { add_member(mut body, "queryTexts", std.json.encode(v)) }
+    if input.r#return_scores is .Some(v) { add_member(mut body, "returnScores", std.json.encode(v)) }
+    if input.r#next_token is .Some(v) { add_member(mut body, "nextToken", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum QueryVectorsError { KmsDisabledException, KmsInvalidKeyUsageException, KmsInvalidStateException, KmsNotFoundException, NotFoundException, ServiceUnavailableException, AccessDeniedException, InternalServerException, RequestTimeoutException, TooManyRequestsException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3vectors.queryVectors (POST /QueryVectors)
+pub fn r#query_vectors(client: AwsClient, input: QueryVectorsRequest) -> ModelQueryVectorsOutput
+    needs { Transport, std.sys.Clock } fails { QueryVectorsError } {
+    let req = prepare_query_vectors(input)
+    let res = match (try aws_rest_send(client, "s3vectors", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "KmsDisabledException" { fail .KmsDisabledException }
+            if tag == "KmsDisabled" { fail .KmsDisabledException }
+            if tag == "KmsInvalidKeyUsageException" { fail .KmsInvalidKeyUsageException }
+            if tag == "KmsInvalidKeyUsage" { fail .KmsInvalidKeyUsageException }
+            if tag == "KmsInvalidStateException" { fail .KmsInvalidStateException }
+            if tag == "KmsInvalidState" { fail .KmsInvalidStateException }
+            if tag == "KmsNotFoundException" { fail .KmsNotFoundException }
+            if tag == "KmsNotFound" { fail .KmsNotFoundException }
+            if tag == "NotFoundException" { fail .NotFoundException }
+            if tag == "NotFound" { fail .NotFoundException }
+            if tag == "ServiceUnavailableException" { fail .ServiceUnavailableException }
+            if tag == "ServiceUnavailable" { fail .ServiceUnavailableException }
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "RequestTimeoutException" { fail .RequestTimeoutException }
+            if tag == "RequestTimeout" { fail .RequestTimeoutException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelQueryVectorsOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /tags/{resourceArn}
+pub struct TagResourceRequest {
+    pub r#resource_arn: str,
+    pub r#tags: Map<str, str>,
+}
+
+pub fn prepare_tag_resource(input: TagResourceRequest) -> Request fails { TransportError } {
+    let path = "/tags/{resourceArn}"
+    if input.r#resource_arn.is_empty() { fail .InvalidRequest }
+    path = path.replace("{resourceArn}", escape(input.r#resource_arn))
+    let body = "{"
+    add_member(mut body, "tags", std.json.encode(input.r#tags))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum TagResourceError { ConflictException, NotFoundException, ServiceUnavailableException, AccessDeniedException, InternalServerException, RequestTimeoutException, TooManyRequestsException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3vectors.tagResource (POST /tags/{resourceArn})
+pub fn r#tag_resource(client: AwsClient, input: TagResourceRequest) -> ModelTagResourceOutput
+    needs { Transport, std.sys.Clock } fails { TagResourceError } {
+    let req = match (try prepare_tag_resource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "s3vectors", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "NotFoundException" { fail .NotFoundException }
+            if tag == "NotFound" { fail .NotFoundException }
+            if tag == "ServiceUnavailableException" { fail .ServiceUnavailableException }
+            if tag == "ServiceUnavailable" { fail .ServiceUnavailableException }
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "RequestTimeoutException" { fail .RequestTimeoutException }
+            if tag == "RequestTimeout" { fail .RequestTimeoutException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelTagResourceOutput>("{}")? } else { std.json.decode<ModelTagResourceOutput>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /tags/{resourceArn}
+pub struct UntagResourceRequest {
+    pub r#resource_arn: str,
+    pub r#tag_keys: Vec<str>,
+}
+
+pub fn prepare_untag_resource(input: UntagResourceRequest) -> Request fails { TransportError } {
+    let path = "/tags/{resourceArn}"
+    if input.r#resource_arn.is_empty() { fail .InvalidRequest }
+    path = path.replace("{resourceArn}", escape(input.r#resource_arn))
+    for item in input.r#tag_keys { append_query_param(mut path, "tagKeys", item) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UntagResourceError { ConflictException, NotFoundException, ServiceUnavailableException, AccessDeniedException, InternalServerException, RequestTimeoutException, TooManyRequestsException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3vectors.untagResource (DELETE /tags/{resourceArn})
+pub fn r#untag_resource(client: AwsClient, input: UntagResourceRequest) -> ModelUntagResourceOutput
+    needs { Transport, std.sys.Clock } fails { UntagResourceError } {
+    let req = match (try prepare_untag_resource(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try aws_rest_send(client, "s3vectors", "DELETE", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "NotFoundException" { fail .NotFoundException }
+            if tag == "NotFound" { fail .NotFoundException }
+            if tag == "ServiceUnavailableException" { fail .ServiceUnavailableException }
+            if tag == "ServiceUnavailable" { fail .ServiceUnavailableException }
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "RequestTimeoutException" { fail .RequestTimeoutException }
+            if tag == "RequestTimeout" { fail .RequestTimeoutException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelUntagResourceOutput>("{}")? } else { std.json.decode<ModelUntagResourceOutput>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /UpdateIndexMode
+pub struct UpdateIndexModeRequest {
+    pub r#vector_bucket_name: Option<str> = .None,
+    pub r#index_name: Option<str> = .None,
+    pub r#index_arn: Option<str> = .None,
+    pub r#index_mode: ModelIndexMode,
+}
+
+pub fn prepare_update_index_mode(input: UpdateIndexModeRequest) -> Request {
+    let path = "/UpdateIndexMode"
+    let body = "{"
+    if input.r#vector_bucket_name is .Some(v) { add_member(mut body, "vectorBucketName", std.json.encode(v)) }
+    if input.r#index_name is .Some(v) { add_member(mut body, "indexName", std.json.encode(v)) }
+    if input.r#index_arn is .Some(v) { add_member(mut body, "indexArn", std.json.encode(v)) }
+    add_member(mut body, "indexMode", std.json.encode(input.r#index_mode))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateIndexModeError { NotFoundException, ServiceUnavailableException, AccessDeniedException, InternalServerException, RequestTimeoutException, TooManyRequestsException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3vectors.updateIndexMode (POST /UpdateIndexMode)
+pub fn r#update_index_mode(client: AwsClient, input: UpdateIndexModeRequest) -> ModelUpdateIndexModeOutput
+    needs { Transport, std.sys.Clock } fails { UpdateIndexModeError } {
+    let req = prepare_update_index_mode(input)
+    let res = match (try aws_rest_send(client, "s3vectors", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "NotFoundException" { fail .NotFoundException }
+            if tag == "NotFound" { fail .NotFoundException }
+            if tag == "ServiceUnavailableException" { fail .ServiceUnavailableException }
+            if tag == "ServiceUnavailable" { fail .ServiceUnavailableException }
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "RequestTimeoutException" { fail .RequestTimeoutException }
+            if tag == "RequestTimeout" { fail .RequestTimeoutException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelUpdateIndexModeOutput>("{}")? } else { std.json.decode<ModelUpdateIndexModeOutput>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /UpdateMetadataConfiguration
+pub struct UpdateMetadataConfigurationRequest {
+    pub r#vector_bucket_name: Option<str> = .None,
+    pub r#index_name: Option<str> = .None,
+    pub r#index_arn: Option<str> = .None,
+    pub r#add: Option<ModelMetadataConfigurationAdd> = .None,
+    pub r#delete: Option<ModelMetadataConfigurationDelete> = .None,
+}
+
+pub fn prepare_update_metadata_configuration(input: UpdateMetadataConfigurationRequest) -> Request {
+    let path = "/UpdateMetadataConfiguration"
+    let body = "{"
+    if input.r#vector_bucket_name is .Some(v) { add_member(mut body, "vectorBucketName", std.json.encode(v)) }
+    if input.r#index_name is .Some(v) { add_member(mut body, "indexName", std.json.encode(v)) }
+    if input.r#index_arn is .Some(v) { add_member(mut body, "indexArn", std.json.encode(v)) }
+    if input.r#add is .Some(v) { add_member(mut body, "add", std.json.encode(v)) }
+    if input.r#delete is .Some(v) { add_member(mut body, "delete", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateMetadataConfigurationError { ConflictException, NotFoundException, ServiceUnavailableException, AccessDeniedException, InternalServerException, RequestTimeoutException, TooManyRequestsException, ValidationException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws s3vectors.updateMetadataConfiguration (POST /UpdateMetadataConfiguration)
+pub fn r#update_metadata_configuration(client: AwsClient, input: UpdateMetadataConfigurationRequest) -> ModelUpdateMetadataConfigurationOutput
+    needs { Transport, std.sys.Clock } fails { UpdateMetadataConfigurationError } {
+    let req = prepare_update_metadata_configuration(input)
+    let res = match (try aws_rest_send(client, "s3vectors", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ConflictException" { fail .ConflictException }
+            if tag == "Conflict" { fail .ConflictException }
+            if tag == "NotFoundException" { fail .NotFoundException }
+            if tag == "NotFound" { fail .NotFoundException }
+            if tag == "ServiceUnavailableException" { fail .ServiceUnavailableException }
+            if tag == "ServiceUnavailable" { fail .ServiceUnavailableException }
+            if tag == "AccessDeniedException" { fail .AccessDeniedException }
+            if tag == "AccessDenied" { fail .AccessDeniedException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "RequestTimeoutException" { fail .RequestTimeoutException }
+            if tag == "RequestTimeout" { fail .RequestTimeoutException }
+            if tag == "TooManyRequestsException" { fail .TooManyRequestsException }
+            if tag == "TooManyRequests" { fail .TooManyRequestsException }
+            if tag == "ValidationException" { fail .ValidationException }
+            if tag == "Validation" { fail .ValidationException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelUpdateMetadataConfigurationOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

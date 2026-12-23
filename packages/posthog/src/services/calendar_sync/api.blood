@@ -1,0 +1,364 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace posthog.calendar_sync
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCalendarSyncTriggerResponse {
+    pub r#status: ModelCalendarSyncTriggerResponseStatusEnum,
+}
+
+impl std.Json for ModelCalendarSyncTriggerResponse {
+    fn absent() -> ModelCalendarSyncTriggerResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCalendarSyncTriggerResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCalendarSyncTriggerResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCalendarSyncTriggerResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCalendarSyncTriggerResponse {
+            r#status: json_required<ModelCalendarSyncTriggerResponseStatusEnum>(bytes, offsets, depth, "status", start)?,
+        }
+    }
+    fn to_json(v: ModelCalendarSyncTriggerResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCalendarSyncTriggerResponseStatusEnum {
+    Started,
+    AlreadyRunning,
+    Unknown(str),
+}
+
+pub fn ModelCalendarSyncTriggerResponseStatusEnum.wire(value: ModelCalendarSyncTriggerResponseStatusEnum) -> str {
+    match value {
+        .Started => "started",
+        .AlreadyRunning => "already_running",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCalendarSyncTriggerResponseStatusEnum {
+    fn to_json(value: ModelCalendarSyncTriggerResponseStatusEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCalendarSyncTriggerResponseStatusEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCalendarSyncTriggerResponseStatusEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCalendarSyncTriggerResponseStatusEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCalendarSyncTriggerResponseStatusEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "started" => .Started,
+            "already_running" => .AlreadyRunning,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCalendarSyncInterval {
+    pub r#integration_id: i32,
+    pub r#sync_interval_minutes: i32,
+}
+
+impl std.Json for ModelCalendarSyncInterval {
+    fn absent() -> ModelCalendarSyncInterval fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCalendarSyncInterval", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCalendarSyncInterval fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCalendarSyncInterval fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCalendarSyncInterval {
+            r#integration_id: json_required<i32>(bytes, offsets, depth, "integration_id", start)?,
+            r#sync_interval_minutes: json_required<i32>(bytes, offsets, depth, "sync_interval_minutes", start)?,
+        }
+    }
+    fn to_json(v: ModelCalendarSyncInterval, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#integration_id, "integration_id", mut out, mut at, mut comma)
+        json_write(v.r#sync_interval_minutes, "sync_interval_minutes", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCalendarSyncStatus {
+    pub r#integration_id: i32,
+    pub r#last_synced_at: Option<str>,
+    pub r#is_syncing: bool,
+    pub r#sync_interval_minutes: i32,
+}
+
+impl std.Json for ModelCalendarSyncStatus {
+    fn absent() -> ModelCalendarSyncStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCalendarSyncStatus", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCalendarSyncStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCalendarSyncStatus fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCalendarSyncStatus {
+            r#integration_id: json_required<i32>(bytes, offsets, depth, "integration_id", start)?,
+            r#last_synced_at: json_required<Option<str>>(bytes, offsets, depth, "last_synced_at", start)?,
+            r#is_syncing: json_required<bool>(bytes, offsets, depth, "is_syncing", start)?,
+            r#sync_interval_minutes: json_required<i32>(bytes, offsets, depth, "sync_interval_minutes", start)?,
+        }
+    }
+    fn to_json(v: ModelCalendarSyncStatus, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#integration_id, "integration_id", mut out, mut at, mut comma)
+        json_write(v.r#last_synced_at, "last_synced_at", mut out, mut at, mut comma)
+        json_write(v.r#is_syncing, "is_syncing", mut out, mut at, mut comma)
+        json_write(v.r#sync_interval_minutes, "sync_interval_minutes", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /api/projects/{project_id}/calendar_sync/backfill/
+pub struct CreateCalendarSyncBackfillRequest {
+    pub r#project_id: str,
+    pub r#integration_id: i32,
+    pub r#start_date: str,
+    pub r#end_date: str,
+}
+
+pub fn prepare_create_calendar_sync_backfill(input: CreateCalendarSyncBackfillRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/calendar_sync/backfill/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = "{"
+    add_member(mut body, "integration_id", std.json.encode(input.r#integration_id))
+    add_member(mut body, "start_date", std.json.encode(input.r#start_date))
+    add_member(mut body, "end_date", std.json.encode(input.r#end_date))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateCalendarSyncBackfillError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog calendar_sync.createCalendarSyncBackfill (POST /api/projects/{project_id}/calendar_sync/backfill/)
+pub fn r#create_calendar_sync_backfill(client: Client, input: CreateCalendarSyncBackfillRequest) -> ModelCalendarSyncTriggerResponse
+    needs { Transport } fails { CreateCalendarSyncBackfillError } {
+    let req = match (try prepare_create_calendar_sync_backfill(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCalendarSyncTriggerResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/projects/{project_id}/calendar_sync/interval/
+pub struct CreateCalendarSyncIntervalRequest {
+    pub r#project_id: str,
+    pub r#integration_id: i32,
+    pub r#sync_interval_minutes: i32,
+}
+
+pub fn prepare_create_calendar_sync_interval(input: CreateCalendarSyncIntervalRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/calendar_sync/interval/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = "{"
+    add_member(mut body, "integration_id", std.json.encode(input.r#integration_id))
+    add_member(mut body, "sync_interval_minutes", std.json.encode(input.r#sync_interval_minutes))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateCalendarSyncIntervalError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog calendar_sync.createCalendarSyncInterval (POST /api/projects/{project_id}/calendar_sync/interval/)
+pub fn r#create_calendar_sync_interval(client: Client, input: CreateCalendarSyncIntervalRequest) -> ModelCalendarSyncInterval
+    needs { Transport } fails { CreateCalendarSyncIntervalError } {
+    let req = match (try prepare_create_calendar_sync_interval(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCalendarSyncInterval>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/projects/{project_id}/calendar_sync/sync_now/
+pub struct CreateCalendarSyncSyncNowRequest {
+    pub r#project_id: str,
+    pub r#integration_id: i32,
+}
+
+pub fn prepare_create_calendar_sync_sync_now(input: CreateCalendarSyncSyncNowRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/calendar_sync/sync_now/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = "{"
+    add_member(mut body, "integration_id", std.json.encode(input.r#integration_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateCalendarSyncSyncNowError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog calendar_sync.createCalendarSyncSyncNow (POST /api/projects/{project_id}/calendar_sync/sync_now/)
+pub fn r#create_calendar_sync_sync_now(client: Client, input: CreateCalendarSyncSyncNowRequest) -> ModelCalendarSyncTriggerResponse
+    needs { Transport } fails { CreateCalendarSyncSyncNowError } {
+    let req = match (try prepare_create_calendar_sync_sync_now(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCalendarSyncTriggerResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/calendar_sync/
+pub struct ListCalendarSyncRequest {
+    pub r#project_id: str,
+}
+
+pub fn prepare_list_calendar_sync(input: ListCalendarSyncRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/calendar_sync/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListCalendarSyncError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog calendar_sync.listCalendarSync (GET /api/projects/{project_id}/calendar_sync/)
+pub fn r#list_calendar_sync(client: Client, input: ListCalendarSyncRequest) -> Vec<ModelCalendarSyncStatus>
+    needs { Transport } fails { ListCalendarSyncError } {
+    let req = match (try prepare_list_calendar_sync(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<Vec<ModelCalendarSyncStatus>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

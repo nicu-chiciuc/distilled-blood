@@ -1,0 +1,752 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace braintrust.organizations
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelIds {
+    Case0(str),
+    Case1(Vec<str>),
+}
+
+impl std.Json for ModelIds {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelIds", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Case0(v) => std.Json.to_json(v, mut out, mut at),
+            .Case1(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelIds>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Str {
+            return .Case0(std.Json.from_json_at<str>(bytes, mut at, depth)?)
+        }
+        if kind is .Array {
+            return .Case1(std.Json.from_json_at<Vec<str>>(bytes, mut at, depth)?)
+        }
+        fail std.json.Bad { at, expected: "ModelIds", found: .Other }
+    }
+}
+
+pub struct ModelGetOrganizationResponse {
+    pub r#objects: Vec<ModelOrganization>,
+}
+
+impl std.Json for ModelGetOrganizationResponse {
+    fn absent() -> ModelGetOrganizationResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetOrganizationResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetOrganizationResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetOrganizationResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetOrganizationResponse {
+            r#objects: json_required<Vec<ModelOrganization>>(bytes, offsets, depth, "objects", start)?,
+        }
+    }
+    fn to_json(v: ModelGetOrganizationResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#objects, "objects", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelOrganization {
+    pub r#id: str,
+    pub r#name: str,
+    pub r#api_url: Option<Option<str>> = .None,
+    pub r#is_universal_api: Option<Option<bool>> = .None,
+    pub r#is_dataplane_private: Option<Option<bool>> = .None,
+    pub r#proxy_url: Option<Option<str>> = .None,
+    pub r#realtime_url: Option<Option<str>> = .None,
+    pub r#created: Option<Option<str>> = .None,
+    pub r#archived_at: Option<Option<str>> = .None,
+    pub r#deleted_at: Option<Option<str>> = .None,
+    pub r#image_rendering_mode: Option<Option<ModelImageRenderingMode>> = .None,
+}
+
+impl std.Json for ModelOrganization {
+    fn absent() -> ModelOrganization fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelOrganization", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelOrganization fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelOrganization fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelOrganization {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#api_url: json_present<Option<str>>(bytes, offsets, depth, "api_url")?,
+            r#is_universal_api: json_present<Option<bool>>(bytes, offsets, depth, "is_universal_api")?,
+            r#is_dataplane_private: json_present<Option<bool>>(bytes, offsets, depth, "is_dataplane_private")?,
+            r#proxy_url: json_present<Option<str>>(bytes, offsets, depth, "proxy_url")?,
+            r#realtime_url: json_present<Option<str>>(bytes, offsets, depth, "realtime_url")?,
+            r#created: json_present<Option<str>>(bytes, offsets, depth, "created")?,
+            r#archived_at: json_present<Option<str>>(bytes, offsets, depth, "archived_at")?,
+            r#deleted_at: json_present<Option<str>>(bytes, offsets, depth, "deleted_at")?,
+            r#image_rendering_mode: json_present<Option<ModelImageRenderingMode>>(bytes, offsets, depth, "image_rendering_mode")?,
+        }
+    }
+    fn to_json(v: ModelOrganization, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#api_url, "api_url", mut out, mut at, mut comma)
+        json_write_some(v.r#is_universal_api, "is_universal_api", mut out, mut at, mut comma)
+        json_write_some(v.r#is_dataplane_private, "is_dataplane_private", mut out, mut at, mut comma)
+        json_write_some(v.r#proxy_url, "proxy_url", mut out, mut at, mut comma)
+        json_write_some(v.r#realtime_url, "realtime_url", mut out, mut at, mut comma)
+        json_write_some(v.r#created, "created", mut out, mut at, mut comma)
+        json_write_some(v.r#archived_at, "archived_at", mut out, mut at, mut comma)
+        json_write_some(v.r#deleted_at, "deleted_at", mut out, mut at, mut comma)
+        json_write_some(v.r#image_rendering_mode, "image_rendering_mode", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelImageRenderingMode {
+    Auto,
+    ClickToLoad,
+    Blocked,
+    Unknown(str),
+}
+
+pub fn ModelImageRenderingMode.wire(value: ModelImageRenderingMode) -> str {
+    match value {
+        .Auto => "auto",
+        .ClickToLoad => "click_to_load",
+        .Blocked => "blocked",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelImageRenderingMode {
+    fn to_json(value: ModelImageRenderingMode, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelImageRenderingMode fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelImageRenderingMode fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelImageRenderingMode", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelImageRenderingMode fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "auto" => .Auto,
+            "click_to_load" => .ClickToLoad,
+            "blocked" => .Blocked,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelGetOrganizationApiKeysResponse {
+    pub r#objects: Vec<ModelApiKey>,
+}
+
+impl std.Json for ModelGetOrganizationApiKeysResponse {
+    fn absent() -> ModelGetOrganizationApiKeysResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetOrganizationApiKeysResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetOrganizationApiKeysResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetOrganizationApiKeysResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetOrganizationApiKeysResponse {
+            r#objects: json_required<Vec<ModelApiKey>>(bytes, offsets, depth, "objects", start)?,
+        }
+    }
+    fn to_json(v: ModelGetOrganizationApiKeysResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#objects, "objects", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelApiKey {
+    pub r#id: str,
+    pub r#created: Option<Option<str>> = .None,
+    pub r#name: str,
+    pub r#preview_name: str,
+    pub r#user_id: Option<Option<str>> = .None,
+    pub r#user_email: Option<Option<str>> = .None,
+    pub r#user_given_name: Option<Option<str>> = .None,
+    pub r#user_family_name: Option<Option<str>> = .None,
+    pub r#org_id: Option<Option<str>> = .None,
+    pub r#last_used_at: Option<Option<str>> = .None,
+    pub r#expires_at: Option<Option<str>> = .None,
+}
+
+impl std.Json for ModelApiKey {
+    fn absent() -> ModelApiKey fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelApiKey", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelApiKey fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelApiKey fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelApiKey {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#created: json_present<Option<str>>(bytes, offsets, depth, "created")?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#preview_name: json_required<str>(bytes, offsets, depth, "preview_name", start)?,
+            r#user_id: json_present<Option<str>>(bytes, offsets, depth, "user_id")?,
+            r#user_email: json_present<Option<str>>(bytes, offsets, depth, "user_email")?,
+            r#user_given_name: json_present<Option<str>>(bytes, offsets, depth, "user_given_name")?,
+            r#user_family_name: json_present<Option<str>>(bytes, offsets, depth, "user_family_name")?,
+            r#org_id: json_present<Option<str>>(bytes, offsets, depth, "org_id")?,
+            r#last_used_at: json_present<Option<str>>(bytes, offsets, depth, "last_used_at")?,
+            r#expires_at: json_present<Option<str>>(bytes, offsets, depth, "expires_at")?,
+        }
+    }
+    fn to_json(v: ModelApiKey, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#created, "created", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#preview_name, "preview_name", mut out, mut at, mut comma)
+        json_write_some(v.r#user_id, "user_id", mut out, mut at, mut comma)
+        json_write_some(v.r#user_email, "user_email", mut out, mut at, mut comma)
+        json_write_some(v.r#user_given_name, "user_given_name", mut out, mut at, mut comma)
+        json_write_some(v.r#user_family_name, "user_family_name", mut out, mut at, mut comma)
+        json_write_some(v.r#org_id, "org_id", mut out, mut at, mut comma)
+        json_write_some(v.r#last_used_at, "last_used_at", mut out, mut at, mut comma)
+        json_write_some(v.r#expires_at, "expires_at", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateOrganizationMembersRequestInviteUsers {
+    pub r#ids: Option<Option<Vec<str>>> = .None,
+    pub r#emails: Option<Option<Vec<str>>> = .None,
+    pub r#service_accounts: Option<Option<Vec<ModelUpdateOrganizationMembersRequestInviteUsersServiceAccountsItem>>> = .None,
+    pub r#send_invite_emails: Option<Option<bool>> = .None,
+    pub r#group_ids: Option<Option<Vec<str>>> = .None,
+    pub r#group_names: Option<Option<Vec<str>>> = .None,
+    pub r#group_id: Option<Option<str>> = .None,
+    pub r#group_name: Option<Option<str>> = .None,
+    pub r#project_group_id: Option<Option<str>> = .None,
+}
+
+impl std.Json for ModelUpdateOrganizationMembersRequestInviteUsers {
+    fn absent() -> ModelUpdateOrganizationMembersRequestInviteUsers fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateOrganizationMembersRequestInviteUsers", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateOrganizationMembersRequestInviteUsers fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateOrganizationMembersRequestInviteUsers fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateOrganizationMembersRequestInviteUsers {
+            r#ids: json_present<Option<Vec<str>>>(bytes, offsets, depth, "ids")?,
+            r#emails: json_present<Option<Vec<str>>>(bytes, offsets, depth, "emails")?,
+            r#service_accounts: json_present<Option<Vec<ModelUpdateOrganizationMembersRequestInviteUsersServiceAccountsItem>>>(bytes, offsets, depth, "service_accounts")?,
+            r#send_invite_emails: json_present<Option<bool>>(bytes, offsets, depth, "send_invite_emails")?,
+            r#group_ids: json_present<Option<Vec<str>>>(bytes, offsets, depth, "group_ids")?,
+            r#group_names: json_present<Option<Vec<str>>>(bytes, offsets, depth, "group_names")?,
+            r#group_id: json_present<Option<str>>(bytes, offsets, depth, "group_id")?,
+            r#group_name: json_present<Option<str>>(bytes, offsets, depth, "group_name")?,
+            r#project_group_id: json_present<Option<str>>(bytes, offsets, depth, "project_group_id")?,
+        }
+    }
+    fn to_json(v: ModelUpdateOrganizationMembersRequestInviteUsers, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#ids, "ids", mut out, mut at, mut comma)
+        json_write_some(v.r#emails, "emails", mut out, mut at, mut comma)
+        json_write_some(v.r#service_accounts, "service_accounts", mut out, mut at, mut comma)
+        json_write_some(v.r#send_invite_emails, "send_invite_emails", mut out, mut at, mut comma)
+        json_write_some(v.r#group_ids, "group_ids", mut out, mut at, mut comma)
+        json_write_some(v.r#group_names, "group_names", mut out, mut at, mut comma)
+        json_write_some(v.r#group_id, "group_id", mut out, mut at, mut comma)
+        json_write_some(v.r#group_name, "group_name", mut out, mut at, mut comma)
+        json_write_some(v.r#project_group_id, "project_group_id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateOrganizationMembersRequestInviteUsersServiceAccountsItem {
+    pub r#name: str,
+    pub r#token_name: Option<Option<str>> = .None,
+    pub r#token_expires_in_seconds: Option<Option<i32>> = .None,
+}
+
+impl std.Json for ModelUpdateOrganizationMembersRequestInviteUsersServiceAccountsItem {
+    fn absent() -> ModelUpdateOrganizationMembersRequestInviteUsersServiceAccountsItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateOrganizationMembersRequestInviteUsersServiceAccountsItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateOrganizationMembersRequestInviteUsersServiceAccountsItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateOrganizationMembersRequestInviteUsersServiceAccountsItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateOrganizationMembersRequestInviteUsersServiceAccountsItem {
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#token_name: json_present<Option<str>>(bytes, offsets, depth, "token_name")?,
+            r#token_expires_in_seconds: json_present<Option<i32>>(bytes, offsets, depth, "token_expires_in_seconds")?,
+        }
+    }
+    fn to_json(v: ModelUpdateOrganizationMembersRequestInviteUsersServiceAccountsItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#token_name, "token_name", mut out, mut at, mut comma)
+        json_write_some(v.r#token_expires_in_seconds, "token_expires_in_seconds", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateOrganizationMembersRequestRemoveUsers {
+    pub r#ids: Option<Option<Vec<str>>> = .None,
+    pub r#emails: Option<Option<Vec<str>>> = .None,
+}
+
+impl std.Json for ModelUpdateOrganizationMembersRequestRemoveUsers {
+    fn absent() -> ModelUpdateOrganizationMembersRequestRemoveUsers fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateOrganizationMembersRequestRemoveUsers", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateOrganizationMembersRequestRemoveUsers fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateOrganizationMembersRequestRemoveUsers fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateOrganizationMembersRequestRemoveUsers {
+            r#ids: json_present<Option<Vec<str>>>(bytes, offsets, depth, "ids")?,
+            r#emails: json_present<Option<Vec<str>>>(bytes, offsets, depth, "emails")?,
+        }
+    }
+    fn to_json(v: ModelUpdateOrganizationMembersRequestRemoveUsers, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#ids, "ids", mut out, mut at, mut comma)
+        json_write_some(v.r#emails, "emails", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPatchOrganizationMembersOutput {
+    pub r#status: ModelPatchOrganizationMembersOutputStatus,
+    pub r#org_id: str,
+    pub r#send_email_error: Option<Option<str>> = .None,
+    pub r#added_users: Option<Option<Vec<ModelPatchOrganizationMembersOutputAddedUsersItem>>> = .None,
+}
+
+impl std.Json for ModelPatchOrganizationMembersOutput {
+    fn absent() -> ModelPatchOrganizationMembersOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPatchOrganizationMembersOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPatchOrganizationMembersOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPatchOrganizationMembersOutput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPatchOrganizationMembersOutput {
+            r#status: json_required<ModelPatchOrganizationMembersOutputStatus>(bytes, offsets, depth, "status", start)?,
+            r#org_id: json_required<str>(bytes, offsets, depth, "org_id", start)?,
+            r#send_email_error: json_present<Option<str>>(bytes, offsets, depth, "send_email_error")?,
+            r#added_users: json_present<Option<Vec<ModelPatchOrganizationMembersOutputAddedUsersItem>>>(bytes, offsets, depth, "added_users")?,
+        }
+    }
+    fn to_json(v: ModelPatchOrganizationMembersOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#org_id, "org_id", mut out, mut at, mut comma)
+        json_write_some(v.r#send_email_error, "send_email_error", mut out, mut at, mut comma)
+        json_write_some(v.r#added_users, "added_users", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelPatchOrganizationMembersOutputStatus {
+    Success,
+    Unknown(str),
+}
+
+pub fn ModelPatchOrganizationMembersOutputStatus.wire(value: ModelPatchOrganizationMembersOutputStatus) -> str {
+    match value {
+        .Success => "success",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPatchOrganizationMembersOutputStatus {
+    fn to_json(value: ModelPatchOrganizationMembersOutputStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPatchOrganizationMembersOutputStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPatchOrganizationMembersOutputStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPatchOrganizationMembersOutputStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPatchOrganizationMembersOutputStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "success" => .Success,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelPatchOrganizationMembersOutputAddedUsersItem {
+    pub r#id: str,
+    pub r#email: Option<Option<str>> = .None,
+    pub r#api_key: Option<Option<str>> = .None,
+    pub r#token_name: Option<Option<str>> = .None,
+}
+
+impl std.Json for ModelPatchOrganizationMembersOutputAddedUsersItem {
+    fn absent() -> ModelPatchOrganizationMembersOutputAddedUsersItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPatchOrganizationMembersOutputAddedUsersItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPatchOrganizationMembersOutputAddedUsersItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPatchOrganizationMembersOutputAddedUsersItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPatchOrganizationMembersOutputAddedUsersItem {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#email: json_present<Option<str>>(bytes, offsets, depth, "email")?,
+            r#api_key: json_present<Option<str>>(bytes, offsets, depth, "api_key")?,
+            r#token_name: json_present<Option<str>>(bytes, offsets, depth, "token_name")?,
+        }
+    }
+    fn to_json(v: ModelPatchOrganizationMembersOutputAddedUsersItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#email, "email", mut out, mut at, mut comma)
+        json_write_some(v.r#api_key, "api_key", mut out, mut at, mut comma)
+        json_write_some(v.r#token_name, "token_name", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// GET /v1/organization
+pub struct GetOrganizationRequest {
+    pub r#limit: Option<i32> = .None,
+    pub r#starting_after: Option<str> = .None,
+    pub r#ending_before: Option<str> = .None,
+    pub r#ids: Option<ModelIds> = .None,
+    pub r#org_name: Option<str> = .None,
+}
+
+pub fn prepare_get_organization(input: GetOrganizationRequest) -> Request fails { TransportError } {
+    let path = "/v1/organization"
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    if input.r#starting_after is .Some(v) { append_query_param(mut path, "starting_after", v) }
+    if input.r#ending_before is .Some(v) { append_query_param(mut path, "ending_before", v) }
+    if input.r#ids is .Some(v) { dotted_query(mut path, "ids", std.json.encode(v))? }
+    if input.r#org_name is .Some(v) { append_query_param(mut path, "org_name", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetOrganizationError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// braintrust organizations.getOrganization (GET /v1/organization)
+pub fn r#get_organization(client: Client, input: GetOrganizationRequest) -> ModelGetOrganizationResponse
+    needs { Transport } fails { GetOrganizationError } {
+    let req = match (try prepare_get_organization(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetOrganizationResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/organization/api_keys
+pub struct GetOrganizationApiKeysRequest {
+    pub r#limit: Option<i32> = .None,
+    pub r#starting_after: Option<str> = .None,
+    pub r#ending_before: Option<str> = .None,
+    pub r#ids: Option<ModelIds> = .None,
+    pub r#api_key_name: Option<str> = .None,
+    pub r#org_id: Option<str> = .None,
+    pub r#created_after: Option<str> = .None,
+    pub r#created_before: Option<str> = .None,
+}
+
+pub fn prepare_get_organization_api_keys(input: GetOrganizationApiKeysRequest) -> Request fails { TransportError } {
+    let path = "/v1/organization/api_keys"
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    if input.r#starting_after is .Some(v) { append_query_param(mut path, "starting_after", v) }
+    if input.r#ending_before is .Some(v) { append_query_param(mut path, "ending_before", v) }
+    if input.r#ids is .Some(v) { dotted_query(mut path, "ids", std.json.encode(v))? }
+    if input.r#api_key_name is .Some(v) { append_query_param(mut path, "api_key_name", v) }
+    if input.r#org_id is .Some(v) { append_query_param(mut path, "org_id", v) }
+    if input.r#created_after is .Some(v) { append_query_param(mut path, "created_after", v) }
+    if input.r#created_before is .Some(v) { append_query_param(mut path, "created_before", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetOrganizationApiKeysError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// braintrust organizations.getOrganizationApiKeys (GET /v1/organization/api_keys)
+pub fn r#get_organization_api_keys(client: Client, input: GetOrganizationApiKeysRequest) -> ModelGetOrganizationApiKeysResponse
+    needs { Transport } fails { GetOrganizationApiKeysError } {
+    let req = match (try prepare_get_organization_api_keys(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetOrganizationApiKeysResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/organization/{organization_id}
+pub struct GetOrganizationByOrganizationIdRequest {
+    pub r#organization_id: str,
+}
+
+pub fn prepare_get_organization_by_organization_id(input: GetOrganizationByOrganizationIdRequest) -> Request fails { TransportError } {
+    let path = "/v1/organization/{organization_id}"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organization_id}", escape(input.r#organization_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetOrganizationByOrganizationIdError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// braintrust organizations.getOrganizationByOrganizationId (GET /v1/organization/{organization_id})
+pub fn r#get_organization_by_organization_id(client: Client, input: GetOrganizationByOrganizationIdRequest) -> ModelOrganization
+    needs { Transport } fails { GetOrganizationByOrganizationIdError } {
+    let req = match (try prepare_get_organization_by_organization_id(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelOrganization>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /v1/organization/{organization_id}
+pub struct UpdateOrganizationRequest {
+    pub r#organization_id: str,
+    pub r#name: Option<Option<str>> = .None,
+    pub r#api_url: Option<Option<str>> = .None,
+    pub r#is_universal_api: Option<Option<bool>> = .None,
+    pub r#is_dataplane_private: Option<Option<bool>> = .None,
+    pub r#proxy_url: Option<Option<str>> = .None,
+    pub r#realtime_url: Option<Option<str>> = .None,
+    pub r#image_rendering_mode: Option<Option<ModelImageRenderingMode>> = .None,
+}
+
+pub fn prepare_update_organization(input: UpdateOrganizationRequest) -> Request fails { TransportError } {
+    let path = "/v1/organization/{organization_id}"
+    if input.r#organization_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{organization_id}", escape(input.r#organization_id))
+    let body = "{"
+    if input.r#name is .Some(v) { add_member(mut body, "name", std.json.encode(v)) }
+    if input.r#api_url is .Some(v) { add_member(mut body, "api_url", std.json.encode(v)) }
+    if input.r#is_universal_api is .Some(v) { add_member(mut body, "is_universal_api", std.json.encode(v)) }
+    if input.r#is_dataplane_private is .Some(v) { add_member(mut body, "is_dataplane_private", std.json.encode(v)) }
+    if input.r#proxy_url is .Some(v) { add_member(mut body, "proxy_url", std.json.encode(v)) }
+    if input.r#realtime_url is .Some(v) { add_member(mut body, "realtime_url", std.json.encode(v)) }
+    if input.r#image_rendering_mode is .Some(v) { add_member(mut body, "image_rendering_mode", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateOrganizationError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// braintrust organizations.updateOrganization (PATCH /v1/organization/{organization_id})
+pub fn r#update_organization(client: Client, input: UpdateOrganizationRequest) -> ModelOrganization
+    needs { Transport } fails { UpdateOrganizationError } {
+    let req = match (try prepare_update_organization(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelOrganization>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /v1/organization/members
+pub struct UpdateOrganizationMembersRequest {
+    pub r#invite_users: Option<Option<ModelUpdateOrganizationMembersRequestInviteUsers>> = .None,
+    pub r#remove_users: Option<Option<ModelUpdateOrganizationMembersRequestRemoveUsers>> = .None,
+    pub r#org_name: Option<Option<str>> = .None,
+    pub r#org_id: Option<Option<str>> = .None,
+}
+
+pub fn prepare_update_organization_members(input: UpdateOrganizationMembersRequest) -> Request {
+    let path = "/v1/organization/members"
+    let body = "{"
+    if input.r#invite_users is .Some(v) { add_member(mut body, "invite_users", std.json.encode(v)) }
+    if input.r#remove_users is .Some(v) { add_member(mut body, "remove_users", std.json.encode(v)) }
+    if input.r#org_name is .Some(v) { add_member(mut body, "org_name", std.json.encode(v)) }
+    if input.r#org_id is .Some(v) { add_member(mut body, "org_id", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateOrganizationMembersError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// braintrust organizations.updateOrganizationMembers (PATCH /v1/organization/members)
+pub fn r#update_organization_members(client: Client, input: UpdateOrganizationMembersRequest) -> ModelPatchOrganizationMembersOutput
+    needs { Transport } fails { UpdateOrganizationMembersError } {
+    let req = prepare_update_organization_members(input)
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPatchOrganizationMembersOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

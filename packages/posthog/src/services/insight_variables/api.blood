@@ -1,0 +1,517 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace posthog.insight_variables
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelInsightVariableTypeEnum {
+    String,
+    Number,
+    Boolean,
+    List,
+    Date,
+    Unknown(str),
+}
+
+pub fn ModelInsightVariableTypeEnum.wire(value: ModelInsightVariableTypeEnum) -> str {
+    match value {
+        .String => "String",
+        .Number => "Number",
+        .Boolean => "Boolean",
+        .List => "List",
+        .Date => "Date",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelInsightVariableTypeEnum {
+    fn to_json(value: ModelInsightVariableTypeEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInsightVariableTypeEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelInsightVariableTypeEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInsightVariableTypeEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInsightVariableTypeEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "String" => .String,
+            "Number" => .Number,
+            "Boolean" => .Boolean,
+            "List" => .List,
+            "Date" => .Date,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelInsightVariable {
+    pub r#id: Option<str> = .None,
+    pub r#name: Option<str> = .None,
+    pub r#type: Option<ModelInsightVariableTypeEnum> = .None,
+    pub r#default_value: Option<std.json.Value> = .None,
+    pub r#created_by: Option<Option<i32>> = .None,
+    pub r#created_at: Option<str> = .None,
+    pub r#code_name: Option<Option<str>> = .None,
+    pub r#values: Option<std.json.Value> = .None,
+    pub r#is_multi: Option<bool> = .None,
+    pub r#values_query: Option<Option<str>> = .None,
+    pub r#values_query_connection_id: Option<Option<str>> = .None,
+}
+
+impl std.Json for ModelInsightVariable {
+    fn absent() -> ModelInsightVariable fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInsightVariable", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInsightVariable fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInsightVariable fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelInsightVariable {
+            r#id: json_optional<str>(bytes, offsets, depth, "id")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#type: json_optional<ModelInsightVariableTypeEnum>(bytes, offsets, depth, "type")?,
+            r#default_value: json_present<std.json.Value>(bytes, offsets, depth, "default_value")?,
+            r#created_by: json_present<Option<i32>>(bytes, offsets, depth, "created_by")?,
+            r#created_at: json_optional<str>(bytes, offsets, depth, "created_at")?,
+            r#code_name: json_present<Option<str>>(bytes, offsets, depth, "code_name")?,
+            r#values: json_present<std.json.Value>(bytes, offsets, depth, "values")?,
+            r#is_multi: json_optional<bool>(bytes, offsets, depth, "is_multi")?,
+            r#values_query: json_present<Option<str>>(bytes, offsets, depth, "values_query")?,
+            r#values_query_connection_id: json_present<Option<str>>(bytes, offsets, depth, "values_query_connection_id")?,
+        }
+    }
+    fn to_json(v: ModelInsightVariable, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#type, "type", mut out, mut at, mut comma)
+        json_write_some(v.r#default_value, "default_value", mut out, mut at, mut comma)
+        json_write_some(v.r#created_by, "created_by", mut out, mut at, mut comma)
+        json_write_some(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        json_write_some(v.r#code_name, "code_name", mut out, mut at, mut comma)
+        json_write_some(v.r#values, "values", mut out, mut at, mut comma)
+        json_write_some(v.r#is_multi, "is_multi", mut out, mut at, mut comma)
+        json_write_some(v.r#values_query, "values_query", mut out, mut at, mut comma)
+        json_write_some(v.r#values_query_connection_id, "values_query_connection_id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelInsightVariablesDestroyResponse {
+}
+
+impl std.Json for ModelInsightVariablesDestroyResponse {
+    fn absent() -> ModelInsightVariablesDestroyResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInsightVariablesDestroyResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInsightVariablesDestroyResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInsightVariablesDestroyResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelInsightVariablesDestroyResponse {
+        }
+    }
+    fn to_json(v: ModelInsightVariablesDestroyResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPaginatedInsightVariableList {
+    pub r#count: Option<i32> = .None,
+    pub r#next: Option<Option<str>> = .None,
+    pub r#previous: Option<Option<str>> = .None,
+    pub r#results: Option<Vec<ModelInsightVariable>> = .None,
+}
+
+impl std.Json for ModelPaginatedInsightVariableList {
+    fn absent() -> ModelPaginatedInsightVariableList fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPaginatedInsightVariableList", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPaginatedInsightVariableList fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPaginatedInsightVariableList fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPaginatedInsightVariableList {
+            r#count: json_optional<i32>(bytes, offsets, depth, "count")?,
+            r#next: json_present<Option<str>>(bytes, offsets, depth, "next")?,
+            r#previous: json_present<Option<str>>(bytes, offsets, depth, "previous")?,
+            r#results: json_optional<Vec<ModelInsightVariable>>(bytes, offsets, depth, "results")?,
+        }
+    }
+    fn to_json(v: ModelPaginatedInsightVariableList, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#count, "count", mut out, mut at, mut comma)
+        json_write_some(v.r#next, "next", mut out, mut at, mut comma)
+        json_write_some(v.r#previous, "previous", mut out, mut at, mut comma)
+        json_write_some(v.r#results, "results", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /api/projects/{project_id}/insight_variables/
+pub struct CreateInsightVariableRequest {
+    pub r#project_id: str,
+    pub r#name: Option<str> = .None,
+    pub r#type: Option<ModelInsightVariableTypeEnum> = .None,
+    pub r#default_value: Option<std.json.Value> = .None,
+    pub r#values: Option<std.json.Value> = .None,
+    pub r#is_multi: Option<bool> = .None,
+    pub r#values_query: Option<Option<str>> = .None,
+    pub r#values_query_connection_id: Option<Option<str>> = .None,
+}
+
+pub fn prepare_create_insight_variable(input: CreateInsightVariableRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/insight_variables/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = "{"
+    if input.r#name is .Some(v) { add_member(mut body, "name", std.json.encode(v)) }
+    if input.r#type is .Some(v) { add_member(mut body, "type", std.json.encode(v)) }
+    if input.r#default_value is .Some(v) { add_member(mut body, "default_value", std.json.encode(v)) }
+    if input.r#values is .Some(v) { add_member(mut body, "values", std.json.encode(v)) }
+    if input.r#is_multi is .Some(v) { add_member(mut body, "is_multi", std.json.encode(v)) }
+    if input.r#values_query is .Some(v) { add_member(mut body, "values_query", std.json.encode(v)) }
+    if input.r#values_query_connection_id is .Some(v) { add_member(mut body, "values_query_connection_id", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateInsightVariableError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog insight_variables.createInsightVariable (POST /api/projects/{project_id}/insight_variables/)
+pub fn r#create_insight_variable(client: Client, input: CreateInsightVariableRequest) -> ModelInsightVariable
+    needs { Transport } fails { CreateInsightVariableError } {
+    let req = match (try prepare_create_insight_variable(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelInsightVariable>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/insight_variables/{id}/
+pub struct GetInsightVariableRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_get_insight_variable(input: GetInsightVariableRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/insight_variables/{id}/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetInsightVariableError { Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog insight_variables.getInsightVariable (GET /api/projects/{project_id}/insight_variables/{id}/)
+pub fn r#get_insight_variable(client: Client, input: GetInsightVariableRequest) -> ModelInsightVariable
+    needs { Transport } fails { GetInsightVariableError } {
+    let req = match (try prepare_get_insight_variable(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelInsightVariable>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /api/projects/{project_id}/insight_variables/{id}/
+pub struct InsightVariablesDestroyRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+}
+
+pub fn prepare_insight_variables_destroy(input: InsightVariablesDestroyRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/insight_variables/{id}/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum InsightVariablesDestroyError { Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog insight_variables.insightVariablesDestroy (DELETE /api/projects/{project_id}/insight_variables/{id}/)
+pub fn r#insight_variables_destroy(client: Client, input: InsightVariablesDestroyRequest) -> ModelInsightVariablesDestroyResponse
+    needs { Transport } fails { InsightVariablesDestroyError } {
+    let req = match (try prepare_insight_variables_destroy(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelInsightVariablesDestroyResponse>("{}")? } else { std.json.decode<ModelInsightVariablesDestroyResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/projects/{project_id}/insight_variables/
+pub struct ListInsightVariablesRequest {
+    pub r#project_id: str,
+    pub r#page: Option<i32> = .None,
+}
+
+pub fn prepare_list_insight_variables(input: ListInsightVariablesRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/insight_variables/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#page is .Some(v) { append_query_param(mut path, "page", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListInsightVariablesError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog insight_variables.listInsightVariables (GET /api/projects/{project_id}/insight_variables/)
+pub fn r#list_insight_variables(client: Client, input: ListInsightVariablesRequest) -> ModelPaginatedInsightVariableList
+    needs { Transport } fails { ListInsightVariablesError } {
+    let req = match (try prepare_list_insight_variables(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPaginatedInsightVariableList>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /api/projects/{project_id}/insight_variables/{id}/
+pub struct UpdateInsightVariableRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#name: Option<str> = .None,
+    pub r#type: Option<ModelInsightVariableTypeEnum> = .None,
+    pub r#default_value: Option<std.json.Value> = .None,
+    pub r#values: Option<std.json.Value> = .None,
+    pub r#is_multi: Option<bool> = .None,
+    pub r#values_query: Option<Option<str>> = .None,
+    pub r#values_query_connection_id: Option<Option<str>> = .None,
+}
+
+pub fn prepare_update_insight_variable(input: UpdateInsightVariableRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/insight_variables/{id}/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = "{"
+    if input.r#name is .Some(v) { add_member(mut body, "name", std.json.encode(v)) }
+    if input.r#type is .Some(v) { add_member(mut body, "type", std.json.encode(v)) }
+    if input.r#default_value is .Some(v) { add_member(mut body, "default_value", std.json.encode(v)) }
+    if input.r#values is .Some(v) { add_member(mut body, "values", std.json.encode(v)) }
+    if input.r#is_multi is .Some(v) { add_member(mut body, "is_multi", std.json.encode(v)) }
+    if input.r#values_query is .Some(v) { add_member(mut body, "values_query", std.json.encode(v)) }
+    if input.r#values_query_connection_id is .Some(v) { add_member(mut body, "values_query_connection_id", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateInsightVariableError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog insight_variables.updateInsightVariable (PUT /api/projects/{project_id}/insight_variables/{id}/)
+pub fn r#update_insight_variable(client: Client, input: UpdateInsightVariableRequest) -> ModelInsightVariable
+    needs { Transport } fails { UpdateInsightVariableError } {
+    let req = match (try prepare_update_insight_variable(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelInsightVariable>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /api/projects/{project_id}/insight_variables/{id}/
+pub struct UpdateInsightVariablesPartialRequest {
+    pub r#project_id: str,
+    pub r#id: str,
+    pub r#name: Option<str> = .None,
+    pub r#type: Option<ModelInsightVariableTypeEnum> = .None,
+    pub r#default_value: Option<std.json.Value> = .None,
+    pub r#values: Option<std.json.Value> = .None,
+    pub r#is_multi: Option<bool> = .None,
+    pub r#values_query: Option<Option<str>> = .None,
+    pub r#values_query_connection_id: Option<Option<str>> = .None,
+}
+
+pub fn prepare_update_insight_variables_partial(input: UpdateInsightVariablesPartialRequest) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/insight_variables/{id}/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = "{"
+    if input.r#name is .Some(v) { add_member(mut body, "name", std.json.encode(v)) }
+    if input.r#type is .Some(v) { add_member(mut body, "type", std.json.encode(v)) }
+    if input.r#default_value is .Some(v) { add_member(mut body, "default_value", std.json.encode(v)) }
+    if input.r#values is .Some(v) { add_member(mut body, "values", std.json.encode(v)) }
+    if input.r#is_multi is .Some(v) { add_member(mut body, "is_multi", std.json.encode(v)) }
+    if input.r#values_query is .Some(v) { add_member(mut body, "values_query", std.json.encode(v)) }
+    if input.r#values_query_connection_id is .Some(v) { add_member(mut body, "values_query_connection_id", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateInsightVariablesPartialError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog insight_variables.updateInsightVariablesPartial (PATCH /api/projects/{project_id}/insight_variables/{id}/)
+pub fn r#update_insight_variables_partial(client: Client, input: UpdateInsightVariablesPartialRequest) -> ModelInsightVariable
+    needs { Transport } fails { UpdateInsightVariablesPartialError } {
+    let req = match (try prepare_update_insight_variables_partial(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelInsightVariable>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

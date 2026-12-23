@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { Shapes, responseType } from "../src/decode.ts";
-import type { Shape, Model, Operation } from "../src/model.ts";
+import { Shapes, responseType } from "../generator/decode.ts";
+import type { Shape, Model, Operation } from "../generator/model.ts";
 
 function decode(shapes: Record<string, Shape>) {
   const graph = new Shapes(new Set());

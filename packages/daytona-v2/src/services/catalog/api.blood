@@ -1,0 +1,614 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace daytona_v2.catalog
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCpuCatalog {
+    pub r#arches: Vec<ModelCpuArchAvailability>,
+    pub r#cpu_types: Vec<ModelCpuType>,
+    pub r#regions: Vec<ModelCpuCatalogRegion>,
+}
+
+impl std.Json for ModelCpuCatalog {
+    fn absent() -> ModelCpuCatalog fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCpuCatalog", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCpuCatalog fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCpuCatalog fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCpuCatalog {
+            r#arches: json_required<Vec<ModelCpuArchAvailability>>(bytes, offsets, depth, "arches", start)?,
+            r#cpu_types: json_required<Vec<ModelCpuType>>(bytes, offsets, depth, "cpu_types", start)?,
+            r#regions: json_required<Vec<ModelCpuCatalogRegion>>(bytes, offsets, depth, "regions", start)?,
+        }
+    }
+    fn to_json(v: ModelCpuCatalog, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#arches, "arches", mut out, mut at, mut comma)
+        json_write(v.r#cpu_types, "cpu_types", mut out, mut at, mut comma)
+        json_write(v.r#regions, "regions", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCpuArchAvailability {
+    pub r#available: bool,
+    pub r#id: ModelCpuArchitecture,
+    pub r#region_ids: Vec<str>,
+}
+
+impl std.Json for ModelCpuArchAvailability {
+    fn absent() -> ModelCpuArchAvailability fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCpuArchAvailability", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCpuArchAvailability fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCpuArchAvailability fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCpuArchAvailability {
+            r#available: json_required<bool>(bytes, offsets, depth, "available", start)?,
+            r#id: json_required<ModelCpuArchitecture>(bytes, offsets, depth, "id", start)?,
+            r#region_ids: json_required<Vec<str>>(bytes, offsets, depth, "region_ids", start)?,
+        }
+    }
+    fn to_json(v: ModelCpuArchAvailability, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#available, "available", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#region_ids, "region_ids", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCpuArchitecture {
+    Amd64,
+    Arm64,
+    Unknown(str),
+}
+
+pub fn ModelCpuArchitecture.wire(value: ModelCpuArchitecture) -> str {
+    match value {
+        .Amd64 => "amd64",
+        .Arm64 => "arm64",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCpuArchitecture {
+    fn to_json(value: ModelCpuArchitecture, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCpuArchitecture fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCpuArchitecture fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCpuArchitecture", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCpuArchitecture fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "amd64" => .Amd64,
+            "arm64" => .Arm64,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCpuType {
+    pub r#available: bool,
+    pub r#cpu_arch: ModelCpuArchitecture,
+    pub r#exact_region_ids: Vec<str>,
+    pub r#fallback_region_ids: Vec<str>,
+    pub r#id: str,
+    pub r#name: str,
+    pub r#tier: i32,
+}
+
+impl std.Json for ModelCpuType {
+    fn absent() -> ModelCpuType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCpuType", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCpuType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCpuType fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCpuType {
+            r#available: json_required<bool>(bytes, offsets, depth, "available", start)?,
+            r#cpu_arch: json_required<ModelCpuArchitecture>(bytes, offsets, depth, "cpu_arch", start)?,
+            r#exact_region_ids: json_required<Vec<str>>(bytes, offsets, depth, "exact_region_ids", start)?,
+            r#fallback_region_ids: json_required<Vec<str>>(bytes, offsets, depth, "fallback_region_ids", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#tier: json_required<i32>(bytes, offsets, depth, "tier", start)?,
+        }
+    }
+    fn to_json(v: ModelCpuType, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#available, "available", mut out, mut at, mut comma)
+        json_write(v.r#cpu_arch, "cpu_arch", mut out, mut at, mut comma)
+        json_write(v.r#exact_region_ids, "exact_region_ids", mut out, mut at, mut comma)
+        json_write(v.r#fallback_region_ids, "fallback_region_ids", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#tier, "tier", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCpuCatalogRegion {
+    pub r#automatic_placement: bool,
+    pub r#default_arch: ModelCpuArchitecture,
+    pub r#default_type: Option<Option<str>> = .None,
+    pub r#id: str,
+}
+
+impl std.Json for ModelCpuCatalogRegion {
+    fn absent() -> ModelCpuCatalogRegion fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCpuCatalogRegion", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCpuCatalogRegion fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCpuCatalogRegion fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCpuCatalogRegion {
+            r#automatic_placement: json_required<bool>(bytes, offsets, depth, "automatic_placement", start)?,
+            r#default_arch: json_required<ModelCpuArchitecture>(bytes, offsets, depth, "default_arch", start)?,
+            r#default_type: json_present<Option<str>>(bytes, offsets, depth, "default_type")?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+        }
+    }
+    fn to_json(v: ModelCpuCatalogRegion, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#automatic_placement, "automatic_placement", mut out, mut at, mut comma)
+        json_write(v.r#default_arch, "default_arch", mut out, mut at, mut comma)
+        json_write_some(v.r#default_type, "default_type", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMacCatalog {
+    pub r#regions: Vec<ModelMacCatalogRegion>,
+}
+
+impl std.Json for ModelMacCatalog {
+    fn absent() -> ModelMacCatalog fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMacCatalog", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMacCatalog fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMacCatalog fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMacCatalog {
+            r#regions: json_required<Vec<ModelMacCatalogRegion>>(bytes, offsets, depth, "regions", start)?,
+        }
+    }
+    fn to_json(v: ModelMacCatalog, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#regions, "regions", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMacCatalogRegion {
+    pub r#default_model: str,
+    pub r#id: str,
+    pub r#max_reservation_periods: Option<i32> = .None,
+    pub r#models: Vec<ModelMacCatalogModel>,
+}
+
+impl std.Json for ModelMacCatalogRegion {
+    fn absent() -> ModelMacCatalogRegion fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMacCatalogRegion", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMacCatalogRegion fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMacCatalogRegion fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMacCatalogRegion {
+            r#default_model: json_required<str>(bytes, offsets, depth, "default_model", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#max_reservation_periods: json_optional<i32>(bytes, offsets, depth, "max_reservation_periods")?,
+            r#models: json_required<Vec<ModelMacCatalogModel>>(bytes, offsets, depth, "models", start)?,
+        }
+    }
+    fn to_json(v: ModelMacCatalogRegion, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#default_model, "default_model", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#max_reservation_periods, "max_reservation_periods", mut out, mut at, mut comma)
+        json_write(v.r#models, "models", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMacCatalogModel {
+    pub r#available: i32,
+    pub r#model: ModelMacModel,
+    pub r#price: Option<ModelMacPrice>,
+}
+
+impl std.Json for ModelMacCatalogModel {
+    fn absent() -> ModelMacCatalogModel fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMacCatalogModel", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMacCatalogModel fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMacCatalogModel fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMacCatalogModel {
+            r#available: json_required<i32>(bytes, offsets, depth, "available", start)?,
+            r#model: json_required<ModelMacModel>(bytes, offsets, depth, "model", start)?,
+            r#price: json_required<Option<ModelMacPrice>>(bytes, offsets, depth, "price", start)?,
+        }
+    }
+    fn to_json(v: ModelMacCatalogModel, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#available, "available", mut out, mut at, mut comma)
+        json_write(v.r#model, "model", mut out, mut at, mut comma)
+        json_write(v.r#price, "price", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMacModel {
+    pub r#cores: i32,
+    pub r#default_size: Option<ModelMacResources>,
+    pub r#disk_mib: i32,
+    pub r#id: str,
+    pub r#max_sandboxes: i32,
+    pub r#memory_mib: i32,
+    pub r#name: str,
+    pub r#sandbox_disk_mib: i32,
+}
+
+impl std.Json for ModelMacModel {
+    fn absent() -> ModelMacModel fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMacModel", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMacModel fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMacModel fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMacModel {
+            r#cores: json_required<i32>(bytes, offsets, depth, "cores", start)?,
+            r#default_size: json_required<Option<ModelMacResources>>(bytes, offsets, depth, "default_size", start)?,
+            r#disk_mib: json_required<i32>(bytes, offsets, depth, "disk_mib", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#max_sandboxes: json_required<i32>(bytes, offsets, depth, "max_sandboxes", start)?,
+            r#memory_mib: json_required<i32>(bytes, offsets, depth, "memory_mib", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#sandbox_disk_mib: json_required<i32>(bytes, offsets, depth, "sandbox_disk_mib", start)?,
+        }
+    }
+    fn to_json(v: ModelMacModel, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#cores, "cores", mut out, mut at, mut comma)
+        json_write(v.r#default_size, "default_size", mut out, mut at, mut comma)
+        json_write(v.r#disk_mib, "disk_mib", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#max_sandboxes, "max_sandboxes", mut out, mut at, mut comma)
+        json_write(v.r#memory_mib, "memory_mib", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#sandbox_disk_mib, "sandbox_disk_mib", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMacResources {
+    pub r#cores: i32,
+    pub r#disk_mib: i32,
+    pub r#memory_mib: i32,
+}
+
+impl std.Json for ModelMacResources {
+    fn absent() -> ModelMacResources fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMacResources", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMacResources fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMacResources fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMacResources {
+            r#cores: json_required<i32>(bytes, offsets, depth, "cores", start)?,
+            r#disk_mib: json_required<i32>(bytes, offsets, depth, "disk_mib", start)?,
+            r#memory_mib: json_required<i32>(bytes, offsets, depth, "memory_mib", start)?,
+        }
+    }
+    fn to_json(v: ModelMacResources, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#cores, "cores", mut out, mut at, mut comma)
+        json_write(v.r#disk_mib, "disk_mib", mut out, mut at, mut comma)
+        json_write(v.r#memory_mib, "memory_mib", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMacPrice {
+    pub r#cents_per_hour: f64,
+    pub r#currency: str,
+    pub r#period_cents: i32,
+    pub r#period_seconds: i32,
+}
+
+impl std.Json for ModelMacPrice {
+    fn absent() -> ModelMacPrice fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMacPrice", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMacPrice fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMacPrice fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMacPrice {
+            r#cents_per_hour: json_required<f64>(bytes, offsets, depth, "cents_per_hour", start)?,
+            r#currency: json_required<str>(bytes, offsets, depth, "currency", start)?,
+            r#period_cents: json_required<i32>(bytes, offsets, depth, "period_cents", start)?,
+            r#period_seconds: json_required<i32>(bytes, offsets, depth, "period_seconds", start)?,
+        }
+    }
+    fn to_json(v: ModelMacPrice, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#cents_per_hour, "cents_per_hour", mut out, mut at, mut comma)
+        json_write(v.r#currency, "currency", mut out, mut at, mut comma)
+        json_write(v.r#period_cents, "period_cents", mut out, mut at, mut comma)
+        json_write(v.r#period_seconds, "period_seconds", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelMacModelList {
+    pub r#mac_models: Vec<ModelMacModel>,
+}
+
+impl std.Json for ModelMacModelList {
+    fn absent() -> ModelMacModelList fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMacModelList", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMacModelList fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMacModelList fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMacModelList {
+            r#mac_models: json_required<Vec<ModelMacModel>>(bytes, offsets, depth, "mac_models", start)?,
+        }
+    }
+    fn to_json(v: ModelMacModelList, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#mac_models, "mac_models", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// GET /cpu-catalog
+pub struct GetCpuCatalogRequest {
+    pub r#region_ids: Option<str> = .None,
+}
+
+pub fn prepare_get_cpu_catalog(input: GetCpuCatalogRequest) -> Request {
+    let path = "/cpu-catalog"
+    if input.r#region_ids is .Some(v) { append_query_param(mut path, "region_ids", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetCpuCatalogError { RateLimited, Overloaded, LimitExceeded, DeleteLockTimeout, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// daytona-v2 catalog.getCpuCatalog (GET /cpu-catalog)
+pub fn r#get_cpu_catalog(client: Client, input: GetCpuCatalogRequest) -> ModelCpuCatalog
+    needs { Transport } fails { GetCpuCatalogError } {
+    let req = prepare_get_cpu_catalog(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "RATE_LIMITED", false) { fail .RateLimited }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "OVERLOADED", false) { fail .Overloaded }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "LIMIT_EXCEEDED", false) { fail .LimitExceeded }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "DELETE_LOCK_TIMEOUT", false) { fail .DeleteLockTimeout }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCpuCatalog>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /mac-catalog
+pub struct GetMacCatalogRequest {
+    pub r#region_ids: Option<str> = .None,
+}
+
+pub fn prepare_get_mac_catalog(input: GetMacCatalogRequest) -> Request {
+    let path = "/mac-catalog"
+    if input.r#region_ids is .Some(v) { append_query_param(mut path, "region_ids", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetMacCatalogError { FeatureNotEnabled, RateLimited, Overloaded, LimitExceeded, DeleteLockTimeout, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// daytona-v2 catalog.getMacCatalog (GET /mac-catalog)
+pub fn r#get_mac_catalog(client: Client, input: GetMacCatalogRequest) -> ModelMacCatalog
+    needs { Transport } fails { GetMacCatalogError } {
+    let req = prepare_get_mac_catalog(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if res.status == 403 && fault_matches(fault_text(details, ["/code"]), "FEATURE_NOT_ENABLED", false) { fail .FeatureNotEnabled }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "RATE_LIMITED", false) { fail .RateLimited }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "OVERLOADED", false) { fail .Overloaded }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "LIMIT_EXCEEDED", false) { fail .LimitExceeded }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "DELETE_LOCK_TIMEOUT", false) { fail .DeleteLockTimeout }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelMacCatalog>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /mac-models
+pub struct ListMacModelsRequest {
+}
+
+pub fn prepare_list_mac_models(input: ListMacModelsRequest) -> Request {
+    let path = "/mac-models"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListMacModelsError { RateLimited, Overloaded, LimitExceeded, DeleteLockTimeout, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// daytona-v2 catalog.listMacModels (GET /mac-models)
+pub fn r#list_mac_models(client: Client, input: ListMacModelsRequest) -> ModelMacModelList
+    needs { Transport } fails { ListMacModelsError } {
+    let req = prepare_list_mac_models(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "RATE_LIMITED", false) { fail .RateLimited }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "OVERLOADED", false) { fail .Overloaded }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "LIMIT_EXCEEDED", false) { fail .LimitExceeded }
+            if res.status == 429 && fault_matches(fault_text(details, ["/code"]), "DELETE_LOCK_TIMEOUT", false) { fail .DeleteLockTimeout }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelMacModelList>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

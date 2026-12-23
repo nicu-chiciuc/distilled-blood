@@ -1,0 +1,1357 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace coinflow.events
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelEventData {
+    SignUpEvent(ModelSignUpEvent),
+    BuyerChallengeEvent(ModelBuyerChallengeEvent),
+    SignInFailureEvent(ModelSignInFailureEvent),
+    SignInEvent(ModelSignInEvent),
+}
+
+impl std.Json for ModelEventData {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEventData", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .SignUpEvent(v) => std.Json.to_json(v, mut out, mut at),
+            .BuyerChallengeEvent(v) => std.Json.to_json(v, mut out, mut at),
+            .SignInFailureEvent(v) => std.Json.to_json(v, mut out, mut at),
+            .SignInEvent(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelEventData>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let tag = c.field("eventType")?.as_str()?
+            if tag == "SignUp" { return .SignUpEvent(std.Json.from_json_at<ModelSignUpEvent>(bytes, mut at, depth)?) }
+            if tag == "BuyerChallenge" { return .BuyerChallengeEvent(std.Json.from_json_at<ModelBuyerChallengeEvent>(bytes, mut at, depth)?) }
+            if tag == "SignInFailure" { return .SignInFailureEvent(std.Json.from_json_at<ModelSignInFailureEvent>(bytes, mut at, depth)?) }
+            if tag == "SignIn" { return .SignInEvent(std.Json.from_json_at<ModelSignInEvent>(bytes, mut at, depth)?) }
+        }
+        fail std.json.Bad { at, expected: "ModelEventData", found: .Other }
+    }
+}
+
+pub struct ModelSignUpEvent {
+    pub r#event_type: ModelEventTypeSignUp,
+    pub r#customer_id: str,
+    pub r#country: Option<str> = .None,
+    pub r#username: str,
+    pub r#email: Option<str> = .None,
+    pub r#first_name: Option<str> = .None,
+    pub r#last_name: Option<str> = .None,
+}
+
+impl std.Json for ModelSignUpEvent {
+    fn absent() -> ModelSignUpEvent fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSignUpEvent", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSignUpEvent fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSignUpEvent fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSignUpEvent {
+            r#event_type: json_required<ModelEventTypeSignUp>(bytes, offsets, depth, "eventType", start)?,
+            r#customer_id: json_required<str>(bytes, offsets, depth, "customerId", start)?,
+            r#country: json_optional<str>(bytes, offsets, depth, "country")?,
+            r#username: json_required<str>(bytes, offsets, depth, "username", start)?,
+            r#email: json_optional<str>(bytes, offsets, depth, "email")?,
+            r#first_name: json_optional<str>(bytes, offsets, depth, "firstName")?,
+            r#last_name: json_optional<str>(bytes, offsets, depth, "lastName")?,
+        }
+    }
+    fn to_json(v: ModelSignUpEvent, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#event_type, "eventType", mut out, mut at, mut comma)
+        json_write(v.r#customer_id, "customerId", mut out, mut at, mut comma)
+        json_write_some(v.r#country, "country", mut out, mut at, mut comma)
+        json_write(v.r#username, "username", mut out, mut at, mut comma)
+        json_write_some(v.r#email, "email", mut out, mut at, mut comma)
+        json_write_some(v.r#first_name, "firstName", mut out, mut at, mut comma)
+        json_write_some(v.r#last_name, "lastName", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelEventTypeSignUp {
+    Signup,
+}
+
+pub fn ModelEventTypeSignUp.wire(value: ModelEventTypeSignUp) -> str {
+    match value {
+        .Signup => "SignUp",
+    }
+}
+
+impl std.Json for ModelEventTypeSignUp {
+    fn to_json(value: ModelEventTypeSignUp, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEventTypeSignUp fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelEventTypeSignUp fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEventTypeSignUp", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEventTypeSignUp fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "SignUp" => .Signup,
+            _ => fail std.json.Bad { at: start, expected: "ModelEventTypeSignUp", found: .Str },
+        }
+    }
+}
+
+pub struct ModelBuyerChallengeEvent {
+    pub r#event_type: ModelEventTypeBuyerChallenge,
+    pub r#customer_id: str,
+    pub r#country: Option<str> = .None,
+    pub r#challenge_info: ModelBuyerChallengeInfo,
+}
+
+impl std.Json for ModelBuyerChallengeEvent {
+    fn absent() -> ModelBuyerChallengeEvent fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBuyerChallengeEvent", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelBuyerChallengeEvent fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelBuyerChallengeEvent fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelBuyerChallengeEvent {
+            r#event_type: json_required<ModelEventTypeBuyerChallenge>(bytes, offsets, depth, "eventType", start)?,
+            r#customer_id: json_required<str>(bytes, offsets, depth, "customerId", start)?,
+            r#country: json_optional<str>(bytes, offsets, depth, "country")?,
+            r#challenge_info: json_required<ModelBuyerChallengeInfo>(bytes, offsets, depth, "challengeInfo", start)?,
+        }
+    }
+    fn to_json(v: ModelBuyerChallengeEvent, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#event_type, "eventType", mut out, mut at, mut comma)
+        json_write(v.r#customer_id, "customerId", mut out, mut at, mut comma)
+        json_write_some(v.r#country, "country", mut out, mut at, mut comma)
+        json_write(v.r#challenge_info, "challengeInfo", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelEventTypeBuyerChallenge {
+    Buyerchallenge,
+}
+
+pub fn ModelEventTypeBuyerChallenge.wire(value: ModelEventTypeBuyerChallenge) -> str {
+    match value {
+        .Buyerchallenge => "BuyerChallenge",
+    }
+}
+
+impl std.Json for ModelEventTypeBuyerChallenge {
+    fn to_json(value: ModelEventTypeBuyerChallenge, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEventTypeBuyerChallenge fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelEventTypeBuyerChallenge fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEventTypeBuyerChallenge", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEventTypeBuyerChallenge fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "BuyerChallenge" => .Buyerchallenge,
+            _ => fail std.json.Bad { at: start, expected: "ModelEventTypeBuyerChallenge", found: .Str },
+        }
+    }
+}
+
+pub enum ModelBuyerChallengeInfo {
+    EmailVerificationChallenge(ModelEmailVerificationChallenge),
+    OtpVerificationChallenge(ModelOtpVerificationChallenge),
+    PhoneChallenge(ModelPhoneChallenge),
+    ThirdPartyKycChallenge(ModelThirdPartyKycChallenge),
+    InternalKycChallenge(ModelInternalKycChallenge),
+    SoftApprovalChallenge(ModelSoftApprovalChallenge),
+    OtherChallenge(ModelOtherChallenge),
+}
+
+impl std.Json for ModelBuyerChallengeInfo {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelBuyerChallengeInfo", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .EmailVerificationChallenge(v) => std.Json.to_json(v, mut out, mut at),
+            .OtpVerificationChallenge(v) => std.Json.to_json(v, mut out, mut at),
+            .PhoneChallenge(v) => std.Json.to_json(v, mut out, mut at),
+            .ThirdPartyKycChallenge(v) => std.Json.to_json(v, mut out, mut at),
+            .InternalKycChallenge(v) => std.Json.to_json(v, mut out, mut at),
+            .SoftApprovalChallenge(v) => std.Json.to_json(v, mut out, mut at),
+            .OtherChallenge(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelBuyerChallengeInfo>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let tag = c.field("type")?.as_str()?
+            if tag == "emailVerification" { return .EmailVerificationChallenge(std.Json.from_json_at<ModelEmailVerificationChallenge>(bytes, mut at, depth)?) }
+            if tag == "otpVerification" { return .OtpVerificationChallenge(std.Json.from_json_at<ModelOtpVerificationChallenge>(bytes, mut at, depth)?) }
+            if tag == "phoneCall" || tag == "phoneVerification" { return .PhoneChallenge(std.Json.from_json_at<ModelPhoneChallenge>(bytes, mut at, depth)?) }
+            if tag == "3rdPartyKyc" { return .ThirdPartyKycChallenge(std.Json.from_json_at<ModelThirdPartyKycChallenge>(bytes, mut at, depth)?) }
+            if tag == "internalKyc" { return .InternalKycChallenge(std.Json.from_json_at<ModelInternalKycChallenge>(bytes, mut at, depth)?) }
+            if tag == "softApproval" { return .SoftApprovalChallenge(std.Json.from_json_at<ModelSoftApprovalChallenge>(bytes, mut at, depth)?) }
+            if tag == "cardVerification" || tag == "questionnaire" { return .OtherChallenge(std.Json.from_json_at<ModelOtherChallenge>(bytes, mut at, depth)?) }
+        }
+        fail std.json.Bad { at, expected: "ModelBuyerChallengeInfo", found: .Other }
+    }
+}
+
+pub struct ModelEmailVerificationChallenge {
+    pub r#time_limit: Option<f64> = .None,
+    pub r#raw_challenge_data: Option<std.json.Value> = .None,
+    pub r#status: ModelEmailVerificationChallengeStatus,
+    pub r#email: str,
+    pub r#type: ModelEmailVerificationChallengeType,
+}
+
+impl std.Json for ModelEmailVerificationChallenge {
+    fn absent() -> ModelEmailVerificationChallenge fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEmailVerificationChallenge", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEmailVerificationChallenge fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEmailVerificationChallenge fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEmailVerificationChallenge {
+            r#time_limit: json_optional<f64>(bytes, offsets, depth, "timeLimit")?,
+            r#raw_challenge_data: json_present<std.json.Value>(bytes, offsets, depth, "rawChallengeData")?,
+            r#status: json_required<ModelEmailVerificationChallengeStatus>(bytes, offsets, depth, "status", start)?,
+            r#email: json_required<str>(bytes, offsets, depth, "email", start)?,
+            r#type: json_required<ModelEmailVerificationChallengeType>(bytes, offsets, depth, "type", start)?,
+        }
+    }
+    fn to_json(v: ModelEmailVerificationChallenge, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#time_limit, "timeLimit", mut out, mut at, mut comma)
+        json_write_some(v.r#raw_challenge_data, "rawChallengeData", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#email, "email", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelEmailVerificationChallengeStatus {
+    Triggered,
+    Successfullyfulfilled,
+    Failed,
+    Timedout,
+    Unknown(str),
+}
+
+pub fn ModelEmailVerificationChallengeStatus.wire(value: ModelEmailVerificationChallengeStatus) -> str {
+    match value {
+        .Triggered => "triggered",
+        .Successfullyfulfilled => "successfullyFulfilled",
+        .Failed => "failed",
+        .Timedout => "timedOut",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelEmailVerificationChallengeStatus {
+    fn to_json(value: ModelEmailVerificationChallengeStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEmailVerificationChallengeStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelEmailVerificationChallengeStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEmailVerificationChallengeStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEmailVerificationChallengeStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "triggered" => .Triggered,
+            "successfullyFulfilled" => .Successfullyfulfilled,
+            "failed" => .Failed,
+            "timedOut" => .Timedout,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelEmailVerificationChallengeType {
+    Emailverification,
+}
+
+pub fn ModelEmailVerificationChallengeType.wire(value: ModelEmailVerificationChallengeType) -> str {
+    match value {
+        .Emailverification => "emailVerification",
+    }
+}
+
+impl std.Json for ModelEmailVerificationChallengeType {
+    fn to_json(value: ModelEmailVerificationChallengeType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEmailVerificationChallengeType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelEmailVerificationChallengeType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEmailVerificationChallengeType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEmailVerificationChallengeType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "emailVerification" => .Emailverification,
+            _ => fail std.json.Bad { at: start, expected: "ModelEmailVerificationChallengeType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelOtpVerificationChallenge {
+    pub r#time_limit: Option<f64> = .None,
+    pub r#raw_challenge_data: Option<std.json.Value> = .None,
+    pub r#status: ModelOtpVerificationChallengeStatus,
+    pub r#otp_provider: ModelOtpVerificationChallengeOtpProvider,
+    pub r#type: ModelOtpVerificationChallengeType,
+}
+
+impl std.Json for ModelOtpVerificationChallenge {
+    fn absent() -> ModelOtpVerificationChallenge fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelOtpVerificationChallenge", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelOtpVerificationChallenge fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelOtpVerificationChallenge fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelOtpVerificationChallenge {
+            r#time_limit: json_optional<f64>(bytes, offsets, depth, "timeLimit")?,
+            r#raw_challenge_data: json_present<std.json.Value>(bytes, offsets, depth, "rawChallengeData")?,
+            r#status: json_required<ModelOtpVerificationChallengeStatus>(bytes, offsets, depth, "status", start)?,
+            r#otp_provider: json_required<ModelOtpVerificationChallengeOtpProvider>(bytes, offsets, depth, "otpProvider", start)?,
+            r#type: json_required<ModelOtpVerificationChallengeType>(bytes, offsets, depth, "type", start)?,
+        }
+    }
+    fn to_json(v: ModelOtpVerificationChallenge, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#time_limit, "timeLimit", mut out, mut at, mut comma)
+        json_write_some(v.r#raw_challenge_data, "rawChallengeData", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#otp_provider, "otpProvider", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelOtpVerificationChallengeStatus {
+    Triggered,
+    Successfullyfulfilled,
+    Failed,
+    Timedout,
+    Unknown(str),
+}
+
+pub fn ModelOtpVerificationChallengeStatus.wire(value: ModelOtpVerificationChallengeStatus) -> str {
+    match value {
+        .Triggered => "triggered",
+        .Successfullyfulfilled => "successfullyFulfilled",
+        .Failed => "failed",
+        .Timedout => "timedOut",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelOtpVerificationChallengeStatus {
+    fn to_json(value: ModelOtpVerificationChallengeStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelOtpVerificationChallengeStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelOtpVerificationChallengeStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelOtpVerificationChallengeStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelOtpVerificationChallengeStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "triggered" => .Triggered,
+            "successfullyFulfilled" => .Successfullyfulfilled,
+            "failed" => .Failed,
+            "timedOut" => .Timedout,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelOtpVerificationChallengeOtpProvider {
+    GoogleAuthenticator,
+    Octa,
+    Authy,
+    ProtectimusSmartOtp,
+    MicrosoftAuthenticator,
+    FreeotpAuthenticator,
+    SophosAuthenticator,
+    AuthenticatorPlus,
+    LastpassAuthenticator,
+    Soundlogin,
+    Yubikey,
+    ProtectimusSlimNfc,
+    Other,
+    Unknown(str),
+}
+
+pub fn ModelOtpVerificationChallengeOtpProvider.wire(value: ModelOtpVerificationChallengeOtpProvider) -> str {
+    match value {
+        .GoogleAuthenticator => "Google Authenticator",
+        .Octa => "Octa",
+        .Authy => "Authy",
+        .ProtectimusSmartOtp => "Protectimus Smart OTP",
+        .MicrosoftAuthenticator => "Microsoft Authenticator",
+        .FreeotpAuthenticator => "FreeOTP Authenticator",
+        .SophosAuthenticator => "Sophos Authenticator",
+        .AuthenticatorPlus => "Authenticator Plus",
+        .LastpassAuthenticator => "LastPass Authenticator",
+        .Soundlogin => "SoundLogin",
+        .Yubikey => "Yubikey",
+        .ProtectimusSlimNfc => "Protectimus Slim NFC",
+        .Other => "Other",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelOtpVerificationChallengeOtpProvider {
+    fn to_json(value: ModelOtpVerificationChallengeOtpProvider, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelOtpVerificationChallengeOtpProvider fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelOtpVerificationChallengeOtpProvider fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelOtpVerificationChallengeOtpProvider", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelOtpVerificationChallengeOtpProvider fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Google Authenticator" => .GoogleAuthenticator,
+            "Octa" => .Octa,
+            "Authy" => .Authy,
+            "Protectimus Smart OTP" => .ProtectimusSmartOtp,
+            "Microsoft Authenticator" => .MicrosoftAuthenticator,
+            "FreeOTP Authenticator" => .FreeotpAuthenticator,
+            "Sophos Authenticator" => .SophosAuthenticator,
+            "Authenticator Plus" => .AuthenticatorPlus,
+            "LastPass Authenticator" => .LastpassAuthenticator,
+            "SoundLogin" => .Soundlogin,
+            "Yubikey" => .Yubikey,
+            "Protectimus Slim NFC" => .ProtectimusSlimNfc,
+            "Other" => .Other,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelOtpVerificationChallengeType {
+    Otpverification,
+}
+
+pub fn ModelOtpVerificationChallengeType.wire(value: ModelOtpVerificationChallengeType) -> str {
+    match value {
+        .Otpverification => "otpVerification",
+    }
+}
+
+impl std.Json for ModelOtpVerificationChallengeType {
+    fn to_json(value: ModelOtpVerificationChallengeType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelOtpVerificationChallengeType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelOtpVerificationChallengeType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelOtpVerificationChallengeType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelOtpVerificationChallengeType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "otpVerification" => .Otpverification,
+            _ => fail std.json.Bad { at: start, expected: "ModelOtpVerificationChallengeType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelPhoneChallenge {
+    pub r#time_limit: Option<f64> = .None,
+    pub r#raw_challenge_data: Option<std.json.Value> = .None,
+    pub r#status: ModelPhoneChallengeStatus,
+    pub r#phone_info: ModelPhoneChallengePhoneInfo,
+    pub r#type: ModelPhoneChallengeType,
+}
+
+impl std.Json for ModelPhoneChallenge {
+    fn absent() -> ModelPhoneChallenge fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPhoneChallenge", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPhoneChallenge fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPhoneChallenge fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPhoneChallenge {
+            r#time_limit: json_optional<f64>(bytes, offsets, depth, "timeLimit")?,
+            r#raw_challenge_data: json_present<std.json.Value>(bytes, offsets, depth, "rawChallengeData")?,
+            r#status: json_required<ModelPhoneChallengeStatus>(bytes, offsets, depth, "status", start)?,
+            r#phone_info: json_required<ModelPhoneChallengePhoneInfo>(bytes, offsets, depth, "phoneInfo", start)?,
+            r#type: json_required<ModelPhoneChallengeType>(bytes, offsets, depth, "type", start)?,
+        }
+    }
+    fn to_json(v: ModelPhoneChallenge, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#time_limit, "timeLimit", mut out, mut at, mut comma)
+        json_write_some(v.r#raw_challenge_data, "rawChallengeData", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#phone_info, "phoneInfo", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelPhoneChallengeStatus {
+    Triggered,
+    Successfullyfulfilled,
+    Failed,
+    Timedout,
+    Unknown(str),
+}
+
+pub fn ModelPhoneChallengeStatus.wire(value: ModelPhoneChallengeStatus) -> str {
+    match value {
+        .Triggered => "triggered",
+        .Successfullyfulfilled => "successfullyFulfilled",
+        .Failed => "failed",
+        .Timedout => "timedOut",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelPhoneChallengeStatus {
+    fn to_json(value: ModelPhoneChallengeStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPhoneChallengeStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPhoneChallengeStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPhoneChallengeStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPhoneChallengeStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "triggered" => .Triggered,
+            "successfullyFulfilled" => .Successfullyfulfilled,
+            "failed" => .Failed,
+            "timedOut" => .Timedout,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelPhoneChallengePhoneInfo {
+    pub r#carrier: str,
+    pub r#country_code: str,
+    pub r#phone: str,
+}
+
+impl std.Json for ModelPhoneChallengePhoneInfo {
+    fn absent() -> ModelPhoneChallengePhoneInfo fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPhoneChallengePhoneInfo", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPhoneChallengePhoneInfo fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPhoneChallengePhoneInfo fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPhoneChallengePhoneInfo {
+            r#carrier: json_required<str>(bytes, offsets, depth, "carrier", start)?,
+            r#country_code: json_required<str>(bytes, offsets, depth, "countryCode", start)?,
+            r#phone: json_required<str>(bytes, offsets, depth, "phone", start)?,
+        }
+    }
+    fn to_json(v: ModelPhoneChallengePhoneInfo, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#carrier, "carrier", mut out, mut at, mut comma)
+        json_write(v.r#country_code, "countryCode", mut out, mut at, mut comma)
+        json_write(v.r#phone, "phone", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelPhoneChallengeType {
+    Phonecall,
+    Phoneverification,
+}
+
+pub fn ModelPhoneChallengeType.wire(value: ModelPhoneChallengeType) -> str {
+    match value {
+        .Phonecall => "phoneCall",
+        .Phoneverification => "phoneVerification",
+    }
+}
+
+impl std.Json for ModelPhoneChallengeType {
+    fn to_json(value: ModelPhoneChallengeType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPhoneChallengeType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelPhoneChallengeType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPhoneChallengeType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPhoneChallengeType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "phoneCall" => .Phonecall,
+            "phoneVerification" => .Phoneverification,
+            _ => fail std.json.Bad { at: start, expected: "ModelPhoneChallengeType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelThirdPartyKycChallenge {
+    pub r#time_limit: Option<f64> = .None,
+    pub r#raw_challenge_data: Option<std.json.Value> = .None,
+    pub r#status: ModelThirdPartyKycChallengeStatus,
+    pub r#kyc_provider: str,
+    pub r#type: ModelThirdPartyKycChallengeType,
+}
+
+impl std.Json for ModelThirdPartyKycChallenge {
+    fn absent() -> ModelThirdPartyKycChallenge fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelThirdPartyKycChallenge", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelThirdPartyKycChallenge fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelThirdPartyKycChallenge fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelThirdPartyKycChallenge {
+            r#time_limit: json_optional<f64>(bytes, offsets, depth, "timeLimit")?,
+            r#raw_challenge_data: json_present<std.json.Value>(bytes, offsets, depth, "rawChallengeData")?,
+            r#status: json_required<ModelThirdPartyKycChallengeStatus>(bytes, offsets, depth, "status", start)?,
+            r#kyc_provider: json_required<str>(bytes, offsets, depth, "kycProvider", start)?,
+            r#type: json_required<ModelThirdPartyKycChallengeType>(bytes, offsets, depth, "type", start)?,
+        }
+    }
+    fn to_json(v: ModelThirdPartyKycChallenge, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#time_limit, "timeLimit", mut out, mut at, mut comma)
+        json_write_some(v.r#raw_challenge_data, "rawChallengeData", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#kyc_provider, "kycProvider", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelThirdPartyKycChallengeStatus {
+    Triggered,
+    Successfullyfulfilled,
+    Failed,
+    Timedout,
+    Unknown(str),
+}
+
+pub fn ModelThirdPartyKycChallengeStatus.wire(value: ModelThirdPartyKycChallengeStatus) -> str {
+    match value {
+        .Triggered => "triggered",
+        .Successfullyfulfilled => "successfullyFulfilled",
+        .Failed => "failed",
+        .Timedout => "timedOut",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelThirdPartyKycChallengeStatus {
+    fn to_json(value: ModelThirdPartyKycChallengeStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelThirdPartyKycChallengeStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelThirdPartyKycChallengeStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelThirdPartyKycChallengeStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelThirdPartyKycChallengeStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "triggered" => .Triggered,
+            "successfullyFulfilled" => .Successfullyfulfilled,
+            "failed" => .Failed,
+            "timedOut" => .Timedout,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelThirdPartyKycChallengeType {
+    Value3Rdpartykyc,
+}
+
+pub fn ModelThirdPartyKycChallengeType.wire(value: ModelThirdPartyKycChallengeType) -> str {
+    match value {
+        .Value3Rdpartykyc => "3rdPartyKyc",
+    }
+}
+
+impl std.Json for ModelThirdPartyKycChallengeType {
+    fn to_json(value: ModelThirdPartyKycChallengeType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelThirdPartyKycChallengeType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelThirdPartyKycChallengeType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelThirdPartyKycChallengeType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelThirdPartyKycChallengeType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "3rdPartyKyc" => .Value3Rdpartykyc,
+            _ => fail std.json.Bad { at: start, expected: "ModelThirdPartyKycChallengeType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelInternalKycChallenge {
+    pub r#time_limit: Option<f64> = .None,
+    pub r#raw_challenge_data: Option<std.json.Value> = .None,
+    pub r#status: ModelInternalKycChallengeStatus,
+    pub r#type: ModelInternalKycChallengeType,
+}
+
+impl std.Json for ModelInternalKycChallenge {
+    fn absent() -> ModelInternalKycChallenge fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInternalKycChallenge", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInternalKycChallenge fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInternalKycChallenge fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelInternalKycChallenge {
+            r#time_limit: json_optional<f64>(bytes, offsets, depth, "timeLimit")?,
+            r#raw_challenge_data: json_present<std.json.Value>(bytes, offsets, depth, "rawChallengeData")?,
+            r#status: json_required<ModelInternalKycChallengeStatus>(bytes, offsets, depth, "status", start)?,
+            r#type: json_required<ModelInternalKycChallengeType>(bytes, offsets, depth, "type", start)?,
+        }
+    }
+    fn to_json(v: ModelInternalKycChallenge, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#time_limit, "timeLimit", mut out, mut at, mut comma)
+        json_write_some(v.r#raw_challenge_data, "rawChallengeData", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelInternalKycChallengeStatus {
+    Triggered,
+    Successfullyfulfilled,
+    Failed,
+    Timedout,
+    Unknown(str),
+}
+
+pub fn ModelInternalKycChallengeStatus.wire(value: ModelInternalKycChallengeStatus) -> str {
+    match value {
+        .Triggered => "triggered",
+        .Successfullyfulfilled => "successfullyFulfilled",
+        .Failed => "failed",
+        .Timedout => "timedOut",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelInternalKycChallengeStatus {
+    fn to_json(value: ModelInternalKycChallengeStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInternalKycChallengeStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelInternalKycChallengeStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInternalKycChallengeStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInternalKycChallengeStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "triggered" => .Triggered,
+            "successfullyFulfilled" => .Successfullyfulfilled,
+            "failed" => .Failed,
+            "timedOut" => .Timedout,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelInternalKycChallengeType {
+    Internalkyc,
+}
+
+pub fn ModelInternalKycChallengeType.wire(value: ModelInternalKycChallengeType) -> str {
+    match value {
+        .Internalkyc => "internalKyc",
+    }
+}
+
+impl std.Json for ModelInternalKycChallengeType {
+    fn to_json(value: ModelInternalKycChallengeType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelInternalKycChallengeType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelInternalKycChallengeType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelInternalKycChallengeType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelInternalKycChallengeType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "internalKyc" => .Internalkyc,
+            _ => fail std.json.Bad { at: start, expected: "ModelInternalKycChallengeType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelSoftApprovalChallenge {
+    pub r#time_limit: Option<f64> = .None,
+    pub r#raw_challenge_data: Option<std.json.Value> = .None,
+    pub r#status: ModelSoftApprovalChallengeStatus,
+    pub r#type: ModelSoftApprovalChallengeType,
+}
+
+impl std.Json for ModelSoftApprovalChallenge {
+    fn absent() -> ModelSoftApprovalChallenge fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSoftApprovalChallenge", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSoftApprovalChallenge fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSoftApprovalChallenge fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSoftApprovalChallenge {
+            r#time_limit: json_optional<f64>(bytes, offsets, depth, "timeLimit")?,
+            r#raw_challenge_data: json_present<std.json.Value>(bytes, offsets, depth, "rawChallengeData")?,
+            r#status: json_required<ModelSoftApprovalChallengeStatus>(bytes, offsets, depth, "status", start)?,
+            r#type: json_required<ModelSoftApprovalChallengeType>(bytes, offsets, depth, "type", start)?,
+        }
+    }
+    fn to_json(v: ModelSoftApprovalChallenge, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#time_limit, "timeLimit", mut out, mut at, mut comma)
+        json_write_some(v.r#raw_challenge_data, "rawChallengeData", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSoftApprovalChallengeStatus {
+    Triggered,
+    Successfullyfulfilled,
+    Failed,
+    Timedout,
+    Unknown(str),
+}
+
+pub fn ModelSoftApprovalChallengeStatus.wire(value: ModelSoftApprovalChallengeStatus) -> str {
+    match value {
+        .Triggered => "triggered",
+        .Successfullyfulfilled => "successfullyFulfilled",
+        .Failed => "failed",
+        .Timedout => "timedOut",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSoftApprovalChallengeStatus {
+    fn to_json(value: ModelSoftApprovalChallengeStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSoftApprovalChallengeStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSoftApprovalChallengeStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSoftApprovalChallengeStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSoftApprovalChallengeStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "triggered" => .Triggered,
+            "successfullyFulfilled" => .Successfullyfulfilled,
+            "failed" => .Failed,
+            "timedOut" => .Timedout,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelSoftApprovalChallengeType {
+    Softapproval,
+}
+
+pub fn ModelSoftApprovalChallengeType.wire(value: ModelSoftApprovalChallengeType) -> str {
+    match value {
+        .Softapproval => "softApproval",
+    }
+}
+
+impl std.Json for ModelSoftApprovalChallengeType {
+    fn to_json(value: ModelSoftApprovalChallengeType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSoftApprovalChallengeType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSoftApprovalChallengeType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSoftApprovalChallengeType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSoftApprovalChallengeType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "softApproval" => .Softapproval,
+            _ => fail std.json.Bad { at: start, expected: "ModelSoftApprovalChallengeType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelOtherChallenge {
+    pub r#time_limit: Option<f64> = .None,
+    pub r#raw_challenge_data: Option<std.json.Value> = .None,
+    pub r#status: ModelOtherChallengeStatus,
+    pub r#type: ModelOtherChallengeType,
+}
+
+impl std.Json for ModelOtherChallenge {
+    fn absent() -> ModelOtherChallenge fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelOtherChallenge", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelOtherChallenge fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelOtherChallenge fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelOtherChallenge {
+            r#time_limit: json_optional<f64>(bytes, offsets, depth, "timeLimit")?,
+            r#raw_challenge_data: json_present<std.json.Value>(bytes, offsets, depth, "rawChallengeData")?,
+            r#status: json_required<ModelOtherChallengeStatus>(bytes, offsets, depth, "status", start)?,
+            r#type: json_required<ModelOtherChallengeType>(bytes, offsets, depth, "type", start)?,
+        }
+    }
+    fn to_json(v: ModelOtherChallenge, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#time_limit, "timeLimit", mut out, mut at, mut comma)
+        json_write_some(v.r#raw_challenge_data, "rawChallengeData", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelOtherChallengeStatus {
+    Triggered,
+    Successfullyfulfilled,
+    Failed,
+    Timedout,
+    Unknown(str),
+}
+
+pub fn ModelOtherChallengeStatus.wire(value: ModelOtherChallengeStatus) -> str {
+    match value {
+        .Triggered => "triggered",
+        .Successfullyfulfilled => "successfullyFulfilled",
+        .Failed => "failed",
+        .Timedout => "timedOut",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelOtherChallengeStatus {
+    fn to_json(value: ModelOtherChallengeStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelOtherChallengeStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelOtherChallengeStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelOtherChallengeStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelOtherChallengeStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "triggered" => .Triggered,
+            "successfullyFulfilled" => .Successfullyfulfilled,
+            "failed" => .Failed,
+            "timedOut" => .Timedout,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelOtherChallengeType {
+    Cardverification,
+    Questionnaire,
+}
+
+pub fn ModelOtherChallengeType.wire(value: ModelOtherChallengeType) -> str {
+    match value {
+        .Cardverification => "cardVerification",
+        .Questionnaire => "questionnaire",
+    }
+}
+
+impl std.Json for ModelOtherChallengeType {
+    fn to_json(value: ModelOtherChallengeType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelOtherChallengeType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelOtherChallengeType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelOtherChallengeType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelOtherChallengeType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "cardVerification" => .Cardverification,
+            "questionnaire" => .Questionnaire,
+            _ => fail std.json.Bad { at: start, expected: "ModelOtherChallengeType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelSignInFailureEvent {
+    pub r#event_type: ModelEventTypeSignInFailure,
+    pub r#customer_id: str,
+    pub r#country: Option<str> = .None,
+    pub r#email: Option<str> = .None,
+    pub r#failure_reason: Option<str> = .None,
+}
+
+impl std.Json for ModelSignInFailureEvent {
+    fn absent() -> ModelSignInFailureEvent fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSignInFailureEvent", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSignInFailureEvent fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSignInFailureEvent fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSignInFailureEvent {
+            r#event_type: json_required<ModelEventTypeSignInFailure>(bytes, offsets, depth, "eventType", start)?,
+            r#customer_id: json_required<str>(bytes, offsets, depth, "customerId", start)?,
+            r#country: json_optional<str>(bytes, offsets, depth, "country")?,
+            r#email: json_optional<str>(bytes, offsets, depth, "email")?,
+            r#failure_reason: json_optional<str>(bytes, offsets, depth, "failureReason")?,
+        }
+    }
+    fn to_json(v: ModelSignInFailureEvent, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#event_type, "eventType", mut out, mut at, mut comma)
+        json_write(v.r#customer_id, "customerId", mut out, mut at, mut comma)
+        json_write_some(v.r#country, "country", mut out, mut at, mut comma)
+        json_write_some(v.r#email, "email", mut out, mut at, mut comma)
+        json_write_some(v.r#failure_reason, "failureReason", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelEventTypeSignInFailure {
+    Signinfailure,
+}
+
+pub fn ModelEventTypeSignInFailure.wire(value: ModelEventTypeSignInFailure) -> str {
+    match value {
+        .Signinfailure => "SignInFailure",
+    }
+}
+
+impl std.Json for ModelEventTypeSignInFailure {
+    fn to_json(value: ModelEventTypeSignInFailure, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEventTypeSignInFailure fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelEventTypeSignInFailure fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEventTypeSignInFailure", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEventTypeSignInFailure fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "SignInFailure" => .Signinfailure,
+            _ => fail std.json.Bad { at: start, expected: "ModelEventTypeSignInFailure", found: .Str },
+        }
+    }
+}
+
+pub struct ModelSignInEvent {
+    pub r#event_type: ModelEventTypeSignIn,
+    pub r#customer_id: str,
+    pub r#country: Option<str> = .None,
+    pub r#email: Option<str> = .None,
+}
+
+impl std.Json for ModelSignInEvent {
+    fn absent() -> ModelSignInEvent fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSignInEvent", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSignInEvent fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSignInEvent fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSignInEvent {
+            r#event_type: json_required<ModelEventTypeSignIn>(bytes, offsets, depth, "eventType", start)?,
+            r#customer_id: json_required<str>(bytes, offsets, depth, "customerId", start)?,
+            r#country: json_optional<str>(bytes, offsets, depth, "country")?,
+            r#email: json_optional<str>(bytes, offsets, depth, "email")?,
+        }
+    }
+    fn to_json(v: ModelSignInEvent, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#event_type, "eventType", mut out, mut at, mut comma)
+        json_write(v.r#customer_id, "customerId", mut out, mut at, mut comma)
+        json_write_some(v.r#country, "country", mut out, mut at, mut comma)
+        json_write_some(v.r#email, "email", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelEventTypeSignIn {
+    Signin,
+}
+
+pub fn ModelEventTypeSignIn.wire(value: ModelEventTypeSignIn) -> str {
+    match value {
+        .Signin => "SignIn",
+    }
+}
+
+impl std.Json for ModelEventTypeSignIn {
+    fn to_json(value: ModelEventTypeSignIn, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEventTypeSignIn fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelEventTypeSignIn fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEventTypeSignIn", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEventTypeSignIn fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "SignIn" => .Signin,
+            _ => fail std.json.Bad { at: start, expected: "ModelEventTypeSignIn", found: .Str },
+        }
+    }
+}
+
+pub struct ModelPostEventResponse {
+}
+
+impl std.Json for ModelPostEventResponse {
+    fn absent() -> ModelPostEventResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPostEventResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPostEventResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPostEventResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelPostEventResponse {
+        }
+    }
+    fn to_json(v: ModelPostEventResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /events
+pub struct PostEventRequest {
+    pub r#body: Option<ModelEventData> = .None,
+}
+
+pub fn prepare_post_event(input: PostEventRequest) -> Request {
+    let path = "/events"
+    let body = if input.r#body is .Some(v) { std.json.encode(v) } else { "" }
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PostEventError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// coinflow events.postEvent (POST /events)
+pub fn r#post_event(client: Client, input: PostEventRequest) -> ModelPostEventResponse
+    needs { Transport } fails { PostEventError } {
+    let req = prepare_post_event(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelPostEventResponse>("{}")? } else { std.json.decode<ModelPostEventResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

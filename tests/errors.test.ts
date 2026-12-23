@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { checks } from "../src/errors.ts";
-import { blood } from "../src/generate.ts";
-import { httpFiles, httpPackage } from "../src/native-http.ts";
-import { snake, type Model, type Operation } from "../src/model.ts";
-import { cache } from "../src/upstream.ts";
+import { checks } from "../generator/errors.ts";
+import { blood } from "../generator/generate.ts";
+import { httpFiles, httpPackage } from "../generator/native-http.ts";
+import { snake, type Model, type Operation } from "../generator/model.ts";
+import { cache } from "../generator/upstream.ts";
 import { fixtures } from "./blood.ts";
 
 function compile(provider: string, name: string, matchers: Record<string, unknown[]>) {
@@ -178,7 +178,7 @@ test("compiled Blood selects typed operation failures without exposing response 
   const dir = mkdtempSync(join(cache, "error-test-"));
   try {
     for (const file of [...httpFiles, "errors.blood"])
-      copyFileSync(join(import.meta.dir, "..", "runtime", file), join(dir, file));
+      copyFileSync(join(import.meta.dir, "..", "packages/core", file), join(dir, file));
     writeFileSync(join(dir, "package.blood"), httpPackage());
     writeFileSync(join(dir, "error_test.blood"), testSource);
     fixtures(blood, dir, 9);

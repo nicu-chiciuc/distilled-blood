@@ -1,0 +1,1088 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace entire.environments
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEnvironment {
+    pub r#schema: Option<str> = .None,
+    pub r#archived_at: Option<str>,
+    pub r#archived_by: Option<ModelEnvironmentArchivedBy> = .None,
+    pub r#auto_stop_minutes: Option<i32>,
+    pub r#claim_timeout_ms: Option<i32> = .None,
+    pub r#created_at: str,
+    pub r#created_by: ModelEnvironmentCreatedBy,
+    pub r#description: str,
+    pub r#etag: str,
+    pub r#id: str,
+    pub r#managed: bool,
+    pub r#name: str,
+    pub r#project_id: str,
+    pub r#runs_on: ModelEnvironmentRunsOn,
+    pub r#updated_at: str,
+    pub r#version: i32,
+}
+
+impl std.Json for ModelEnvironment {
+    fn absent() -> ModelEnvironment fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvironment", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvironment fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvironment fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEnvironment {
+            r#schema: json_optional<str>(bytes, offsets, depth, "$$schema")?,
+            r#archived_at: json_required<Option<str>>(bytes, offsets, depth, "archived_at", start)?,
+            r#archived_by: json_optional<ModelEnvironmentArchivedBy>(bytes, offsets, depth, "archived_by")?,
+            r#auto_stop_minutes: json_required<Option<i32>>(bytes, offsets, depth, "auto_stop_minutes", start)?,
+            r#claim_timeout_ms: json_optional<i32>(bytes, offsets, depth, "claim_timeout_ms")?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "created_at", start)?,
+            r#created_by: json_required<ModelEnvironmentCreatedBy>(bytes, offsets, depth, "created_by", start)?,
+            r#description: json_required<str>(bytes, offsets, depth, "description", start)?,
+            r#etag: json_required<str>(bytes, offsets, depth, "etag", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#managed: json_required<bool>(bytes, offsets, depth, "managed", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#project_id: json_required<str>(bytes, offsets, depth, "project_id", start)?,
+            r#runs_on: json_required<ModelEnvironmentRunsOn>(bytes, offsets, depth, "runs_on", start)?,
+            r#updated_at: json_required<str>(bytes, offsets, depth, "updated_at", start)?,
+            r#version: json_required<i32>(bytes, offsets, depth, "version", start)?,
+        }
+    }
+    fn to_json(v: ModelEnvironment, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#schema, "$$schema", mut out, mut at, mut comma)
+        json_write(v.r#archived_at, "archived_at", mut out, mut at, mut comma)
+        json_write_some(v.r#archived_by, "archived_by", mut out, mut at, mut comma)
+        json_write(v.r#auto_stop_minutes, "auto_stop_minutes", mut out, mut at, mut comma)
+        json_write_some(v.r#claim_timeout_ms, "claim_timeout_ms", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        json_write(v.r#created_by, "created_by", mut out, mut at, mut comma)
+        json_write(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#etag, "etag", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#managed, "managed", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#project_id, "project_id", mut out, mut at, mut comma)
+        json_write(v.r#runs_on, "runs_on", mut out, mut at, mut comma)
+        json_write(v.r#updated_at, "updated_at", mut out, mut at, mut comma)
+        json_write(v.r#version, "version", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEnvironmentArchivedBy {
+    pub r#id: str,
+    pub r#kind: str,
+}
+
+impl std.Json for ModelEnvironmentArchivedBy {
+    fn absent() -> ModelEnvironmentArchivedBy fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvironmentArchivedBy", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvironmentArchivedBy fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvironmentArchivedBy fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEnvironmentArchivedBy {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#kind: json_required<str>(bytes, offsets, depth, "kind", start)?,
+        }
+    }
+    fn to_json(v: ModelEnvironmentArchivedBy, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#kind, "kind", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEnvironmentCreatedBy {
+    pub r#id: str,
+    pub r#kind: str,
+}
+
+impl std.Json for ModelEnvironmentCreatedBy {
+    fn absent() -> ModelEnvironmentCreatedBy fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvironmentCreatedBy", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvironmentCreatedBy fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvironmentCreatedBy fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEnvironmentCreatedBy {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#kind: json_required<str>(bytes, offsets, depth, "kind", start)?,
+        }
+    }
+    fn to_json(v: ModelEnvironmentCreatedBy, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#kind, "kind", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelEnvironmentRunsOn {
+    Entire,
+    SelfHosted,
+    Unknown(str),
+}
+
+pub fn ModelEnvironmentRunsOn.wire(value: ModelEnvironmentRunsOn) -> str {
+    match value {
+        .Entire => "entire",
+        .SelfHosted => "self_hosted",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelEnvironmentRunsOn {
+    fn to_json(value: ModelEnvironmentRunsOn, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvironmentRunsOn fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelEnvironmentRunsOn fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvironmentRunsOn", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvironmentRunsOn fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "entire" => .Entire,
+            "self_hosted" => .SelfHosted,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelEnvironmentRunnerBinding {
+    pub r#schema: Option<str> = .None,
+    pub r#bound_at: str,
+    pub r#bound_by: ModelEnvironmentRunnerBindingBoundBy,
+    pub r#environment_id: str,
+    pub r#service_account_id: str,
+    pub r#unbound_at: Option<str>,
+    pub r#unbound_by: Option<ModelEnvironmentRunnerBindingUnboundBy> = .None,
+}
+
+impl std.Json for ModelEnvironmentRunnerBinding {
+    fn absent() -> ModelEnvironmentRunnerBinding fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvironmentRunnerBinding", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvironmentRunnerBinding fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvironmentRunnerBinding fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEnvironmentRunnerBinding {
+            r#schema: json_optional<str>(bytes, offsets, depth, "$$schema")?,
+            r#bound_at: json_required<str>(bytes, offsets, depth, "bound_at", start)?,
+            r#bound_by: json_required<ModelEnvironmentRunnerBindingBoundBy>(bytes, offsets, depth, "bound_by", start)?,
+            r#environment_id: json_required<str>(bytes, offsets, depth, "environment_id", start)?,
+            r#service_account_id: json_required<str>(bytes, offsets, depth, "service_account_id", start)?,
+            r#unbound_at: json_required<Option<str>>(bytes, offsets, depth, "unbound_at", start)?,
+            r#unbound_by: json_optional<ModelEnvironmentRunnerBindingUnboundBy>(bytes, offsets, depth, "unbound_by")?,
+        }
+    }
+    fn to_json(v: ModelEnvironmentRunnerBinding, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#schema, "$$schema", mut out, mut at, mut comma)
+        json_write(v.r#bound_at, "bound_at", mut out, mut at, mut comma)
+        json_write(v.r#bound_by, "bound_by", mut out, mut at, mut comma)
+        json_write(v.r#environment_id, "environment_id", mut out, mut at, mut comma)
+        json_write(v.r#service_account_id, "service_account_id", mut out, mut at, mut comma)
+        json_write(v.r#unbound_at, "unbound_at", mut out, mut at, mut comma)
+        json_write_some(v.r#unbound_by, "unbound_by", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEnvironmentRunnerBindingBoundBy {
+    pub r#id: str,
+    pub r#kind: str,
+}
+
+impl std.Json for ModelEnvironmentRunnerBindingBoundBy {
+    fn absent() -> ModelEnvironmentRunnerBindingBoundBy fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvironmentRunnerBindingBoundBy", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvironmentRunnerBindingBoundBy fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvironmentRunnerBindingBoundBy fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEnvironmentRunnerBindingBoundBy {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#kind: json_required<str>(bytes, offsets, depth, "kind", start)?,
+        }
+    }
+    fn to_json(v: ModelEnvironmentRunnerBindingBoundBy, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#kind, "kind", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEnvironmentRunnerBindingUnboundBy {
+    pub r#id: str,
+    pub r#kind: str,
+}
+
+impl std.Json for ModelEnvironmentRunnerBindingUnboundBy {
+    fn absent() -> ModelEnvironmentRunnerBindingUnboundBy fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvironmentRunnerBindingUnboundBy", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvironmentRunnerBindingUnboundBy fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvironmentRunnerBindingUnboundBy fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEnvironmentRunnerBindingUnboundBy {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#kind: json_required<str>(bytes, offsets, depth, "kind", start)?,
+        }
+    }
+    fn to_json(v: ModelEnvironmentRunnerBindingUnboundBy, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#kind, "kind", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCreateProjectEnvironmentRequestRunsOn {
+    Entire,
+    SelfHosted,
+    Unknown(str),
+}
+
+pub fn ModelCreateProjectEnvironmentRequestRunsOn.wire(value: ModelCreateProjectEnvironmentRequestRunsOn) -> str {
+    match value {
+        .Entire => "entire",
+        .SelfHosted => "self_hosted",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCreateProjectEnvironmentRequestRunsOn {
+    fn to_json(value: ModelCreateProjectEnvironmentRequestRunsOn, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateProjectEnvironmentRequestRunsOn fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCreateProjectEnvironmentRequestRunsOn fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateProjectEnvironmentRequestRunsOn", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateProjectEnvironmentRequestRunsOn fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "entire" => .Entire,
+            "self_hosted" => .SelfHosted,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelEnvironmentVersion {
+    pub r#schema: Option<str> = .None,
+    pub r#auto_stop_minutes: Option<i32>,
+    pub r#claim_timeout_ms: Option<i32> = .None,
+    pub r#created_at: str,
+    pub r#created_by: ModelEnvironmentVersionCreatedBy,
+    pub r#description: str,
+    pub r#environment_id: str,
+    pub r#name: str,
+    pub r#runs_on: ModelEnvironmentVersionRunsOn,
+    pub r#version: i32,
+}
+
+impl std.Json for ModelEnvironmentVersion {
+    fn absent() -> ModelEnvironmentVersion fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvironmentVersion", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvironmentVersion fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvironmentVersion fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEnvironmentVersion {
+            r#schema: json_optional<str>(bytes, offsets, depth, "$$schema")?,
+            r#auto_stop_minutes: json_required<Option<i32>>(bytes, offsets, depth, "auto_stop_minutes", start)?,
+            r#claim_timeout_ms: json_optional<i32>(bytes, offsets, depth, "claim_timeout_ms")?,
+            r#created_at: json_required<str>(bytes, offsets, depth, "created_at", start)?,
+            r#created_by: json_required<ModelEnvironmentVersionCreatedBy>(bytes, offsets, depth, "created_by", start)?,
+            r#description: json_required<str>(bytes, offsets, depth, "description", start)?,
+            r#environment_id: json_required<str>(bytes, offsets, depth, "environment_id", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#runs_on: json_required<ModelEnvironmentVersionRunsOn>(bytes, offsets, depth, "runs_on", start)?,
+            r#version: json_required<i32>(bytes, offsets, depth, "version", start)?,
+        }
+    }
+    fn to_json(v: ModelEnvironmentVersion, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#schema, "$$schema", mut out, mut at, mut comma)
+        json_write(v.r#auto_stop_minutes, "auto_stop_minutes", mut out, mut at, mut comma)
+        json_write_some(v.r#claim_timeout_ms, "claim_timeout_ms", mut out, mut at, mut comma)
+        json_write(v.r#created_at, "created_at", mut out, mut at, mut comma)
+        json_write(v.r#created_by, "created_by", mut out, mut at, mut comma)
+        json_write(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#environment_id, "environment_id", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#runs_on, "runs_on", mut out, mut at, mut comma)
+        json_write(v.r#version, "version", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEnvironmentVersionCreatedBy {
+    pub r#id: str,
+    pub r#kind: str,
+}
+
+impl std.Json for ModelEnvironmentVersionCreatedBy {
+    fn absent() -> ModelEnvironmentVersionCreatedBy fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvironmentVersionCreatedBy", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvironmentVersionCreatedBy fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvironmentVersionCreatedBy fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEnvironmentVersionCreatedBy {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#kind: json_required<str>(bytes, offsets, depth, "kind", start)?,
+        }
+    }
+    fn to_json(v: ModelEnvironmentVersionCreatedBy, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#kind, "kind", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelEnvironmentVersionRunsOn {
+    Entire,
+    SelfHosted,
+    Unknown(str),
+}
+
+pub fn ModelEnvironmentVersionRunsOn.wire(value: ModelEnvironmentVersionRunsOn) -> str {
+    match value {
+        .Entire => "entire",
+        .SelfHosted => "self_hosted",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelEnvironmentVersionRunsOn {
+    fn to_json(value: ModelEnvironmentVersionRunsOn, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnvironmentVersionRunsOn fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelEnvironmentVersionRunsOn fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnvironmentVersionRunsOn", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnvironmentVersionRunsOn fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "entire" => .Entire,
+            "self_hosted" => .SelfHosted,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelConfigPageEnvironmentRunnerBinding {
+    pub r#schema: Option<str> = .None,
+    pub r#items: Option<Vec<ModelEnvironmentRunnerBinding>>,
+    pub r#next_cursor: Option<str> = .None,
+}
+
+impl std.Json for ModelConfigPageEnvironmentRunnerBinding {
+    fn absent() -> ModelConfigPageEnvironmentRunnerBinding fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelConfigPageEnvironmentRunnerBinding", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelConfigPageEnvironmentRunnerBinding fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelConfigPageEnvironmentRunnerBinding fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelConfigPageEnvironmentRunnerBinding {
+            r#schema: json_optional<str>(bytes, offsets, depth, "$$schema")?,
+            r#items: json_required<Option<Vec<ModelEnvironmentRunnerBinding>>>(bytes, offsets, depth, "items", start)?,
+            r#next_cursor: json_optional<str>(bytes, offsets, depth, "next_cursor")?,
+        }
+    }
+    fn to_json(v: ModelConfigPageEnvironmentRunnerBinding, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#schema, "$$schema", mut out, mut at, mut comma)
+        json_write(v.r#items, "items", mut out, mut at, mut comma)
+        json_write_some(v.r#next_cursor, "next_cursor", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelConfigPageEnvironment {
+    pub r#schema: Option<str> = .None,
+    pub r#items: Option<Vec<ModelEnvironment>>,
+    pub r#next_cursor: Option<str> = .None,
+}
+
+impl std.Json for ModelConfigPageEnvironment {
+    fn absent() -> ModelConfigPageEnvironment fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelConfigPageEnvironment", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelConfigPageEnvironment fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelConfigPageEnvironment fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelConfigPageEnvironment {
+            r#schema: json_optional<str>(bytes, offsets, depth, "$$schema")?,
+            r#items: json_required<Option<Vec<ModelEnvironment>>>(bytes, offsets, depth, "items", start)?,
+            r#next_cursor: json_optional<str>(bytes, offsets, depth, "next_cursor")?,
+        }
+    }
+    fn to_json(v: ModelConfigPageEnvironment, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#schema, "$$schema", mut out, mut at, mut comma)
+        json_write(v.r#items, "items", mut out, mut at, mut comma)
+        json_write_some(v.r#next_cursor, "next_cursor", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelConfigPageEnvironmentVersion {
+    pub r#schema: Option<str> = .None,
+    pub r#items: Option<Vec<ModelEnvironmentVersion>>,
+    pub r#next_cursor: Option<str> = .None,
+}
+
+impl std.Json for ModelConfigPageEnvironmentVersion {
+    fn absent() -> ModelConfigPageEnvironmentVersion fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelConfigPageEnvironmentVersion", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelConfigPageEnvironmentVersion fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelConfigPageEnvironmentVersion fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelConfigPageEnvironmentVersion {
+            r#schema: json_optional<str>(bytes, offsets, depth, "$$schema")?,
+            r#items: json_required<Option<Vec<ModelEnvironmentVersion>>>(bytes, offsets, depth, "items", start)?,
+            r#next_cursor: json_optional<str>(bytes, offsets, depth, "next_cursor")?,
+        }
+    }
+    fn to_json(v: ModelConfigPageEnvironmentVersion, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#schema, "$$schema", mut out, mut at, mut comma)
+        json_write(v.r#items, "items", mut out, mut at, mut comma)
+        json_write_some(v.r#next_cursor, "next_cursor", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelReplaceProjectEnvironmentRequestRunsOn {
+    Entire,
+    SelfHosted,
+    Unknown(str),
+}
+
+pub fn ModelReplaceProjectEnvironmentRequestRunsOn.wire(value: ModelReplaceProjectEnvironmentRequestRunsOn) -> str {
+    match value {
+        .Entire => "entire",
+        .SelfHosted => "self_hosted",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelReplaceProjectEnvironmentRequestRunsOn {
+    fn to_json(value: ModelReplaceProjectEnvironmentRequestRunsOn, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelReplaceProjectEnvironmentRequestRunsOn fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelReplaceProjectEnvironmentRequestRunsOn fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelReplaceProjectEnvironmentRequestRunsOn", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelReplaceProjectEnvironmentRequestRunsOn fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "entire" => .Entire,
+            "self_hosted" => .SelfHosted,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelUnbindProjectEnvironmentRunnerResponse {
+}
+
+impl std.Json for ModelUnbindProjectEnvironmentRunnerResponse {
+    fn absent() -> ModelUnbindProjectEnvironmentRunnerResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUnbindProjectEnvironmentRunnerResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUnbindProjectEnvironmentRunnerResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUnbindProjectEnvironmentRunnerResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelUnbindProjectEnvironmentRunnerResponse {
+        }
+    }
+    fn to_json(v: ModelUnbindProjectEnvironmentRunnerResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /api/v1/{host}/{project}/environments/{id}/archive
+pub struct ArchiveProjectEnvironmentRequest {
+    pub r#host: str,
+    pub r#project: str,
+    pub r#id: str,
+    pub r#if_match: Option<str> = .None,
+}
+
+pub fn prepare_archive_project_environment(input: ArchiveProjectEnvironmentRequest) -> Request fails { TransportError } {
+    let path = "/api/v1/{host}/{project}/environments/{id}/archive"
+    if input.r#host.is_empty() { fail .InvalidRequest }
+    path = path.replace("{host}", escape(input.r#host))
+    if input.r#project.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project}", escape(input.r#project))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let headers: Vec<Header> = []
+    if input.r#if_match is .Some(v) { headers.push(Header { name: "If-Match", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum ArchiveProjectEnvironmentError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// entire environments.archiveProjectEnvironment (POST /api/v1/{host}/{project}/environments/{id}/archive)
+pub fn r#archive_project_environment(client: Client, input: ArchiveProjectEnvironmentRequest) -> ModelEnvironment
+    needs { Transport } fails { ArchiveProjectEnvironmentError } {
+    let req = match (try prepare_archive_project_environment(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEnvironment>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /api/v1/{host}/{project}/environments/{id}/runners/{service_account_id}
+pub struct BindProjectEnvironmentRunnerRequest {
+    pub r#host: str,
+    pub r#project: str,
+    pub r#id: str,
+    pub r#service_account_id: str,
+}
+
+pub fn prepare_bind_project_environment_runner(input: BindProjectEnvironmentRunnerRequest) -> Request fails { TransportError } {
+    let path = "/api/v1/{host}/{project}/environments/{id}/runners/{service_account_id}"
+    if input.r#host.is_empty() { fail .InvalidRequest }
+    path = path.replace("{host}", escape(input.r#host))
+    if input.r#project.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project}", escape(input.r#project))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    if input.r#service_account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{service_account_id}", escape(input.r#service_account_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum BindProjectEnvironmentRunnerError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// entire environments.bindProjectEnvironmentRunner (PUT /api/v1/{host}/{project}/environments/{id}/runners/{service_account_id})
+pub fn r#bind_project_environment_runner(client: Client, input: BindProjectEnvironmentRunnerRequest) -> ModelEnvironmentRunnerBinding
+    needs { Transport } fails { BindProjectEnvironmentRunnerError } {
+    let req = match (try prepare_bind_project_environment_runner(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEnvironmentRunnerBinding>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /api/v1/{host}/{project}/environments
+pub struct CreateProjectEnvironmentRequest {
+    pub r#host: str,
+    pub r#project: str,
+    pub r#idempotency_key: str,
+    pub r#auto_stop_minutes: Option<Option<i32>> = .None,
+    pub r#claim_timeout_ms: Option<i32> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#name: str,
+    pub r#runs_on: Option<ModelCreateProjectEnvironmentRequestRunsOn> = .None,
+}
+
+pub fn prepare_create_project_environment(input: CreateProjectEnvironmentRequest) -> Request fails { TransportError } {
+    let path = "/api/v1/{host}/{project}/environments"
+    if input.r#host.is_empty() { fail .InvalidRequest }
+    path = path.replace("{host}", escape(input.r#host))
+    if input.r#project.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project}", escape(input.r#project))
+    let headers: Vec<Header> = []
+    headers.push(Header { name: "Idempotency-Key", value: input.r#idempotency_key.clone() })
+    let body = "{"
+    if input.r#auto_stop_minutes is .Some(v) { add_member(mut body, "auto_stop_minutes", std.json.encode(v)) }
+    if input.r#claim_timeout_ms is .Some(v) { add_member(mut body, "claim_timeout_ms", std.json.encode(v)) }
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    if input.r#runs_on is .Some(v) { add_member(mut body, "runs_on", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum CreateProjectEnvironmentError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// entire environments.createProjectEnvironment (POST /api/v1/{host}/{project}/environments)
+pub fn r#create_project_environment(client: Client, input: CreateProjectEnvironmentRequest) -> ModelEnvironment
+    needs { Transport } fails { CreateProjectEnvironmentError } {
+    let req = match (try prepare_create_project_environment(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEnvironment>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/v1/{host}/{project}/environments/{id}
+pub struct GetProjectEnvironmentRequest {
+    pub r#host: str,
+    pub r#project: str,
+    pub r#id: str,
+}
+
+pub fn prepare_get_project_environment(input: GetProjectEnvironmentRequest) -> Request fails { TransportError } {
+    let path = "/api/v1/{host}/{project}/environments/{id}"
+    if input.r#host.is_empty() { fail .InvalidRequest }
+    path = path.replace("{host}", escape(input.r#host))
+    if input.r#project.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project}", escape(input.r#project))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetProjectEnvironmentError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// entire environments.getProjectEnvironment (GET /api/v1/{host}/{project}/environments/{id})
+pub fn r#get_project_environment(client: Client, input: GetProjectEnvironmentRequest) -> ModelEnvironment
+    needs { Transport } fails { GetProjectEnvironmentError } {
+    let req = match (try prepare_get_project_environment(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEnvironment>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/v1/{host}/{project}/environments/{id}/versions/{version}
+pub struct GetProjectEnvironmentVersionRequest {
+    pub r#host: str,
+    pub r#project: str,
+    pub r#id: str,
+    pub r#version: i32,
+}
+
+pub fn prepare_get_project_environment_version(input: GetProjectEnvironmentVersionRequest) -> Request fails { TransportError } {
+    let path = "/api/v1/{host}/{project}/environments/{id}/versions/{version}"
+    if input.r#host.is_empty() { fail .InvalidRequest }
+    path = path.replace("{host}", escape(input.r#host))
+    if input.r#project.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project}", escape(input.r#project))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    path = path.replace("{version}", escape(std.json.encode(input.r#version)))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetProjectEnvironmentVersionError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// entire environments.getProjectEnvironmentVersion (GET /api/v1/{host}/{project}/environments/{id}/versions/{version})
+pub fn r#get_project_environment_version(client: Client, input: GetProjectEnvironmentVersionRequest) -> ModelEnvironmentVersion
+    needs { Transport } fails { GetProjectEnvironmentVersionError } {
+    let req = match (try prepare_get_project_environment_version(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEnvironmentVersion>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/v1/{host}/{project}/environments/{id}/runners
+pub struct ListProjectEnvironmentRunnersRequest {
+    pub r#host: str,
+    pub r#project: str,
+    pub r#id: str,
+    pub r#include_unbound: Option<bool> = .None,
+}
+
+pub fn prepare_list_project_environment_runners(input: ListProjectEnvironmentRunnersRequest) -> Request fails { TransportError } {
+    let path = "/api/v1/{host}/{project}/environments/{id}/runners"
+    if input.r#host.is_empty() { fail .InvalidRequest }
+    path = path.replace("{host}", escape(input.r#host))
+    if input.r#project.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project}", escape(input.r#project))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    if input.r#include_unbound is .Some(v) { append_query_param(mut path, "include_unbound", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListProjectEnvironmentRunnersError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// entire environments.listProjectEnvironmentRunners (GET /api/v1/{host}/{project}/environments/{id}/runners)
+pub fn r#list_project_environment_runners(client: Client, input: ListProjectEnvironmentRunnersRequest) -> ModelConfigPageEnvironmentRunnerBinding
+    needs { Transport } fails { ListProjectEnvironmentRunnersError } {
+    let req = match (try prepare_list_project_environment_runners(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelConfigPageEnvironmentRunnerBinding>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/v1/{host}/{project}/environments
+pub struct ListProjectEnvironmentsRequest {
+    pub r#host: str,
+    pub r#project: str,
+    pub r#per_page: Option<i32> = .None,
+    pub r#cursor: Option<str> = .None,
+    pub r#include_archived: Option<bool> = .None,
+}
+
+pub fn prepare_list_project_environments(input: ListProjectEnvironmentsRequest) -> Request fails { TransportError } {
+    let path = "/api/v1/{host}/{project}/environments"
+    if input.r#host.is_empty() { fail .InvalidRequest }
+    path = path.replace("{host}", escape(input.r#host))
+    if input.r#project.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project}", escape(input.r#project))
+    if input.r#per_page is .Some(v) { append_query_param(mut path, "per_page", std.json.encode(v)) }
+    if input.r#cursor is .Some(v) { append_query_param(mut path, "cursor", v) }
+    if input.r#include_archived is .Some(v) { append_query_param(mut path, "include_archived", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListProjectEnvironmentsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// entire environments.listProjectEnvironments (GET /api/v1/{host}/{project}/environments)
+pub fn r#list_project_environments(client: Client, input: ListProjectEnvironmentsRequest) -> ModelConfigPageEnvironment
+    needs { Transport } fails { ListProjectEnvironmentsError } {
+    let req = match (try prepare_list_project_environments(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelConfigPageEnvironment>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /api/v1/{host}/{project}/environments/{id}/versions
+pub struct ListProjectEnvironmentVersionsRequest {
+    pub r#host: str,
+    pub r#project: str,
+    pub r#id: str,
+    pub r#per_page: Option<i32> = .None,
+    pub r#cursor: Option<str> = .None,
+}
+
+pub fn prepare_list_project_environment_versions(input: ListProjectEnvironmentVersionsRequest) -> Request fails { TransportError } {
+    let path = "/api/v1/{host}/{project}/environments/{id}/versions"
+    if input.r#host.is_empty() { fail .InvalidRequest }
+    path = path.replace("{host}", escape(input.r#host))
+    if input.r#project.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project}", escape(input.r#project))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    if input.r#per_page is .Some(v) { append_query_param(mut path, "per_page", std.json.encode(v)) }
+    if input.r#cursor is .Some(v) { append_query_param(mut path, "cursor", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListProjectEnvironmentVersionsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// entire environments.listProjectEnvironmentVersions (GET /api/v1/{host}/{project}/environments/{id}/versions)
+pub fn r#list_project_environment_versions(client: Client, input: ListProjectEnvironmentVersionsRequest) -> ModelConfigPageEnvironmentVersion
+    needs { Transport } fails { ListProjectEnvironmentVersionsError } {
+    let req = match (try prepare_list_project_environment_versions(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelConfigPageEnvironmentVersion>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /api/v1/{host}/{project}/environments/{id}
+pub struct ReplaceProjectEnvironmentRequest {
+    pub r#host: str,
+    pub r#project: str,
+    pub r#id: str,
+    pub r#if_match: Option<str> = .None,
+    pub r#auto_stop_minutes: Option<Option<i32>> = .None,
+    pub r#claim_timeout_ms: Option<i32> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#name: str,
+    pub r#runs_on: Option<ModelReplaceProjectEnvironmentRequestRunsOn> = .None,
+}
+
+pub fn prepare_replace_project_environment(input: ReplaceProjectEnvironmentRequest) -> Request fails { TransportError } {
+    let path = "/api/v1/{host}/{project}/environments/{id}"
+    if input.r#host.is_empty() { fail .InvalidRequest }
+    path = path.replace("{host}", escape(input.r#host))
+    if input.r#project.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project}", escape(input.r#project))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    let headers: Vec<Header> = []
+    if input.r#if_match is .Some(v) { headers.push(Header { name: "If-Match", value: v.clone() }) }
+    let body = "{"
+    if input.r#auto_stop_minutes is .Some(v) { add_member(mut body, "auto_stop_minutes", std.json.encode(v)) }
+    if input.r#claim_timeout_ms is .Some(v) { add_member(mut body, "claim_timeout_ms", std.json.encode(v)) }
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    if input.r#runs_on is .Some(v) { add_member(mut body, "runs_on", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum ReplaceProjectEnvironmentError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// entire environments.replaceProjectEnvironment (PUT /api/v1/{host}/{project}/environments/{id})
+pub fn r#replace_project_environment(client: Client, input: ReplaceProjectEnvironmentRequest) -> ModelEnvironment
+    needs { Transport } fails { ReplaceProjectEnvironmentError } {
+    let req = match (try prepare_replace_project_environment(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelEnvironment>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /api/v1/{host}/{project}/environments/{id}/runners/{service_account_id}
+pub struct UnbindProjectEnvironmentRunnerRequest {
+    pub r#host: str,
+    pub r#project: str,
+    pub r#id: str,
+    pub r#service_account_id: str,
+}
+
+pub fn prepare_unbind_project_environment_runner(input: UnbindProjectEnvironmentRunnerRequest) -> Request fails { TransportError } {
+    let path = "/api/v1/{host}/{project}/environments/{id}/runners/{service_account_id}"
+    if input.r#host.is_empty() { fail .InvalidRequest }
+    path = path.replace("{host}", escape(input.r#host))
+    if input.r#project.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project}", escape(input.r#project))
+    if input.r#id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{id}", escape(input.r#id))
+    if input.r#service_account_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{service_account_id}", escape(input.r#service_account_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UnbindProjectEnvironmentRunnerError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// entire environments.unbindProjectEnvironmentRunner (DELETE /api/v1/{host}/{project}/environments/{id}/runners/{service_account_id})
+pub fn r#unbind_project_environment_runner(client: Client, input: UnbindProjectEnvironmentRunnerRequest) -> ModelUnbindProjectEnvironmentRunnerResponse
+    needs { Transport } fails { UnbindProjectEnvironmentRunnerError } {
+    let req = match (try prepare_unbind_project_environment_runner(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelUnbindProjectEnvironmentRunnerResponse>("{}")? } else { std.json.decode<ModelUnbindProjectEnvironmentRunnerResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

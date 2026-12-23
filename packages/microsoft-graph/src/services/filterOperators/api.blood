@@ -1,0 +1,669 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace microsoft_graph.filter_operators
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelScopeOperatorType {
+    Binary,
+    Unary,
+    Unknown(str),
+}
+
+pub fn ModelScopeOperatorType.wire(value: ModelScopeOperatorType) -> str {
+    match value {
+        .Binary => "Binary",
+        .Unary => "Unary",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelScopeOperatorType {
+    fn to_json(value: ModelScopeOperatorType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelScopeOperatorType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelScopeOperatorType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelScopeOperatorType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelScopeOperatorType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Binary" => .Binary,
+            "Unary" => .Unary,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelScopeOperatorMultiValuedComparisonType {
+    All,
+    Any,
+    Unknown(str),
+}
+
+pub fn ModelScopeOperatorMultiValuedComparisonType.wire(value: ModelScopeOperatorMultiValuedComparisonType) -> str {
+    match value {
+        .All => "All",
+        .Any => "Any",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelScopeOperatorMultiValuedComparisonType {
+    fn to_json(value: ModelScopeOperatorMultiValuedComparisonType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelScopeOperatorMultiValuedComparisonType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelScopeOperatorMultiValuedComparisonType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelScopeOperatorMultiValuedComparisonType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelScopeOperatorMultiValuedComparisonType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "All" => .All,
+            "Any" => .Any,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelAttributeType {
+    String,
+    Integer,
+    Reference,
+    Binary,
+    Boolean,
+    Datetime,
+    Unknown(str),
+}
+
+pub fn ModelAttributeType.wire(value: ModelAttributeType) -> str {
+    match value {
+        .String => "String",
+        .Integer => "Integer",
+        .Reference => "Reference",
+        .Binary => "Binary",
+        .Boolean => "Boolean",
+        .Datetime => "DateTime",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelAttributeType {
+    fn to_json(value: ModelAttributeType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAttributeType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelAttributeType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAttributeType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAttributeType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "String" => .String,
+            "Integer" => .Integer,
+            "Reference" => .Reference,
+            "Binary" => .Binary,
+            "Boolean" => .Boolean,
+            "DateTime" => .Datetime,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCreateFilterOperatorSchemaResponse {
+    pub r#id: Option<str> = .None,
+    pub r#odata_type: Option<str> = .None,
+    pub r#arity: Option<ModelScopeOperatorType> = .None,
+    pub r#multivalued_comparison_type: Option<ModelScopeOperatorMultiValuedComparisonType> = .None,
+    pub r#supported_attribute_types: Option<Vec<ModelAttributeType>> = .None,
+}
+
+impl std.Json for ModelCreateFilterOperatorSchemaResponse {
+    fn absent() -> ModelCreateFilterOperatorSchemaResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateFilterOperatorSchemaResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateFilterOperatorSchemaResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateFilterOperatorSchemaResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateFilterOperatorSchemaResponse {
+            r#id: json_optional<str>(bytes, offsets, depth, "id")?,
+            r#odata_type: json_optional<str>(bytes, offsets, depth, "@odata.type")?,
+            r#arity: json_optional<ModelScopeOperatorType>(bytes, offsets, depth, "arity")?,
+            r#multivalued_comparison_type: json_optional<ModelScopeOperatorMultiValuedComparisonType>(bytes, offsets, depth, "multivaluedComparisonType")?,
+            r#supported_attribute_types: json_optional<Vec<ModelAttributeType>>(bytes, offsets, depth, "supportedAttributeTypes")?,
+        }
+    }
+    fn to_json(v: ModelCreateFilterOperatorSchemaResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#odata_type, "@odata.type", mut out, mut at, mut comma)
+        json_write_some(v.r#arity, "arity", mut out, mut at, mut comma)
+        json_write_some(v.r#multivalued_comparison_type, "multivaluedComparisonType", mut out, mut at, mut comma)
+        json_write_some(v.r#supported_attribute_types, "supportedAttributeTypes", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteFilterOperatorSchemaResponse {
+}
+
+impl std.Json for ModelDeleteFilterOperatorSchemaResponse {
+    fn absent() -> ModelDeleteFilterOperatorSchemaResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteFilterOperatorSchemaResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteFilterOperatorSchemaResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteFilterOperatorSchemaResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteFilterOperatorSchemaResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteFilterOperatorSchemaResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetCountResponse {
+}
+
+impl std.Json for ModelGetCountResponse {
+    fn absent() -> ModelGetCountResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetCountResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetCountResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetCountResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelGetCountResponse {
+        }
+    }
+    fn to_json(v: ModelGetCountResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetFilterOperatorSchemaResponse {
+    pub r#id: Option<str> = .None,
+    pub r#odata_type: Option<str> = .None,
+    pub r#arity: Option<ModelScopeOperatorType> = .None,
+    pub r#multivalued_comparison_type: Option<ModelScopeOperatorMultiValuedComparisonType> = .None,
+    pub r#supported_attribute_types: Option<Vec<ModelAttributeType>> = .None,
+}
+
+impl std.Json for ModelGetFilterOperatorSchemaResponse {
+    fn absent() -> ModelGetFilterOperatorSchemaResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetFilterOperatorSchemaResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetFilterOperatorSchemaResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetFilterOperatorSchemaResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetFilterOperatorSchemaResponse {
+            r#id: json_optional<str>(bytes, offsets, depth, "id")?,
+            r#odata_type: json_optional<str>(bytes, offsets, depth, "@odata.type")?,
+            r#arity: json_optional<ModelScopeOperatorType>(bytes, offsets, depth, "arity")?,
+            r#multivalued_comparison_type: json_optional<ModelScopeOperatorMultiValuedComparisonType>(bytes, offsets, depth, "multivaluedComparisonType")?,
+            r#supported_attribute_types: json_optional<Vec<ModelAttributeType>>(bytes, offsets, depth, "supportedAttributeTypes")?,
+        }
+    }
+    fn to_json(v: ModelGetFilterOperatorSchemaResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#odata_type, "@odata.type", mut out, mut at, mut comma)
+        json_write_some(v.r#arity, "arity", mut out, mut at, mut comma)
+        json_write_some(v.r#multivalued_comparison_type, "multivaluedComparisonType", mut out, mut at, mut comma)
+        json_write_some(v.r#supported_attribute_types, "supportedAttributeTypes", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListFilterOperatorSchemaResponse {
+    pub r#odata_count: Option<Option<i32>> = .None,
+    pub r#odata_next_link: Option<Option<str>> = .None,
+    pub r#value: Option<Vec<ModelFilterOperatorSchema>> = .None,
+}
+
+impl std.Json for ModelListFilterOperatorSchemaResponse {
+    fn absent() -> ModelListFilterOperatorSchemaResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListFilterOperatorSchemaResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListFilterOperatorSchemaResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListFilterOperatorSchemaResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListFilterOperatorSchemaResponse {
+            r#odata_count: json_present<Option<i32>>(bytes, offsets, depth, "@odata.count")?,
+            r#odata_next_link: json_present<Option<str>>(bytes, offsets, depth, "@odata.nextLink")?,
+            r#value: json_optional<Vec<ModelFilterOperatorSchema>>(bytes, offsets, depth, "value")?,
+        }
+    }
+    fn to_json(v: ModelListFilterOperatorSchemaResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#odata_count, "@odata.count", mut out, mut at, mut comma)
+        json_write_some(v.r#odata_next_link, "@odata.nextLink", mut out, mut at, mut comma)
+        json_write_some(v.r#value, "value", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelFilterOperatorSchema {
+    pub r#id: Option<str> = .None,
+    pub r#odata_type: Option<str> = .None,
+    pub r#arity: Option<ModelScopeOperatorType> = .None,
+    pub r#multivalued_comparison_type: Option<ModelScopeOperatorMultiValuedComparisonType> = .None,
+    pub r#supported_attribute_types: Option<Vec<ModelAttributeType>> = .None,
+}
+
+impl std.Json for ModelFilterOperatorSchema {
+    fn absent() -> ModelFilterOperatorSchema fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelFilterOperatorSchema", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelFilterOperatorSchema fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelFilterOperatorSchema fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelFilterOperatorSchema {
+            r#id: json_optional<str>(bytes, offsets, depth, "id")?,
+            r#odata_type: json_optional<str>(bytes, offsets, depth, "@odata.type")?,
+            r#arity: json_optional<ModelScopeOperatorType>(bytes, offsets, depth, "arity")?,
+            r#multivalued_comparison_type: json_optional<ModelScopeOperatorMultiValuedComparisonType>(bytes, offsets, depth, "multivaluedComparisonType")?,
+            r#supported_attribute_types: json_optional<Vec<ModelAttributeType>>(bytes, offsets, depth, "supportedAttributeTypes")?,
+        }
+    }
+    fn to_json(v: ModelFilterOperatorSchema, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#odata_type, "@odata.type", mut out, mut at, mut comma)
+        json_write_some(v.r#arity, "arity", mut out, mut at, mut comma)
+        json_write_some(v.r#multivalued_comparison_type, "multivaluedComparisonType", mut out, mut at, mut comma)
+        json_write_some(v.r#supported_attribute_types, "supportedAttributeTypes", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateFilterOperatorSchemaResponse {
+    pub r#id: Option<str> = .None,
+    pub r#odata_type: Option<str> = .None,
+    pub r#arity: Option<ModelScopeOperatorType> = .None,
+    pub r#multivalued_comparison_type: Option<ModelScopeOperatorMultiValuedComparisonType> = .None,
+    pub r#supported_attribute_types: Option<Vec<ModelAttributeType>> = .None,
+}
+
+impl std.Json for ModelUpdateFilterOperatorSchemaResponse {
+    fn absent() -> ModelUpdateFilterOperatorSchemaResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateFilterOperatorSchemaResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateFilterOperatorSchemaResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateFilterOperatorSchemaResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateFilterOperatorSchemaResponse {
+            r#id: json_optional<str>(bytes, offsets, depth, "id")?,
+            r#odata_type: json_optional<str>(bytes, offsets, depth, "@odata.type")?,
+            r#arity: json_optional<ModelScopeOperatorType>(bytes, offsets, depth, "arity")?,
+            r#multivalued_comparison_type: json_optional<ModelScopeOperatorMultiValuedComparisonType>(bytes, offsets, depth, "multivaluedComparisonType")?,
+            r#supported_attribute_types: json_optional<Vec<ModelAttributeType>>(bytes, offsets, depth, "supportedAttributeTypes")?,
+        }
+    }
+    fn to_json(v: ModelUpdateFilterOperatorSchemaResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#odata_type, "@odata.type", mut out, mut at, mut comma)
+        json_write_some(v.r#arity, "arity", mut out, mut at, mut comma)
+        json_write_some(v.r#multivalued_comparison_type, "multivaluedComparisonType", mut out, mut at, mut comma)
+        json_write_some(v.r#supported_attribute_types, "supportedAttributeTypes", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /filterOperators
+pub struct CreateFilterOperatorSchemaRequest {
+    pub r#id: Option<str> = .None,
+    pub r#odata_type: Option<str> = .None,
+    pub r#arity: Option<ModelScopeOperatorType> = .None,
+    pub r#multivalued_comparison_type: Option<ModelScopeOperatorMultiValuedComparisonType> = .None,
+    pub r#supported_attribute_types: Option<Vec<ModelAttributeType>> = .None,
+}
+
+pub fn prepare_create_filter_operator_schema(input: CreateFilterOperatorSchemaRequest) -> Request {
+    let path = "/filterOperators"
+    let body = "{"
+    if input.r#id is .Some(v) { add_member(mut body, "id", std.json.encode(v)) }
+    if input.r#odata_type is .Some(v) { add_member(mut body, "@odata.type", std.json.encode(v)) }
+    if input.r#arity is .Some(v) { add_member(mut body, "arity", std.json.encode(v)) }
+    if input.r#multivalued_comparison_type is .Some(v) { add_member(mut body, "multivaluedComparisonType", std.json.encode(v)) }
+    if input.r#supported_attribute_types is .Some(v) { add_member(mut body, "supportedAttributeTypes", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateFilterOperatorSchemaError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// microsoft-graph filterOperators.createFilterOperatorSchema (POST /filterOperators)
+pub fn r#create_filter_operator_schema(client: Client, input: CreateFilterOperatorSchemaRequest) -> ModelCreateFilterOperatorSchemaResponse
+    needs { Transport } fails { CreateFilterOperatorSchemaError } {
+    let req = prepare_create_filter_operator_schema(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCreateFilterOperatorSchemaResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /filterOperators/{filterOperatorSchemaId}
+pub struct DeleteFilterOperatorSchemaRequest {
+    pub r#filter_operator_schema_id: str,
+    pub r#if_match: Option<str> = .None,
+}
+
+pub fn prepare_delete_filter_operator_schema(input: DeleteFilterOperatorSchemaRequest) -> Request fails { TransportError } {
+    let path = "/filterOperators/{filterOperatorSchemaId}"
+    if input.r#filter_operator_schema_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{filterOperatorSchemaId}", escape(input.r#filter_operator_schema_id))
+    let headers: Vec<Header> = []
+    if input.r#if_match is .Some(v) { headers.push(Header { name: "If-Match", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum DeleteFilterOperatorSchemaError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// microsoft-graph filterOperators.deleteFilterOperatorSchema (DELETE /filterOperators/{filterOperatorSchemaId})
+pub fn r#delete_filter_operator_schema(client: Client, input: DeleteFilterOperatorSchemaRequest) -> ModelDeleteFilterOperatorSchemaResponse
+    needs { Transport } fails { DeleteFilterOperatorSchemaError } {
+    let req = match (try prepare_delete_filter_operator_schema(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteFilterOperatorSchemaResponse>("{}")? } else { std.json.decode<ModelDeleteFilterOperatorSchemaResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /filterOperators/$count
+pub struct GetCountRequest {
+    pub r#search: Option<str> = .None,
+    pub r#filter: Option<str> = .None,
+}
+
+pub fn prepare_get_count(input: GetCountRequest) -> Request {
+    let path = r"/filterOperators/$count"
+    if input.r#search is .Some(v) { append_query_param(mut path, r"$search", v) }
+    if input.r#filter is .Some(v) { append_query_param(mut path, r"$filter", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetCountError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// microsoft-graph filterOperators.getCount (GET /filterOperators/$count)
+pub fn r#get_count(client: Client, input: GetCountRequest) -> ModelGetCountResponse
+    needs { Transport } fails { GetCountError } {
+    let req = prepare_get_count(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelGetCountResponse>("{}")? } else { std.json.decode<ModelGetCountResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /filterOperators/{filterOperatorSchemaId}
+pub struct GetFilterOperatorSchemaRequest {
+    pub r#filter_operator_schema_id: str,
+    pub r#select: Option<Vec<str>> = .None,
+    pub r#expand: Option<Vec<str>> = .None,
+}
+
+pub fn prepare_get_filter_operator_schema(input: GetFilterOperatorSchemaRequest) -> Request fails { TransportError } {
+    let path = "/filterOperators/{filterOperatorSchemaId}"
+    if input.r#filter_operator_schema_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{filterOperatorSchemaId}", escape(input.r#filter_operator_schema_id))
+    if input.r#select is .Some(v) { let values: Vec<str> = []; for item in v { values.push(item.clone()) }; append_query_param(mut path, r"$select", std.text.join(values, ",")) }
+    if input.r#expand is .Some(v) { let values: Vec<str> = []; for item in v { values.push(item.clone()) }; append_query_param(mut path, r"$expand", std.text.join(values, ",")) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetFilterOperatorSchemaError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// microsoft-graph filterOperators.getFilterOperatorSchema (GET /filterOperators/{filterOperatorSchemaId})
+pub fn r#get_filter_operator_schema(client: Client, input: GetFilterOperatorSchemaRequest) -> ModelGetFilterOperatorSchemaResponse
+    needs { Transport } fails { GetFilterOperatorSchemaError } {
+    let req = match (try prepare_get_filter_operator_schema(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetFilterOperatorSchemaResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /filterOperators
+pub struct ListFilterOperatorSchemaRequest {
+    pub r#top: Option<i32> = .None,
+    pub r#skip: Option<i32> = .None,
+    pub r#search: Option<str> = .None,
+    pub r#filter: Option<str> = .None,
+    pub r#count: Option<bool> = .None,
+    pub r#orderby: Option<Vec<str>> = .None,
+    pub r#select: Option<Vec<str>> = .None,
+    pub r#expand: Option<Vec<str>> = .None,
+    pub r#next_link: Option<str> = .None,
+}
+
+pub fn prepare_list_filter_operator_schema(input: ListFilterOperatorSchemaRequest) -> Request {
+    let path = "/filterOperators"
+    if input.r#top is .Some(v) { append_query_param(mut path, r"$top", std.json.encode(v)) }
+    if input.r#skip is .Some(v) { append_query_param(mut path, r"$skip", std.json.encode(v)) }
+    if input.r#search is .Some(v) { append_query_param(mut path, r"$search", v) }
+    if input.r#filter is .Some(v) { append_query_param(mut path, r"$filter", v) }
+    if input.r#count is .Some(v) { append_query_param(mut path, r"$count", std.json.encode(v)) }
+    if input.r#orderby is .Some(v) { let values: Vec<str> = []; for item in v { values.push(item.clone()) }; append_query_param(mut path, r"$orderby", std.text.join(values, ",")) }
+    if input.r#select is .Some(v) { let values: Vec<str> = []; for item in v { values.push(item.clone()) }; append_query_param(mut path, r"$select", std.text.join(values, ",")) }
+    if input.r#expand is .Some(v) { let values: Vec<str> = []; for item in v { values.push(item.clone()) }; append_query_param(mut path, r"$expand", std.text.join(values, ",")) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListFilterOperatorSchemaError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// microsoft-graph filterOperators.listFilterOperatorSchema (GET /filterOperators)
+pub fn r#list_filter_operator_schema(client: Client, input: ListFilterOperatorSchemaRequest) -> ModelListFilterOperatorSchemaResponse
+    needs { Transport } fails { ListFilterOperatorSchemaError } {
+    let res = if input.r#next_link is .Some(link) {
+        match (try page_request(client, link, "")) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    } else {
+    let req = prepare_list_filter_operator_schema(input)
+        match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListFilterOperatorSchemaResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /filterOperators/{filterOperatorSchemaId}
+pub struct UpdateFilterOperatorSchemaRequest {
+    pub r#filter_operator_schema_id: str,
+    pub r#id: Option<str> = .None,
+    pub r#odata_type: Option<str> = .None,
+    pub r#arity: Option<ModelScopeOperatorType> = .None,
+    pub r#multivalued_comparison_type: Option<ModelScopeOperatorMultiValuedComparisonType> = .None,
+    pub r#supported_attribute_types: Option<Vec<ModelAttributeType>> = .None,
+}
+
+pub fn prepare_update_filter_operator_schema(input: UpdateFilterOperatorSchemaRequest) -> Request fails { TransportError } {
+    let path = "/filterOperators/{filterOperatorSchemaId}"
+    if input.r#filter_operator_schema_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{filterOperatorSchemaId}", escape(input.r#filter_operator_schema_id))
+    let body = "{"
+    if input.r#id is .Some(v) { add_member(mut body, "id", std.json.encode(v)) }
+    if input.r#odata_type is .Some(v) { add_member(mut body, "@odata.type", std.json.encode(v)) }
+    if input.r#arity is .Some(v) { add_member(mut body, "arity", std.json.encode(v)) }
+    if input.r#multivalued_comparison_type is .Some(v) { add_member(mut body, "multivaluedComparisonType", std.json.encode(v)) }
+    if input.r#supported_attribute_types is .Some(v) { add_member(mut body, "supportedAttributeTypes", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateFilterOperatorSchemaError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// microsoft-graph filterOperators.updateFilterOperatorSchema (PATCH /filterOperators/{filterOperatorSchemaId})
+pub fn r#update_filter_operator_schema(client: Client, input: UpdateFilterOperatorSchemaRequest) -> ModelUpdateFilterOperatorSchemaResponse
+    needs { Transport } fails { UpdateFilterOperatorSchemaError } {
+    let req = match (try prepare_update_filter_operator_schema(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelUpdateFilterOperatorSchemaResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

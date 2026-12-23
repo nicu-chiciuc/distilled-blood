@@ -1,0 +1,865 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace dokploy.patch
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCreatePatchRequestType {
+    Create,
+    Update,
+    Delete,
+    Unknown(str),
+}
+
+pub fn ModelCreatePatchRequestType.wire(value: ModelCreatePatchRequestType) -> str {
+    match value {
+        .Create => "create",
+        .Update => "update",
+        .Delete => "delete",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCreatePatchRequestType {
+    fn to_json(value: ModelCreatePatchRequestType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreatePatchRequestType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCreatePatchRequestType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreatePatchRequestType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreatePatchRequestType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "create" => .Create,
+            "update" => .Update,
+            "delete" => .Delete,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelEnsurePatchRepoRequestType {
+    Application,
+    Compose,
+    Unknown(str),
+}
+
+pub fn ModelEnsurePatchRepoRequestType.wire(value: ModelEnsurePatchRepoRequestType) -> str {
+    match value {
+        .Application => "application",
+        .Compose => "compose",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelEnsurePatchRepoRequestType {
+    fn to_json(value: ModelEnsurePatchRepoRequestType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEnsurePatchRepoRequestType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelEnsurePatchRepoRequestType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEnsurePatchRepoRequestType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEnsurePatchRepoRequestType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "application" => .Application,
+            "compose" => .Compose,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelListPatchesByEntityIdRequestType {
+    Application,
+    Compose,
+    Unknown(str),
+}
+
+pub fn ModelListPatchesByEntityIdRequestType.wire(value: ModelListPatchesByEntityIdRequestType) -> str {
+    match value {
+        .Application => "application",
+        .Compose => "compose",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelListPatchesByEntityIdRequestType {
+    fn to_json(value: ModelListPatchesByEntityIdRequestType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListPatchesByEntityIdRequestType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelListPatchesByEntityIdRequestType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListPatchesByEntityIdRequestType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListPatchesByEntityIdRequestType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "application" => .Application,
+            "compose" => .Compose,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelMarkPatchFileForDeletionRequestType {
+    Application,
+    Compose,
+    Unknown(str),
+}
+
+pub fn ModelMarkPatchFileForDeletionRequestType.wire(value: ModelMarkPatchFileForDeletionRequestType) -> str {
+    match value {
+        .Application => "application",
+        .Compose => "compose",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelMarkPatchFileForDeletionRequestType {
+    fn to_json(value: ModelMarkPatchFileForDeletionRequestType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMarkPatchFileForDeletionRequestType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelMarkPatchFileForDeletionRequestType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMarkPatchFileForDeletionRequestType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMarkPatchFileForDeletionRequestType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "application" => .Application,
+            "compose" => .Compose,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelReadPatchRepoDirectoriesRequestType {
+    Application,
+    Compose,
+    Unknown(str),
+}
+
+pub fn ModelReadPatchRepoDirectoriesRequestType.wire(value: ModelReadPatchRepoDirectoriesRequestType) -> str {
+    match value {
+        .Application => "application",
+        .Compose => "compose",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelReadPatchRepoDirectoriesRequestType {
+    fn to_json(value: ModelReadPatchRepoDirectoriesRequestType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelReadPatchRepoDirectoriesRequestType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelReadPatchRepoDirectoriesRequestType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelReadPatchRepoDirectoriesRequestType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelReadPatchRepoDirectoriesRequestType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "application" => .Application,
+            "compose" => .Compose,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelReadPatchRepoFileRequestType {
+    Application,
+    Compose,
+    Unknown(str),
+}
+
+pub fn ModelReadPatchRepoFileRequestType.wire(value: ModelReadPatchRepoFileRequestType) -> str {
+    match value {
+        .Application => "application",
+        .Compose => "compose",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelReadPatchRepoFileRequestType {
+    fn to_json(value: ModelReadPatchRepoFileRequestType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelReadPatchRepoFileRequestType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelReadPatchRepoFileRequestType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelReadPatchRepoFileRequestType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelReadPatchRepoFileRequestType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "application" => .Application,
+            "compose" => .Compose,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelSaveFileAsPatchRequestType {
+    Application,
+    Compose,
+    Unknown(str),
+}
+
+pub fn ModelSaveFileAsPatchRequestType.wire(value: ModelSaveFileAsPatchRequestType) -> str {
+    match value {
+        .Application => "application",
+        .Compose => "compose",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSaveFileAsPatchRequestType {
+    fn to_json(value: ModelSaveFileAsPatchRequestType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSaveFileAsPatchRequestType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSaveFileAsPatchRequestType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSaveFileAsPatchRequestType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSaveFileAsPatchRequestType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "application" => .Application,
+            "compose" => .Compose,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelSaveFileAsPatchRequestPatchType {
+    Create,
+    Update,
+    Unknown(str),
+}
+
+pub fn ModelSaveFileAsPatchRequestPatchType.wire(value: ModelSaveFileAsPatchRequestPatchType) -> str {
+    match value {
+        .Create => "create",
+        .Update => "update",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSaveFileAsPatchRequestPatchType {
+    fn to_json(value: ModelSaveFileAsPatchRequestPatchType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSaveFileAsPatchRequestPatchType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSaveFileAsPatchRequestPatchType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSaveFileAsPatchRequestPatchType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSaveFileAsPatchRequestPatchType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "create" => .Create,
+            "update" => .Update,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelUpdatePatchRequestType {
+    Create,
+    Update,
+    Delete,
+    Unknown(str),
+}
+
+pub fn ModelUpdatePatchRequestType.wire(value: ModelUpdatePatchRequestType) -> str {
+    match value {
+        .Create => "create",
+        .Update => "update",
+        .Delete => "delete",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelUpdatePatchRequestType {
+    fn to_json(value: ModelUpdatePatchRequestType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdatePatchRequestType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelUpdatePatchRequestType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdatePatchRequestType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdatePatchRequestType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "create" => .Create,
+            "update" => .Update,
+            "delete" => .Delete,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+/// POST /patch.cleanPatchRepos
+pub struct CleanPatchReposRequest {
+    pub r#server_id: Option<str> = .None,
+}
+
+pub fn prepare_clean_patch_repos(input: CleanPatchReposRequest) -> Request {
+    let path = "/patch.cleanPatchRepos"
+    let body = "{"
+    if input.r#server_id is .Some(v) { add_member(mut body, "serverId", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CleanPatchReposError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy patch.cleanPatchRepos (POST /patch.cleanPatchRepos)
+pub fn r#clean_patch_repos(client: Client, input: CleanPatchReposRequest) -> std.json.Value
+    needs { Transport } fails { CleanPatchReposError } {
+    let req = prepare_clean_patch_repos(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /patch.create
+pub struct CreatePatchRequest {
+    pub r#file_path: str,
+    pub r#content: str,
+    pub r#type: Option<ModelCreatePatchRequestType> = .None,
+    pub r#enabled: Option<bool> = .None,
+    pub r#application_id: Option<Option<str>> = .None,
+    pub r#compose_id: Option<Option<str>> = .None,
+}
+
+pub fn prepare_create_patch(input: CreatePatchRequest) -> Request {
+    let path = "/patch.create"
+    let body = "{"
+    add_member(mut body, "filePath", std.json.encode(input.r#file_path))
+    add_member(mut body, "content", std.json.encode(input.r#content))
+    if input.r#type is .Some(v) { add_member(mut body, "type", std.json.encode(v)) }
+    if input.r#enabled is .Some(v) { add_member(mut body, "enabled", std.json.encode(v)) }
+    if input.r#application_id is .Some(v) { add_member(mut body, "applicationId", std.json.encode(v)) }
+    if input.r#compose_id is .Some(v) { add_member(mut body, "composeId", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreatePatchError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy patch.createPatch (POST /patch.create)
+pub fn r#create_patch(client: Client, input: CreatePatchRequest) -> std.json.Value
+    needs { Transport } fails { CreatePatchError } {
+    let req = prepare_create_patch(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /patch.delete
+pub struct DeletePatchRequest {
+    pub r#patch_id: str,
+}
+
+pub fn prepare_delete_patch(input: DeletePatchRequest) -> Request {
+    let path = "/patch.delete"
+    let body = "{"
+    add_member(mut body, "patchId", std.json.encode(input.r#patch_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeletePatchError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy patch.deletePatch (POST /patch.delete)
+pub fn r#delete_patch(client: Client, input: DeletePatchRequest) -> std.json.Value
+    needs { Transport } fails { DeletePatchError } {
+    let req = prepare_delete_patch(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /patch.ensureRepo
+pub struct EnsurePatchRepoRequest {
+    pub r#id: str,
+    pub r#type: ModelEnsurePatchRepoRequestType,
+}
+
+pub fn prepare_ensure_patch_repo(input: EnsurePatchRepoRequest) -> Request {
+    let path = "/patch.ensureRepo"
+    let body = "{"
+    add_member(mut body, "id", std.json.encode(input.r#id))
+    add_member(mut body, "type", std.json.encode(input.r#type))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum EnsurePatchRepoError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy patch.ensurePatchRepo (POST /patch.ensureRepo)
+pub fn r#ensure_patch_repo(client: Client, input: EnsurePatchRepoRequest) -> std.json.Value
+    needs { Transport } fails { EnsurePatchRepoError } {
+    let req = prepare_ensure_patch_repo(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /patch.one
+pub struct GetPatchRequest {
+    pub r#patch_id: str,
+}
+
+pub fn prepare_get_patch(input: GetPatchRequest) -> Request {
+    let path = "/patch.one"
+    append_query_param(mut path, "patchId", input.r#patch_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetPatchError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy patch.getPatch (GET /patch.one)
+pub fn r#get_patch(client: Client, input: GetPatchRequest) -> std.json.Value
+    needs { Transport } fails { GetPatchError } {
+    let req = prepare_get_patch(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /patch.byEntityId
+pub struct ListPatchesByEntityIdRequest {
+    pub r#id: str,
+    pub r#type: ModelListPatchesByEntityIdRequestType,
+}
+
+pub fn prepare_list_patches_by_entity_id(input: ListPatchesByEntityIdRequest) -> Request {
+    let path = "/patch.byEntityId"
+    append_query_param(mut path, "id", input.r#id)
+    append_query_param(mut path, "type", ModelListPatchesByEntityIdRequestType.wire(input.r#type))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListPatchesByEntityIdError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy patch.listPatchesByEntityId (GET /patch.byEntityId)
+pub fn r#list_patches_by_entity_id(client: Client, input: ListPatchesByEntityIdRequest) -> std.json.Value
+    needs { Transport } fails { ListPatchesByEntityIdError } {
+    let req = prepare_list_patches_by_entity_id(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /patch.markFileForDeletion
+pub struct MarkPatchFileForDeletionRequest {
+    pub r#id: str,
+    pub r#type: ModelMarkPatchFileForDeletionRequestType,
+    pub r#file_path: str,
+}
+
+pub fn prepare_mark_patch_file_for_deletion(input: MarkPatchFileForDeletionRequest) -> Request {
+    let path = "/patch.markFileForDeletion"
+    let body = "{"
+    add_member(mut body, "id", std.json.encode(input.r#id))
+    add_member(mut body, "type", std.json.encode(input.r#type))
+    add_member(mut body, "filePath", std.json.encode(input.r#file_path))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum MarkPatchFileForDeletionError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy patch.markPatchFileForDeletion (POST /patch.markFileForDeletion)
+pub fn r#mark_patch_file_for_deletion(client: Client, input: MarkPatchFileForDeletionRequest) -> std.json.Value
+    needs { Transport } fails { MarkPatchFileForDeletionError } {
+    let req = prepare_mark_patch_file_for_deletion(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /patch.readRepoDirectories
+pub struct ReadPatchRepoDirectoriesRequest {
+    pub r#id: str,
+    pub r#type: ModelReadPatchRepoDirectoriesRequestType,
+    pub r#repo_path: str,
+}
+
+pub fn prepare_read_patch_repo_directories(input: ReadPatchRepoDirectoriesRequest) -> Request {
+    let path = "/patch.readRepoDirectories"
+    append_query_param(mut path, "id", input.r#id)
+    append_query_param(mut path, "type", ModelReadPatchRepoDirectoriesRequestType.wire(input.r#type))
+    append_query_param(mut path, "repoPath", input.r#repo_path)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ReadPatchRepoDirectoriesError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy patch.readPatchRepoDirectories (GET /patch.readRepoDirectories)
+pub fn r#read_patch_repo_directories(client: Client, input: ReadPatchRepoDirectoriesRequest) -> std.json.Value
+    needs { Transport } fails { ReadPatchRepoDirectoriesError } {
+    let req = prepare_read_patch_repo_directories(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /patch.readRepoFile
+pub struct ReadPatchRepoFileRequest {
+    pub r#id: str,
+    pub r#type: ModelReadPatchRepoFileRequestType,
+    pub r#file_path: str,
+}
+
+pub fn prepare_read_patch_repo_file(input: ReadPatchRepoFileRequest) -> Request {
+    let path = "/patch.readRepoFile"
+    append_query_param(mut path, "id", input.r#id)
+    append_query_param(mut path, "type", ModelReadPatchRepoFileRequestType.wire(input.r#type))
+    append_query_param(mut path, "filePath", input.r#file_path)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ReadPatchRepoFileError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy patch.readPatchRepoFile (GET /patch.readRepoFile)
+pub fn r#read_patch_repo_file(client: Client, input: ReadPatchRepoFileRequest) -> std.json.Value
+    needs { Transport } fails { ReadPatchRepoFileError } {
+    let req = prepare_read_patch_repo_file(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /patch.saveFileAsPatch
+pub struct SaveFileAsPatchRequest {
+    pub r#id: str,
+    pub r#type: ModelSaveFileAsPatchRequestType,
+    pub r#file_path: str,
+    pub r#content: str,
+    pub r#patch_type: Option<ModelSaveFileAsPatchRequestPatchType> = .None,
+}
+
+pub fn prepare_save_file_as_patch(input: SaveFileAsPatchRequest) -> Request {
+    let path = "/patch.saveFileAsPatch"
+    let body = "{"
+    add_member(mut body, "id", std.json.encode(input.r#id))
+    add_member(mut body, "type", std.json.encode(input.r#type))
+    add_member(mut body, "filePath", std.json.encode(input.r#file_path))
+    add_member(mut body, "content", std.json.encode(input.r#content))
+    if input.r#patch_type is .Some(v) { add_member(mut body, "patchType", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum SaveFileAsPatchError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy patch.saveFileAsPatch (POST /patch.saveFileAsPatch)
+pub fn r#save_file_as_patch(client: Client, input: SaveFileAsPatchRequest) -> std.json.Value
+    needs { Transport } fails { SaveFileAsPatchError } {
+    let req = prepare_save_file_as_patch(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /patch.toggleEnabled
+pub struct TogglePatchEnabledRequest {
+    pub r#patch_id: str,
+    pub r#enabled: bool,
+}
+
+pub fn prepare_toggle_patch_enabled(input: TogglePatchEnabledRequest) -> Request {
+    let path = "/patch.toggleEnabled"
+    let body = "{"
+    add_member(mut body, "patchId", std.json.encode(input.r#patch_id))
+    add_member(mut body, "enabled", std.json.encode(input.r#enabled))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum TogglePatchEnabledError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy patch.togglePatchEnabled (POST /patch.toggleEnabled)
+pub fn r#toggle_patch_enabled(client: Client, input: TogglePatchEnabledRequest) -> std.json.Value
+    needs { Transport } fails { TogglePatchEnabledError } {
+    let req = prepare_toggle_patch_enabled(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /patch.update
+pub struct UpdatePatchRequest {
+    pub r#patch_id: str,
+    pub r#type: Option<ModelUpdatePatchRequestType> = .None,
+    pub r#file_path: Option<str> = .None,
+    pub r#enabled: Option<bool> = .None,
+    pub r#content: Option<str> = .None,
+    pub r#created_at: Option<str> = .None,
+    pub r#updated_at: Option<Option<str>> = .None,
+}
+
+pub fn prepare_update_patch(input: UpdatePatchRequest) -> Request {
+    let path = "/patch.update"
+    let body = "{"
+    add_member(mut body, "patchId", std.json.encode(input.r#patch_id))
+    if input.r#type is .Some(v) { add_member(mut body, "type", std.json.encode(v)) }
+    if input.r#file_path is .Some(v) { add_member(mut body, "filePath", std.json.encode(v)) }
+    if input.r#enabled is .Some(v) { add_member(mut body, "enabled", std.json.encode(v)) }
+    if input.r#content is .Some(v) { add_member(mut body, "content", std.json.encode(v)) }
+    if input.r#created_at is .Some(v) { add_member(mut body, "createdAt", std.json.encode(v)) }
+    if input.r#updated_at is .Some(v) { add_member(mut body, "updatedAt", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdatePatchError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy patch.updatePatch (POST /patch.update)
+pub fn r#update_patch(client: Client, input: UpdatePatchRequest) -> std.json.Value
+    needs { Transport } fails { UpdatePatchError } {
+    let req = prepare_update_patch(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

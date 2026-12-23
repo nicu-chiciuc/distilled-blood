@@ -1,0 +1,358 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace entire.experts
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelExpertsOutputBody {
+    pub r#schema: Option<str> = .None,
+    pub r#branch: str,
+    pub r#profiles: Option<Vec<ModelExpertsProfileItem>>,
+    pub r#query: Option<str>,
+    pub r#repo_full_name: str,
+    pub r#scopes: Option<Vec<str>>,
+    pub r#source: str,
+}
+
+impl std.Json for ModelExpertsOutputBody {
+    fn absent() -> ModelExpertsOutputBody fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelExpertsOutputBody", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelExpertsOutputBody fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelExpertsOutputBody fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelExpertsOutputBody {
+            r#schema: json_optional<str>(bytes, offsets, depth, "$$schema")?,
+            r#branch: json_required<str>(bytes, offsets, depth, "branch", start)?,
+            r#profiles: json_required<Option<Vec<ModelExpertsProfileItem>>>(bytes, offsets, depth, "profiles", start)?,
+            r#query: json_required<Option<str>>(bytes, offsets, depth, "query", start)?,
+            r#repo_full_name: json_required<str>(bytes, offsets, depth, "repo_full_name", start)?,
+            r#scopes: json_required<Option<Vec<str>>>(bytes, offsets, depth, "scopes", start)?,
+            r#source: json_required<str>(bytes, offsets, depth, "source", start)?,
+        }
+    }
+    fn to_json(v: ModelExpertsOutputBody, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#schema, "$$schema", mut out, mut at, mut comma)
+        json_write(v.r#branch, "branch", mut out, mut at, mut comma)
+        json_write(v.r#profiles, "profiles", mut out, mut at, mut comma)
+        json_write(v.r#query, "query", mut out, mut at, mut comma)
+        json_write(v.r#repo_full_name, "repo_full_name", mut out, mut at, mut comma)
+        json_write(v.r#scopes, "scopes", mut out, mut at, mut comma)
+        json_write(v.r#source, "source", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelExpertsProfileItem {
+    pub r#agent_id: str,
+    pub r#agent_label: str,
+    pub r#attribution_agent_lines: Option<i32>,
+    pub r#attribution_total_committed: Option<i32>,
+    pub r#checkpoint_count: i32,
+    pub r#exact_file_matches: i32,
+    pub r#files_changed: i32,
+    pub r#labels: Option<Vec<ModelExpertsFacet>>,
+    pub r#last_activity_at: str,
+    pub r#matched_files: Option<Vec<str>>,
+    pub r#mcp_servers: Option<Vec<ModelExpertsFacet>>,
+    pub r#models: Option<Vec<str>>,
+    pub r#prefix_file_matches: i32,
+    pub r#raw_agents: Option<Vec<str>>,
+    pub r#session_count: i32,
+    pub r#sessions: Option<Vec<ModelExpertsEvidenceItem>>,
+    pub r#skills: Option<Vec<ModelExpertsFacet>>,
+    pub r#step_count: i32,
+    pub r#tool_mix: Option<Vec<ModelExpertsFacet>>,
+    pub r#transcript_tokens: i32,
+}
+
+impl std.Json for ModelExpertsProfileItem {
+    fn absent() -> ModelExpertsProfileItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelExpertsProfileItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelExpertsProfileItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelExpertsProfileItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelExpertsProfileItem {
+            r#agent_id: json_required<str>(bytes, offsets, depth, "agent_id", start)?,
+            r#agent_label: json_required<str>(bytes, offsets, depth, "agent_label", start)?,
+            r#attribution_agent_lines: json_required<Option<i32>>(bytes, offsets, depth, "attribution_agent_lines", start)?,
+            r#attribution_total_committed: json_required<Option<i32>>(bytes, offsets, depth, "attribution_total_committed", start)?,
+            r#checkpoint_count: json_required<i32>(bytes, offsets, depth, "checkpoint_count", start)?,
+            r#exact_file_matches: json_required<i32>(bytes, offsets, depth, "exact_file_matches", start)?,
+            r#files_changed: json_required<i32>(bytes, offsets, depth, "files_changed", start)?,
+            r#labels: json_required<Option<Vec<ModelExpertsFacet>>>(bytes, offsets, depth, "labels", start)?,
+            r#last_activity_at: json_required<str>(bytes, offsets, depth, "last_activity_at", start)?,
+            r#matched_files: json_required<Option<Vec<str>>>(bytes, offsets, depth, "matched_files", start)?,
+            r#mcp_servers: json_required<Option<Vec<ModelExpertsFacet>>>(bytes, offsets, depth, "mcp_servers", start)?,
+            r#models: json_required<Option<Vec<str>>>(bytes, offsets, depth, "models", start)?,
+            r#prefix_file_matches: json_required<i32>(bytes, offsets, depth, "prefix_file_matches", start)?,
+            r#raw_agents: json_required<Option<Vec<str>>>(bytes, offsets, depth, "raw_agents", start)?,
+            r#session_count: json_required<i32>(bytes, offsets, depth, "session_count", start)?,
+            r#sessions: json_required<Option<Vec<ModelExpertsEvidenceItem>>>(bytes, offsets, depth, "sessions", start)?,
+            r#skills: json_required<Option<Vec<ModelExpertsFacet>>>(bytes, offsets, depth, "skills", start)?,
+            r#step_count: json_required<i32>(bytes, offsets, depth, "step_count", start)?,
+            r#tool_mix: json_required<Option<Vec<ModelExpertsFacet>>>(bytes, offsets, depth, "tool_mix", start)?,
+            r#transcript_tokens: json_required<i32>(bytes, offsets, depth, "transcript_tokens", start)?,
+        }
+    }
+    fn to_json(v: ModelExpertsProfileItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#agent_id, "agent_id", mut out, mut at, mut comma)
+        json_write(v.r#agent_label, "agent_label", mut out, mut at, mut comma)
+        json_write(v.r#attribution_agent_lines, "attribution_agent_lines", mut out, mut at, mut comma)
+        json_write(v.r#attribution_total_committed, "attribution_total_committed", mut out, mut at, mut comma)
+        json_write(v.r#checkpoint_count, "checkpoint_count", mut out, mut at, mut comma)
+        json_write(v.r#exact_file_matches, "exact_file_matches", mut out, mut at, mut comma)
+        json_write(v.r#files_changed, "files_changed", mut out, mut at, mut comma)
+        json_write(v.r#labels, "labels", mut out, mut at, mut comma)
+        json_write(v.r#last_activity_at, "last_activity_at", mut out, mut at, mut comma)
+        json_write(v.r#matched_files, "matched_files", mut out, mut at, mut comma)
+        json_write(v.r#mcp_servers, "mcp_servers", mut out, mut at, mut comma)
+        json_write(v.r#models, "models", mut out, mut at, mut comma)
+        json_write(v.r#prefix_file_matches, "prefix_file_matches", mut out, mut at, mut comma)
+        json_write(v.r#raw_agents, "raw_agents", mut out, mut at, mut comma)
+        json_write(v.r#session_count, "session_count", mut out, mut at, mut comma)
+        json_write(v.r#sessions, "sessions", mut out, mut at, mut comma)
+        json_write(v.r#skills, "skills", mut out, mut at, mut comma)
+        json_write(v.r#step_count, "step_count", mut out, mut at, mut comma)
+        json_write(v.r#tool_mix, "tool_mix", mut out, mut at, mut comma)
+        json_write(v.r#transcript_tokens, "transcript_tokens", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelExpertsFacet {
+    pub r#count: i32,
+    pub r#name: str,
+}
+
+impl std.Json for ModelExpertsFacet {
+    fn absent() -> ModelExpertsFacet fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelExpertsFacet", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelExpertsFacet fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelExpertsFacet fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelExpertsFacet {
+            r#count: json_required<i32>(bytes, offsets, depth, "count", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+        }
+    }
+    fn to_json(v: ModelExpertsFacet, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#count, "count", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelExpertsEvidenceItem {
+    pub r#agent: str,
+    pub r#attribution_agent_lines: Option<i32> = .None,
+    pub r#attribution_total_committed: Option<i32> = .None,
+    pub r#checkpoint_count: i32,
+    pub r#checkpoint_ids: Option<Vec<str>>,
+    pub r#display_name: str,
+    pub r#exact_file_matches: i32,
+    pub r#last_activity_at: str,
+    pub r#matched_files: Option<Vec<str>>,
+    pub r#model: str,
+    pub r#prefix_file_matches: i32,
+    pub r#session_id: str,
+    pub r#step_count: i32,
+}
+
+impl std.Json for ModelExpertsEvidenceItem {
+    fn absent() -> ModelExpertsEvidenceItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelExpertsEvidenceItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelExpertsEvidenceItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelExpertsEvidenceItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelExpertsEvidenceItem {
+            r#agent: json_required<str>(bytes, offsets, depth, "agent", start)?,
+            r#attribution_agent_lines: json_optional<i32>(bytes, offsets, depth, "attribution_agent_lines")?,
+            r#attribution_total_committed: json_optional<i32>(bytes, offsets, depth, "attribution_total_committed")?,
+            r#checkpoint_count: json_required<i32>(bytes, offsets, depth, "checkpoint_count", start)?,
+            r#checkpoint_ids: json_required<Option<Vec<str>>>(bytes, offsets, depth, "checkpoint_ids", start)?,
+            r#display_name: json_required<str>(bytes, offsets, depth, "display_name", start)?,
+            r#exact_file_matches: json_required<i32>(bytes, offsets, depth, "exact_file_matches", start)?,
+            r#last_activity_at: json_required<str>(bytes, offsets, depth, "last_activity_at", start)?,
+            r#matched_files: json_required<Option<Vec<str>>>(bytes, offsets, depth, "matched_files", start)?,
+            r#model: json_required<str>(bytes, offsets, depth, "model", start)?,
+            r#prefix_file_matches: json_required<i32>(bytes, offsets, depth, "prefix_file_matches", start)?,
+            r#session_id: json_required<str>(bytes, offsets, depth, "session_id", start)?,
+            r#step_count: json_required<i32>(bytes, offsets, depth, "step_count", start)?,
+        }
+    }
+    fn to_json(v: ModelExpertsEvidenceItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#agent, "agent", mut out, mut at, mut comma)
+        json_write_some(v.r#attribution_agent_lines, "attribution_agent_lines", mut out, mut at, mut comma)
+        json_write_some(v.r#attribution_total_committed, "attribution_total_committed", mut out, mut at, mut comma)
+        json_write(v.r#checkpoint_count, "checkpoint_count", mut out, mut at, mut comma)
+        json_write(v.r#checkpoint_ids, "checkpoint_ids", mut out, mut at, mut comma)
+        json_write(v.r#display_name, "display_name", mut out, mut at, mut comma)
+        json_write(v.r#exact_file_matches, "exact_file_matches", mut out, mut at, mut comma)
+        json_write(v.r#last_activity_at, "last_activity_at", mut out, mut at, mut comma)
+        json_write(v.r#matched_files, "matched_files", mut out, mut at, mut comma)
+        json_write(v.r#model, "model", mut out, mut at, mut comma)
+        json_write(v.r#prefix_file_matches, "prefix_file_matches", mut out, mut at, mut comma)
+        json_write(v.r#session_id, "session_id", mut out, mut at, mut comma)
+        json_write(v.r#step_count, "step_count", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /api/v1/repos/{repo_id}/experts
+pub struct FindRepoExpertsRequest {
+    pub r#repo_id: str,
+    pub r#branch: Option<str> = .None,
+    pub r#evidence_limit: Option<i32> = .None,
+    pub r#limit: Option<i32> = .None,
+    pub r#query: Option<str> = .None,
+    pub r#scopes: Option<Option<Vec<str>>> = .None,
+}
+
+pub fn prepare_find_repo_experts(input: FindRepoExpertsRequest) -> Request fails { TransportError } {
+    let path = "/api/v1/repos/{repo_id}/experts"
+    if input.r#repo_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{repo_id}", escape(input.r#repo_id))
+    let body = "{"
+    if input.r#branch is .Some(v) { add_member(mut body, "branch", std.json.encode(v)) }
+    if input.r#evidence_limit is .Some(v) { add_member(mut body, "evidence_limit", std.json.encode(v)) }
+    if input.r#limit is .Some(v) { add_member(mut body, "limit", std.json.encode(v)) }
+    if input.r#query is .Some(v) { add_member(mut body, "query", std.json.encode(v)) }
+    if input.r#scopes is .Some(v) { add_member(mut body, "scopes", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum FindRepoExpertsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// entire experts.findRepoExperts (POST /api/v1/repos/{repo_id}/experts)
+pub fn r#find_repo_experts(client: Client, input: FindRepoExpertsRequest) -> ModelExpertsOutputBody
+    needs { Transport } fails { FindRepoExpertsError } {
+    let req = match (try prepare_find_repo_experts(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelExpertsOutputBody>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

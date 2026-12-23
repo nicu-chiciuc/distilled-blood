@@ -1,0 +1,248 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace posthog.workflow_setup
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelWorkflowSetupStatus {
+    pub r#steps: Vec<ModelWorkflowSetupStep>,
+    pub r#ready_to_send_email: bool,
+    pub r#email_sending_paused: bool,
+    pub r#next_open_step: Option<ModelSetupStepKeyEnum>,
+}
+
+impl std.Json for ModelWorkflowSetupStatus {
+    fn absent() -> ModelWorkflowSetupStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWorkflowSetupStatus", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWorkflowSetupStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWorkflowSetupStatus fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWorkflowSetupStatus {
+            r#steps: json_required<Vec<ModelWorkflowSetupStep>>(bytes, offsets, depth, "steps", start)?,
+            r#ready_to_send_email: json_required<bool>(bytes, offsets, depth, "ready_to_send_email", start)?,
+            r#email_sending_paused: json_required<bool>(bytes, offsets, depth, "email_sending_paused", start)?,
+            r#next_open_step: json_required<Option<ModelSetupStepKeyEnum>>(bytes, offsets, depth, "next_open_step", start)?,
+        }
+    }
+    fn to_json(v: ModelWorkflowSetupStatus, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#steps, "steps", mut out, mut at, mut comma)
+        json_write(v.r#ready_to_send_email, "ready_to_send_email", mut out, mut at, mut comma)
+        json_write(v.r#email_sending_paused, "email_sending_paused", mut out, mut at, mut comma)
+        json_write(v.r#next_open_step, "next_open_step", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelWorkflowSetupStep {
+    pub r#key: ModelSetupStepKeyEnum,
+    pub r#done: bool,
+    pub r#title: str,
+    pub r#next_step: str,
+    pub r#app_url: str,
+}
+
+impl std.Json for ModelWorkflowSetupStep {
+    fn absent() -> ModelWorkflowSetupStep fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelWorkflowSetupStep", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelWorkflowSetupStep fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelWorkflowSetupStep fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelWorkflowSetupStep {
+            r#key: json_required<ModelSetupStepKeyEnum>(bytes, offsets, depth, "key", start)?,
+            r#done: json_required<bool>(bytes, offsets, depth, "done", start)?,
+            r#title: json_required<str>(bytes, offsets, depth, "title", start)?,
+            r#next_step: json_required<str>(bytes, offsets, depth, "next_step", start)?,
+            r#app_url: json_required<str>(bytes, offsets, depth, "app_url", start)?,
+        }
+    }
+    fn to_json(v: ModelWorkflowSetupStep, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#key, "key", mut out, mut at, mut comma)
+        json_write(v.r#done, "done", mut out, mut at, mut comma)
+        json_write(v.r#title, "title", mut out, mut at, mut comma)
+        json_write(v.r#next_step, "next_step", mut out, mut at, mut comma)
+        json_write(v.r#app_url, "app_url", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSetupStepKeyEnum {
+    Channel,
+    Domain,
+    OptOuts,
+    SendingRules,
+    EmailTemplate,
+    FirstWorkflow,
+    Unknown(str),
+}
+
+pub fn ModelSetupStepKeyEnum.wire(value: ModelSetupStepKeyEnum) -> str {
+    match value {
+        .Channel => "channel",
+        .Domain => "domain",
+        .OptOuts => "opt-outs",
+        .SendingRules => "sending-rules",
+        .EmailTemplate => "email-template",
+        .FirstWorkflow => "first-workflow",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelSetupStepKeyEnum {
+    fn to_json(value: ModelSetupStepKeyEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSetupStepKeyEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSetupStepKeyEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSetupStepKeyEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSetupStepKeyEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "channel" => .Channel,
+            "domain" => .Domain,
+            "opt-outs" => .OptOuts,
+            "sending-rules" => .SendingRules,
+            "email-template" => .EmailTemplate,
+            "first-workflow" => .FirstWorkflow,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+/// GET /api/projects/{project_id}/workflow_setup/status/
+pub struct WorkflowSetupStatus2Request {
+    pub r#project_id: str,
+}
+
+pub fn prepare_workflow_setup_status2(input: WorkflowSetupStatus2Request) -> Request fails { TransportError } {
+    let path = "/api/projects/{project_id}/workflow_setup/status/"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_id}", escape(input.r#project_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum WorkflowSetupStatus2Error { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// posthog workflow_setup.workflowSetupStatus2 (GET /api/projects/{project_id}/workflow_setup/status/)
+pub fn r#workflow_setup_status2(client: Client, input: WorkflowSetupStatus2Request) -> ModelWorkflowSetupStatus
+    needs { Transport } fails { WorkflowSetupStatus2Error } {
+    let req = match (try prepare_workflow_setup_status2(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelWorkflowSetupStatus>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

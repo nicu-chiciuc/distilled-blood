@@ -1,0 +1,1238 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace stackit.model_serving
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCreateTokenResponse {
+    pub r#message: Option<str> = .None,
+    pub r#token: ModelTokenCreated,
+}
+
+impl std.Json for ModelCreateTokenResponse {
+    fn absent() -> ModelCreateTokenResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateTokenResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateTokenResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateTokenResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateTokenResponse {
+            r#message: json_optional<str>(bytes, offsets, depth, "message")?,
+            r#token: json_required<ModelTokenCreated>(bytes, offsets, depth, "token", start)?,
+        }
+    }
+    fn to_json(v: ModelCreateTokenResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#message, "message", mut out, mut at, mut comma)
+        json_write(v.r#token, "token", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTokenCreated {
+    pub r#content: str,
+    pub r#description: Option<str> = .None,
+    pub r#id: str,
+    pub r#labels: Option<Map<str, str>> = .None,
+    pub r#name: str,
+    pub r#region: str,
+    pub r#state: ModelTokenCreatedState,
+    pub r#valid_until: str,
+}
+
+impl std.Json for ModelTokenCreated {
+    fn absent() -> ModelTokenCreated fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTokenCreated", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTokenCreated fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTokenCreated fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTokenCreated {
+            r#content: json_required<str>(bytes, offsets, depth, "content", start)?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#labels: json_optional<Map<str, str>>(bytes, offsets, depth, "labels")?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#region: json_required<str>(bytes, offsets, depth, "region", start)?,
+            r#state: json_required<ModelTokenCreatedState>(bytes, offsets, depth, "state", start)?,
+            r#valid_until: json_required<str>(bytes, offsets, depth, "validUntil", start)?,
+        }
+    }
+    fn to_json(v: ModelTokenCreated, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#content, "content", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#labels, "labels", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#region, "region", mut out, mut at, mut comma)
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        json_write(v.r#valid_until, "validUntil", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelTokenCreatedState {
+    Creating,
+    Active,
+    Deleting,
+    Unknown(str),
+}
+
+pub fn ModelTokenCreatedState.wire(value: ModelTokenCreatedState) -> str {
+    match value {
+        .Creating => "creating",
+        .Active => "active",
+        .Deleting => "deleting",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelTokenCreatedState {
+    fn to_json(value: ModelTokenCreatedState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTokenCreatedState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelTokenCreatedState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTokenCreatedState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTokenCreatedState fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "creating" => .Creating,
+            "active" => .Active,
+            "deleting" => .Deleting,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelMessageResponse {
+    pub r#message: Option<str> = .None,
+}
+
+impl std.Json for ModelMessageResponse {
+    fn absent() -> ModelMessageResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelMessageResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelMessageResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelMessageResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelMessageResponse {
+            r#message: json_optional<str>(bytes, offsets, depth, "message")?,
+        }
+    }
+    fn to_json(v: ModelMessageResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#message, "message", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetChatModelResponse {
+    pub r#message: Option<str> = .None,
+    pub r#model: ModelChatModelDetails,
+}
+
+impl std.Json for ModelGetChatModelResponse {
+    fn absent() -> ModelGetChatModelResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetChatModelResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetChatModelResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetChatModelResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetChatModelResponse {
+            r#message: json_optional<str>(bytes, offsets, depth, "message")?,
+            r#model: json_required<ModelChatModelDetails>(bytes, offsets, depth, "model", start)?,
+        }
+    }
+    fn to_json(v: ModelGetChatModelResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#message, "message", mut out, mut at, mut comma)
+        json_write(v.r#model, "model", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelChatModelDetails {
+    pub r#bits: Option<ModelChatModelDetailsBits> = .None,
+    pub r#category: ModelChatModelDetailsCategory,
+    pub r#context_length: i32,
+    pub r#description: str,
+    pub r#displayed_name: str,
+    pub r#id: str,
+    pub r#name: str,
+    pub r#quantization_method: Option<ModelChatModelDetailsQuantizationMethod> = .None,
+    pub r#region: str,
+    pub r#size: i32,
+    pub r#skus: Vec<ModelSku>,
+    pub r#tags: Vec<str>,
+    pub r#url: str,
+}
+
+impl std.Json for ModelChatModelDetails {
+    fn absent() -> ModelChatModelDetails fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelChatModelDetails", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelChatModelDetails fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelChatModelDetails fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelChatModelDetails {
+            r#bits: json_optional<ModelChatModelDetailsBits>(bytes, offsets, depth, "bits")?,
+            r#category: json_required<ModelChatModelDetailsCategory>(bytes, offsets, depth, "category", start)?,
+            r#context_length: json_required<i32>(bytes, offsets, depth, "contextLength", start)?,
+            r#description: json_required<str>(bytes, offsets, depth, "description", start)?,
+            r#displayed_name: json_required<str>(bytes, offsets, depth, "displayedName", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#quantization_method: json_optional<ModelChatModelDetailsQuantizationMethod>(bytes, offsets, depth, "quantizationMethod")?,
+            r#region: json_required<str>(bytes, offsets, depth, "region", start)?,
+            r#size: json_required<i32>(bytes, offsets, depth, "size", start)?,
+            r#skus: json_required<Vec<ModelSku>>(bytes, offsets, depth, "skus", start)?,
+            r#tags: json_required<Vec<str>>(bytes, offsets, depth, "tags", start)?,
+            r#url: json_required<str>(bytes, offsets, depth, "url", start)?,
+        }
+    }
+    fn to_json(v: ModelChatModelDetails, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#bits, "bits", mut out, mut at, mut comma)
+        json_write(v.r#category, "category", mut out, mut at, mut comma)
+        json_write(v.r#context_length, "contextLength", mut out, mut at, mut comma)
+        json_write(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#displayed_name, "displayedName", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#quantization_method, "quantizationMethod", mut out, mut at, mut comma)
+        json_write(v.r#region, "region", mut out, mut at, mut comma)
+        json_write(v.r#size, "size", mut out, mut at, mut comma)
+        json_write(v.r#skus, "skus", mut out, mut at, mut comma)
+        json_write(v.r#tags, "tags", mut out, mut at, mut comma)
+        json_write(v.r#url, "url", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelChatModelDetailsBits {
+    Value1,
+    Value2,
+    Value4,
+    Value8,
+    Value16,
+    Unknown(i64),
+}
+
+pub fn ModelChatModelDetailsBits.wire(value: ModelChatModelDetailsBits) -> str { std.json.encode(value.number()) }
+pub fn ModelChatModelDetailsBits.number(value: ModelChatModelDetailsBits) -> i64 {
+    match value {
+        .Value1 => 1,
+        .Value2 => 2,
+        .Value4 => 4,
+        .Value8 => 8,
+        .Value16 => 16,
+        .Unknown(v) => v,
+    }
+}
+
+impl std.Json for ModelChatModelDetailsBits {
+    fn to_json(value: ModelChatModelDetailsBits, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.number(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelChatModelDetailsBits fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelChatModelDetailsBits fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelChatModelDetailsBits", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelChatModelDetailsBits fails { std.json.Bad } {
+        let value: i64 = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            1 => .Value1,
+            2 => .Value2,
+            4 => .Value4,
+            8 => .Value8,
+            16 => .Value16,
+            _ => .Unknown(value),
+        }
+    }
+}
+
+pub enum ModelChatModelDetailsCategory {
+    Standard,
+    Plus,
+    Premium,
+    Unknown(str),
+}
+
+pub fn ModelChatModelDetailsCategory.wire(value: ModelChatModelDetailsCategory) -> str {
+    match value {
+        .Standard => "standard",
+        .Plus => "plus",
+        .Premium => "premium",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelChatModelDetailsCategory {
+    fn to_json(value: ModelChatModelDetailsCategory, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelChatModelDetailsCategory fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelChatModelDetailsCategory fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelChatModelDetailsCategory", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelChatModelDetailsCategory fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "standard" => .Standard,
+            "plus" => .Plus,
+            "premium" => .Premium,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelChatModelDetailsQuantizationMethod {
+    Ptq,
+    Qat,
+    Unknown(str),
+}
+
+pub fn ModelChatModelDetailsQuantizationMethod.wire(value: ModelChatModelDetailsQuantizationMethod) -> str {
+    match value {
+        .Ptq => "PTQ",
+        .Qat => "QAT",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelChatModelDetailsQuantizationMethod {
+    fn to_json(value: ModelChatModelDetailsQuantizationMethod, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelChatModelDetailsQuantizationMethod fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelChatModelDetailsQuantizationMethod fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelChatModelDetailsQuantizationMethod", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelChatModelDetailsQuantizationMethod fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "PTQ" => .Ptq,
+            "QAT" => .Qat,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelSku {
+    pub r#description: Option<str> = .None,
+    pub r#id: str,
+    pub r#type: Option<str> = .None,
+}
+
+impl std.Json for ModelSku {
+    fn absent() -> ModelSku fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSku", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSku fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSku fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSku {
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#type: json_optional<str>(bytes, offsets, depth, "type")?,
+        }
+    }
+    fn to_json(v: ModelSku, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#type, "type", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetEmbeddingsModelResp {
+    pub r#message: Option<str> = .None,
+    pub r#model: ModelEmbeddingModelDetails,
+}
+
+impl std.Json for ModelGetEmbeddingsModelResp {
+    fn absent() -> ModelGetEmbeddingsModelResp fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetEmbeddingsModelResp", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetEmbeddingsModelResp fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetEmbeddingsModelResp fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetEmbeddingsModelResp {
+            r#message: json_optional<str>(bytes, offsets, depth, "message")?,
+            r#model: json_required<ModelEmbeddingModelDetails>(bytes, offsets, depth, "model", start)?,
+        }
+    }
+    fn to_json(v: ModelGetEmbeddingsModelResp, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#message, "message", mut out, mut at, mut comma)
+        json_write(v.r#model, "model", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelEmbeddingModelDetails {
+    pub r#category: ModelEmbeddingModelDetailsCategory,
+    pub r#description: str,
+    pub r#displayed_name: str,
+    pub r#id: str,
+    pub r#name: str,
+    pub r#output_dimension: i32,
+    pub r#region: str,
+    pub r#skus: Vec<ModelSku>,
+    pub r#tags: Option<Vec<str>> = .None,
+    pub r#url: str,
+}
+
+impl std.Json for ModelEmbeddingModelDetails {
+    fn absent() -> ModelEmbeddingModelDetails fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEmbeddingModelDetails", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEmbeddingModelDetails fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEmbeddingModelDetails fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelEmbeddingModelDetails {
+            r#category: json_required<ModelEmbeddingModelDetailsCategory>(bytes, offsets, depth, "category", start)?,
+            r#description: json_required<str>(bytes, offsets, depth, "description", start)?,
+            r#displayed_name: json_required<str>(bytes, offsets, depth, "displayedName", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#output_dimension: json_required<i32>(bytes, offsets, depth, "outputDimension", start)?,
+            r#region: json_required<str>(bytes, offsets, depth, "region", start)?,
+            r#skus: json_required<Vec<ModelSku>>(bytes, offsets, depth, "skus", start)?,
+            r#tags: json_optional<Vec<str>>(bytes, offsets, depth, "tags")?,
+            r#url: json_required<str>(bytes, offsets, depth, "url", start)?,
+        }
+    }
+    fn to_json(v: ModelEmbeddingModelDetails, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#category, "category", mut out, mut at, mut comma)
+        json_write(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#displayed_name, "displayedName", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#output_dimension, "outputDimension", mut out, mut at, mut comma)
+        json_write(v.r#region, "region", mut out, mut at, mut comma)
+        json_write(v.r#skus, "skus", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "tags", mut out, mut at, mut comma)
+        json_write(v.r#url, "url", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelEmbeddingModelDetailsCategory {
+    Standard,
+    Plus,
+    Premium,
+    Unknown(str),
+}
+
+pub fn ModelEmbeddingModelDetailsCategory.wire(value: ModelEmbeddingModelDetailsCategory) -> str {
+    match value {
+        .Standard => "standard",
+        .Plus => "plus",
+        .Premium => "premium",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelEmbeddingModelDetailsCategory {
+    fn to_json(value: ModelEmbeddingModelDetailsCategory, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelEmbeddingModelDetailsCategory fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelEmbeddingModelDetailsCategory fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelEmbeddingModelDetailsCategory", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelEmbeddingModelDetailsCategory fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "standard" => .Standard,
+            "plus" => .Plus,
+            "premium" => .Premium,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelGetTokenResponse {
+    pub r#message: Option<str> = .None,
+    pub r#token: ModelToken,
+}
+
+impl std.Json for ModelGetTokenResponse {
+    fn absent() -> ModelGetTokenResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetTokenResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetTokenResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetTokenResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetTokenResponse {
+            r#message: json_optional<str>(bytes, offsets, depth, "message")?,
+            r#token: json_required<ModelToken>(bytes, offsets, depth, "token", start)?,
+        }
+    }
+    fn to_json(v: ModelGetTokenResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#message, "message", mut out, mut at, mut comma)
+        json_write(v.r#token, "token", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelToken {
+    pub r#description: Option<str> = .None,
+    pub r#id: str,
+    pub r#labels: Option<Map<str, str>> = .None,
+    pub r#name: str,
+    pub r#region: str,
+    pub r#state: ModelTokenState,
+    pub r#valid_until: str,
+}
+
+impl std.Json for ModelToken {
+    fn absent() -> ModelToken fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelToken", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelToken fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelToken fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelToken {
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#labels: json_optional<Map<str, str>>(bytes, offsets, depth, "labels")?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#region: json_required<str>(bytes, offsets, depth, "region", start)?,
+            r#state: json_required<ModelTokenState>(bytes, offsets, depth, "state", start)?,
+            r#valid_until: json_required<str>(bytes, offsets, depth, "validUntil", start)?,
+        }
+    }
+    fn to_json(v: ModelToken, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#labels, "labels", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#region, "region", mut out, mut at, mut comma)
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        json_write(v.r#valid_until, "validUntil", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelTokenState {
+    Creating,
+    Active,
+    Deleting,
+    Inactive,
+    Unknown(str),
+}
+
+pub fn ModelTokenState.wire(value: ModelTokenState) -> str {
+    match value {
+        .Creating => "creating",
+        .Active => "active",
+        .Deleting => "deleting",
+        .Inactive => "inactive",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelTokenState {
+    fn to_json(value: ModelTokenState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTokenState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelTokenState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTokenState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTokenState fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "creating" => .Creating,
+            "active" => .Active,
+            "deleting" => .Deleting,
+            "inactive" => .Inactive,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelListModelsResponse {
+    pub r#message: Option<str> = .None,
+    pub r#models: Vec<ModelModel>,
+}
+
+impl std.Json for ModelListModelsResponse {
+    fn absent() -> ModelListModelsResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListModelsResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListModelsResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListModelsResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListModelsResponse {
+            r#message: json_optional<str>(bytes, offsets, depth, "message")?,
+            r#models: json_required<Vec<ModelModel>>(bytes, offsets, depth, "models", start)?,
+        }
+    }
+    fn to_json(v: ModelListModelsResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#message, "message", mut out, mut at, mut comma)
+        json_write(v.r#models, "models", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelModel {
+    pub r#category: ModelModelCategory,
+    pub r#description: str,
+    pub r#displayed_name: str,
+    pub r#id: str,
+    pub r#name: str,
+    pub r#region: str,
+    pub r#skus: Vec<ModelSku>,
+    pub r#tags: Option<Vec<str>> = .None,
+    pub r#type: ModelModelType,
+    pub r#url: str,
+}
+
+impl std.Json for ModelModel {
+    fn absent() -> ModelModel fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelModel", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelModel fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelModel fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelModel {
+            r#category: json_required<ModelModelCategory>(bytes, offsets, depth, "category", start)?,
+            r#description: json_required<str>(bytes, offsets, depth, "description", start)?,
+            r#displayed_name: json_required<str>(bytes, offsets, depth, "displayedName", start)?,
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#region: json_required<str>(bytes, offsets, depth, "region", start)?,
+            r#skus: json_required<Vec<ModelSku>>(bytes, offsets, depth, "skus", start)?,
+            r#tags: json_optional<Vec<str>>(bytes, offsets, depth, "tags")?,
+            r#type: json_required<ModelModelType>(bytes, offsets, depth, "type", start)?,
+            r#url: json_required<str>(bytes, offsets, depth, "url", start)?,
+        }
+    }
+    fn to_json(v: ModelModel, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#category, "category", mut out, mut at, mut comma)
+        json_write(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#displayed_name, "displayedName", mut out, mut at, mut comma)
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#region, "region", mut out, mut at, mut comma)
+        json_write(v.r#skus, "skus", mut out, mut at, mut comma)
+        json_write_some(v.r#tags, "tags", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#url, "url", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelModelCategory {
+    Standard,
+    Plus,
+    Premium,
+    Unknown(str),
+}
+
+pub fn ModelModelCategory.wire(value: ModelModelCategory) -> str {
+    match value {
+        .Standard => "standard",
+        .Plus => "plus",
+        .Premium => "premium",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelModelCategory {
+    fn to_json(value: ModelModelCategory, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelModelCategory fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelModelCategory fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelModelCategory", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelModelCategory fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "standard" => .Standard,
+            "plus" => .Plus,
+            "premium" => .Premium,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelModelType {
+    Chat,
+    Embedding,
+    Audio,
+    Image,
+    Unknown(str),
+}
+
+pub fn ModelModelType.wire(value: ModelModelType) -> str {
+    match value {
+        .Chat => "chat",
+        .Embedding => "embedding",
+        .Audio => "audio",
+        .Image => "image",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelModelType {
+    fn to_json(value: ModelModelType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelModelType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelModelType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelModelType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelModelType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "chat" => .Chat,
+            "embedding" => .Embedding,
+            "audio" => .Audio,
+            "image" => .Image,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelListTokenResp {
+    pub r#message: Option<str> = .None,
+    pub r#tokens: Vec<ModelToken>,
+}
+
+impl std.Json for ModelListTokenResp {
+    fn absent() -> ModelListTokenResp fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListTokenResp", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListTokenResp fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListTokenResp fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListTokenResp {
+            r#message: json_optional<str>(bytes, offsets, depth, "message")?,
+            r#tokens: json_required<Vec<ModelToken>>(bytes, offsets, depth, "tokens", start)?,
+        }
+    }
+    fn to_json(v: ModelListTokenResp, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#message, "message", mut out, mut at, mut comma)
+        json_write(v.r#tokens, "tokens", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdateTokenResponse {
+    pub r#message: Option<str> = .None,
+    pub r#token: ModelToken,
+}
+
+impl std.Json for ModelUpdateTokenResponse {
+    fn absent() -> ModelUpdateTokenResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateTokenResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateTokenResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateTokenResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateTokenResponse {
+            r#message: json_optional<str>(bytes, offsets, depth, "message")?,
+            r#token: json_required<ModelToken>(bytes, offsets, depth, "token", start)?,
+        }
+    }
+    fn to_json(v: ModelUpdateTokenResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#message, "message", mut out, mut at, mut comma)
+        json_write(v.r#token, "token", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /v1/projects/{projectId}/regions/{regionId}/tokens
+pub struct CreateTokenRequest {
+    pub r#project_id: str,
+    pub r#region_id: str,
+    pub r#description: Option<str> = .None,
+    pub r#labels: Option<Map<str, str>> = .None,
+    pub r#name: str,
+    pub r#ttl_duration: Option<str> = .None,
+}
+
+pub fn prepare_create_token(input: CreateTokenRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/regions/{regionId}/tokens"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{regionId}", escape(input.r#region_id))
+    let body = "{"
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    if input.r#labels is .Some(v) { add_member(mut body, "labels", std.json.encode(v)) }
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    if input.r#ttl_duration is .Some(v) { add_member(mut body, "ttlDuration", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateTokenError { BadRequest, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit model_serving.createToken (POST /v1/projects/{projectId}/regions/{regionId}/tokens)
+pub fn r#create_token(client: Client, input: CreateTokenRequest) -> ModelCreateTokenResponse
+    needs { Transport } fails { CreateTokenError } {
+    let req = match (try prepare_create_token(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCreateTokenResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /v1/projects/{projectId}/regions/{regionId}/tokens/{tId}
+pub struct DeleteTokenRequest {
+    pub r#project_id: str,
+    pub r#region_id: str,
+    pub r#t_id: str,
+}
+
+pub fn prepare_delete_token(input: DeleteTokenRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/regions/{regionId}/tokens/{tId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{regionId}", escape(input.r#region_id))
+    if input.r#t_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{tId}", escape(input.r#t_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteTokenError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit model_serving.deleteToken (DELETE /v1/projects/{projectId}/regions/{regionId}/tokens/{tId})
+pub fn r#delete_token(client: Client, input: DeleteTokenRequest) -> ModelMessageResponse
+    needs { Transport } fails { DeleteTokenError } {
+    let req = match (try prepare_delete_token(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelMessageResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/regions/{regionId}/chat/models/{modelId}
+pub struct GetChatModelRequest {
+    pub r#region_id: str,
+    pub r#model_id: str,
+}
+
+pub fn prepare_get_chat_model(input: GetChatModelRequest) -> Request fails { TransportError } {
+    let path = "/v1/regions/{regionId}/chat/models/{modelId}"
+    if input.r#region_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{regionId}", escape(input.r#region_id))
+    if input.r#model_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{modelId}", escape(input.r#model_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetChatModelError { BadRequest, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit model_serving.getChatModel (GET /v1/regions/{regionId}/chat/models/{modelId})
+pub fn r#get_chat_model(client: Client, input: GetChatModelRequest) -> ModelGetChatModelResponse
+    needs { Transport } fails { GetChatModelError } {
+    let req = match (try prepare_get_chat_model(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetChatModelResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/regions/{regionId}/embedding/models/{modelId}
+pub struct GetEmbeddingModelRequest {
+    pub r#region_id: str,
+    pub r#model_id: str,
+}
+
+pub fn prepare_get_embedding_model(input: GetEmbeddingModelRequest) -> Request fails { TransportError } {
+    let path = "/v1/regions/{regionId}/embedding/models/{modelId}"
+    if input.r#region_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{regionId}", escape(input.r#region_id))
+    if input.r#model_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{modelId}", escape(input.r#model_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetEmbeddingModelError { BadRequest, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit model_serving.getEmbeddingModel (GET /v1/regions/{regionId}/embedding/models/{modelId})
+pub fn r#get_embedding_model(client: Client, input: GetEmbeddingModelRequest) -> ModelGetEmbeddingsModelResp
+    needs { Transport } fails { GetEmbeddingModelError } {
+    let req = match (try prepare_get_embedding_model(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetEmbeddingsModelResp>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/projects/{projectId}/regions/{regionId}/tokens/{tId}
+pub struct GetTokenRequest {
+    pub r#project_id: str,
+    pub r#region_id: str,
+    pub r#t_id: str,
+}
+
+pub fn prepare_get_token(input: GetTokenRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/regions/{regionId}/tokens/{tId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{regionId}", escape(input.r#region_id))
+    if input.r#t_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{tId}", escape(input.r#t_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetTokenError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit model_serving.getToken (GET /v1/projects/{projectId}/regions/{regionId}/tokens/{tId})
+pub fn r#get_token(client: Client, input: GetTokenRequest) -> ModelGetTokenResponse
+    needs { Transport } fails { GetTokenError } {
+    let req = match (try prepare_get_token(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetTokenResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/regions/{regionId}/models
+pub struct ListModelsRequest {
+    pub r#region_id: str,
+}
+
+pub fn prepare_list_models(input: ListModelsRequest) -> Request fails { TransportError } {
+    let path = "/v1/regions/{regionId}/models"
+    if input.r#region_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{regionId}", escape(input.r#region_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListModelsError { BadRequest, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit model_serving.listModels (GET /v1/regions/{regionId}/models)
+pub fn r#list_models(client: Client, input: ListModelsRequest) -> ModelListModelsResponse
+    needs { Transport } fails { ListModelsError } {
+    let req = match (try prepare_list_models(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListModelsResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/projects/{projectId}/regions/{regionId}/tokens
+pub struct ListTokensRequest {
+    pub r#project_id: str,
+    pub r#region_id: str,
+    pub r#label_selector: Option<str> = .None,
+}
+
+pub fn prepare_list_tokens(input: ListTokensRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/regions/{regionId}/tokens"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{regionId}", escape(input.r#region_id))
+    if input.r#label_selector is .Some(v) { append_query_param(mut path, "label_selector", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListTokensError { BadRequest, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit model_serving.listTokens (GET /v1/projects/{projectId}/regions/{regionId}/tokens)
+pub fn r#list_tokens(client: Client, input: ListTokensRequest) -> ModelListTokenResp
+    needs { Transport } fails { ListTokensError } {
+    let req = match (try prepare_list_tokens(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListTokenResp>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /v1/projects/{projectId}/regions/{regionId}/tokens/{tId}
+pub struct PartialUpdateTokenRequest {
+    pub r#project_id: str,
+    pub r#region_id: str,
+    pub r#t_id: str,
+    pub r#description: Option<str> = .None,
+    pub r#labels: Option<Map<str, Option<str>>> = .None,
+    pub r#name: Option<str> = .None,
+}
+
+pub fn prepare_partial_update_token(input: PartialUpdateTokenRequest) -> Request fails { TransportError } {
+    let path = "/v1/projects/{projectId}/regions/{regionId}/tokens/{tId}"
+    if input.r#project_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{projectId}", escape(input.r#project_id))
+    if input.r#region_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{regionId}", escape(input.r#region_id))
+    if input.r#t_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{tId}", escape(input.r#t_id))
+    let body = "{"
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    if input.r#labels is .Some(v) { add_member(mut body, "labels", std.json.encode(v)) }
+    if input.r#name is .Some(v) { add_member(mut body, "name", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PartialUpdateTokenError { BadRequest, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// stackit model_serving.partialUpdateToken (PATCH /v1/projects/{projectId}/regions/{regionId}/tokens/{tId})
+pub fn r#partial_update_token(client: Client, input: PartialUpdateTokenRequest) -> ModelUpdateTokenResponse
+    needs { Transport } fails { PartialUpdateTokenError } {
+    let req = match (try prepare_partial_update_token(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelUpdateTokenResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

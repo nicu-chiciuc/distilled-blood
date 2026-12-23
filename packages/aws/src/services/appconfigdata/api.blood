@@ -1,0 +1,226 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace aws.appconfigdata
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelStartConfigurationSessionResponse {
+    pub r#initial_configuration_token: Option<str> = .None,
+}
+
+impl std.Json for ModelStartConfigurationSessionResponse {
+    fn absent() -> ModelStartConfigurationSessionResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelStartConfigurationSessionResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelStartConfigurationSessionResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelStartConfigurationSessionResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelStartConfigurationSessionResponse {
+            r#initial_configuration_token: json_optional<str>(bytes, offsets, depth, "InitialConfigurationToken")?,
+        }
+    }
+    fn to_json(v: ModelStartConfigurationSessionResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#initial_configuration_token, "InitialConfigurationToken", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// GET /configuration
+pub struct GetLatestConfigurationRequest {
+    pub r#configuration_token: str,
+}
+
+pub fn prepare_get_latest_configuration(input: GetLatestConfigurationRequest) -> Request {
+    let path = "/configuration"
+    append_query_param(mut path, "configuration_token", input.r#configuration_token)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+pub struct GetLatestConfigurationResponse {
+    pub r#next_poll_configuration_token: Option<str> = .None,
+    pub r#next_poll_interval_in_seconds: Option<i32> = .None,
+    pub r#content_type: Option<str> = .None,
+    pub r#configuration: Option<Vec<u8>> = .None,
+    pub r#version_label: Option<str> = .None,
+}
+
+priv fn GetLatestConfigurationResponse.decode(res: Response, move data: Vec<u8>) -> GetLatestConfigurationResponse from {} fails { std.json.Bad } {
+    GetLatestConfigurationResponse {
+        r#next_poll_configuration_token: if response_header(res, "Next-Poll-Configuration-Token") is .Some(raw) { .Some(raw.clone()) } else { .None },
+        r#next_poll_interval_in_seconds: if response_header(res, "Next-Poll-Interval-In-Seconds") is .Some(raw) { .Some(std.num.parse_i32(raw) ?? fail std.json.Bad { at: 0, expected: "integer header", found: .Other }) } else { .None },
+        r#content_type: if response_header(res, "Content-Type") is .Some(raw) { .Some(raw.clone()) } else { .None },
+        r#configuration: .Some(move data),
+        r#version_label: if response_header(res, "Version-Label") is .Some(raw) { .Some(raw.clone()) } else { .None },
+    }
+}
+
+@derive(Copy)
+pub enum GetLatestConfigurationError { BadRequestException, InternalServerException, ResourceNotFoundException, ThrottlingException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws appconfigdata.getLatestConfiguration (GET /configuration)
+pub fn r#get_latest_configuration(client: AwsClient, input: GetLatestConfigurationRequest) -> GetLatestConfigurationResponse
+    needs { Transport, std.sys.Clock } fails { GetLatestConfigurationError } {
+    let req = prepare_get_latest_configuration(input)
+    let (res, data) = match (try aws_rest_download(client, "appconfig", "GET", req.path, std.bytes.of_str(req.body), req.headers, true)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "BadRequestException" { fail .BadRequestException }
+            if tag == "BadRequest" { fail .BadRequestException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        GetLatestConfigurationResponse.decode(res, move data)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /configurationsessions
+pub struct StartConfigurationSessionRequest {
+    pub r#application_identifier: str,
+    pub r#environment_identifier: str,
+    pub r#configuration_profile_identifier: str,
+    pub r#required_minimum_poll_interval_in_seconds: Option<i32> = .None,
+}
+
+pub fn prepare_start_configuration_session(input: StartConfigurationSessionRequest) -> Request {
+    let path = "/configurationsessions"
+    let body = "{"
+    add_member(mut body, "ApplicationIdentifier", std.json.encode(input.r#application_identifier))
+    add_member(mut body, "EnvironmentIdentifier", std.json.encode(input.r#environment_identifier))
+    add_member(mut body, "ConfigurationProfileIdentifier", std.json.encode(input.r#configuration_profile_identifier))
+    if input.r#required_minimum_poll_interval_in_seconds is .Some(v) { add_member(mut body, "RequiredMinimumPollIntervalInSeconds", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum StartConfigurationSessionError { BadRequestException, InternalServerException, ResourceNotFoundException, ThrottlingException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws appconfigdata.startConfigurationSession (POST /configurationsessions)
+pub fn r#start_configuration_session(client: AwsClient, input: StartConfigurationSessionRequest) -> ModelStartConfigurationSessionResponse
+    needs { Transport, std.sys.Clock } fails { StartConfigurationSessionError } {
+    let req = prepare_start_configuration_session(input)
+    let res = match (try aws_rest_send(client, "appconfig", "POST", req)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "BadRequestException" { fail .BadRequestException }
+            if tag == "BadRequest" { fail .BadRequestException }
+            if tag == "InternalServerException" { fail .InternalServerException }
+            if tag == "InternalServer" { fail .InternalServerException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "ThrottlingException" { fail .ThrottlingException }
+            if tag == "Throttling" { fail .ThrottlingException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelStartConfigurationSessionResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

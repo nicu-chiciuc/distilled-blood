@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { reachable, smithyGraph, typescriptGraph } from "../src/sizes.ts";
+import { reachable, smithyGraph, typescriptGraph } from "../generator/sizes.ts";
 
 test("Smithy follows lists, maps and every union arm, counting a recursive shape once", () => {
   const graph = smithyGraph({

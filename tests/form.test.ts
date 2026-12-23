@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { bracketQuery, formBody } from "../src/form.ts";
-import { blood, render, writePackage } from "../src/generate.ts";
-import type { Model, Operation } from "../src/model.ts";
-import { cache } from "../src/upstream.ts";
+import { bracketQuery, formBody } from "../generator/form.ts";
+import { blood, render, writePackage } from "../generator/generate.ts";
+import type { Model, Operation } from "../generator/model.ts";
+import { cache } from "../generator/upstream.ts";
 import { fixtures } from "./blood.ts";
 
 const op: Operation = {

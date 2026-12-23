@@ -1,0 +1,278 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace s2.locations
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelLocationInfo {
+    pub r#default_storage_class: Option<Option<str>> = .None,
+    pub r#is_private: bool,
+    pub r#name: str,
+    pub r#private_net: Option<Option<ModelPrivateNet>> = .None,
+    pub r#storage_classes: Option<Option<Vec<str>>> = .None,
+}
+
+impl std.Json for ModelLocationInfo {
+    fn absent() -> ModelLocationInfo fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelLocationInfo", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelLocationInfo fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelLocationInfo fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelLocationInfo {
+            r#default_storage_class: json_present<Option<str>>(bytes, offsets, depth, "default_storage_class")?,
+            r#is_private: json_required<bool>(bytes, offsets, depth, "is_private", start)?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#private_net: json_present<Option<ModelPrivateNet>>(bytes, offsets, depth, "private_net")?,
+            r#storage_classes: json_present<Option<Vec<str>>>(bytes, offsets, depth, "storage_classes")?,
+        }
+    }
+    fn to_json(v: ModelLocationInfo, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#default_storage_class, "default_storage_class", mut out, mut at, mut comma)
+        json_write(v.r#is_private, "is_private", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#private_net, "private_net", mut out, mut at, mut comma)
+        json_write_some(v.r#storage_classes, "storage_classes", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPrivateNet {
+    pub r#aws: ModelAwsPrivateNet,
+}
+
+impl std.Json for ModelPrivateNet {
+    fn absent() -> ModelPrivateNet fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPrivateNet", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPrivateNet fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPrivateNet fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPrivateNet {
+            r#aws: json_required<ModelAwsPrivateNet>(bytes, offsets, depth, "aws", start)?,
+        }
+    }
+    fn to_json(v: ModelPrivateNet, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#aws, "aws", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelAwsPrivateNet {
+    pub r#private_dns_name: Option<Option<str>> = .None,
+    pub r#service_name: str,
+}
+
+impl std.Json for ModelAwsPrivateNet {
+    fn absent() -> ModelAwsPrivateNet fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAwsPrivateNet", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAwsPrivateNet fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAwsPrivateNet fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelAwsPrivateNet {
+            r#private_dns_name: json_present<Option<str>>(bytes, offsets, depth, "private_dns_name")?,
+            r#service_name: json_required<str>(bytes, offsets, depth, "service_name", start)?,
+        }
+    }
+    fn to_json(v: ModelAwsPrivateNet, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#private_dns_name, "private_dns_name", mut out, mut at, mut comma)
+        json_write(v.r#service_name, "service_name", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// GET /locations/default
+pub struct GetDefaultLocationRequest {
+}
+
+pub fn prepare_get_default_location(input: GetDefaultLocationRequest) -> Request {
+    let path = "/locations/default"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetDefaultLocationError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// s2 locations.getDefaultLocation (GET /locations/default)
+pub fn r#get_default_location(client: Client, input: GetDefaultLocationRequest) -> ModelLocationInfo
+    needs { Transport } fails { GetDefaultLocationError } {
+    let req = prepare_get_default_location(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelLocationInfo>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /locations
+pub struct ListLocationsRequest {
+}
+
+pub fn prepare_list_locations(input: ListLocationsRequest) -> Request {
+    let path = "/locations"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListLocationsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// s2 locations.listLocations (GET /locations)
+pub fn r#list_locations(client: Client, input: ListLocationsRequest) -> Vec<ModelLocationInfo>
+    needs { Transport } fails { ListLocationsError } {
+    let req = prepare_list_locations(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<Vec<ModelLocationInfo>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /locations/default
+pub struct SetDefaultLocationRequest {
+    pub r#body: str,
+}
+
+pub fn prepare_set_default_location(input: SetDefaultLocationRequest) -> Request {
+    let path = "/locations/default"
+    let body = std.json.encode(input.r#body)
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum SetDefaultLocationError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// s2 locations.setDefaultLocation (PUT /locations/default)
+pub fn r#set_default_location(client: Client, input: SetDefaultLocationRequest) -> ModelLocationInfo
+    needs { Transport } fails { SetDefaultLocationError } {
+    let req = prepare_set_default_location(input)
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelLocationInfo>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

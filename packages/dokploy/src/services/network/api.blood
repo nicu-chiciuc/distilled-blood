@@ -1,0 +1,514 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace dokploy.network
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCreateNetworkRequestDriver {
+    Bridge,
+    Overlay,
+    Unknown(str),
+}
+
+pub fn ModelCreateNetworkRequestDriver.wire(value: ModelCreateNetworkRequestDriver) -> str {
+    match value {
+        .Bridge => "bridge",
+        .Overlay => "overlay",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCreateNetworkRequestDriver {
+    fn to_json(value: ModelCreateNetworkRequestDriver, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateNetworkRequestDriver fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCreateNetworkRequestDriver fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateNetworkRequestDriver", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateNetworkRequestDriver fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "bridge" => .Bridge,
+            "overlay" => .Overlay,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelCreateNetworkRequestIpam {
+    pub r#driver: Option<str> = .None,
+    pub r#config: Option<Vec<ModelCreateNetworkRequestIpamConfigItem>> = .None,
+}
+
+impl std.Json for ModelCreateNetworkRequestIpam {
+    fn absent() -> ModelCreateNetworkRequestIpam fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateNetworkRequestIpam", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateNetworkRequestIpam fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateNetworkRequestIpam fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateNetworkRequestIpam {
+            r#driver: json_optional<str>(bytes, offsets, depth, "driver")?,
+            r#config: json_optional<Vec<ModelCreateNetworkRequestIpamConfigItem>>(bytes, offsets, depth, "config")?,
+        }
+    }
+    fn to_json(v: ModelCreateNetworkRequestIpam, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#driver, "driver", mut out, mut at, mut comma)
+        json_write_some(v.r#config, "config", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCreateNetworkRequestIpamConfigItem {
+    pub r#subnet: Option<str> = .None,
+    pub r#gateway: Option<str> = .None,
+    pub r#ip_range: Option<str> = .None,
+}
+
+impl std.Json for ModelCreateNetworkRequestIpamConfigItem {
+    fn absent() -> ModelCreateNetworkRequestIpamConfigItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateNetworkRequestIpamConfigItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateNetworkRequestIpamConfigItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateNetworkRequestIpamConfigItem fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateNetworkRequestIpamConfigItem {
+            r#subnet: json_optional<str>(bytes, offsets, depth, "subnet")?,
+            r#gateway: json_optional<str>(bytes, offsets, depth, "gateway")?,
+            r#ip_range: json_optional<str>(bytes, offsets, depth, "ipRange")?,
+        }
+    }
+    fn to_json(v: ModelCreateNetworkRequestIpamConfigItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#subnet, "subnet", mut out, mut at, mut comma)
+        json_write_some(v.r#gateway, "gateway", mut out, mut at, mut comma)
+        json_write_some(v.r#ip_range, "ipRange", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /network.create
+pub struct CreateNetworkRequest {
+    pub r#name: str,
+    pub r#driver: Option<ModelCreateNetworkRequestDriver> = .None,
+    pub r#internal: Option<bool> = .None,
+    pub r#attachable: Option<bool> = .None,
+    pub r#enable_i_pv4: Option<bool> = .None,
+    pub r#enable_i_pv6: Option<bool> = .None,
+    pub r#mtu: Option<Option<i32>> = .None,
+    pub r#ipam: Option<Option<ModelCreateNetworkRequestIpam>> = .None,
+    pub r#server_id: Option<Option<str>> = .None,
+}
+
+pub fn prepare_create_network(input: CreateNetworkRequest) -> Request {
+    let path = "/network.create"
+    let body = "{"
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    if input.r#driver is .Some(v) { add_member(mut body, "driver", std.json.encode(v)) }
+    if input.r#internal is .Some(v) { add_member(mut body, "internal", std.json.encode(v)) }
+    if input.r#attachable is .Some(v) { add_member(mut body, "attachable", std.json.encode(v)) }
+    if input.r#enable_i_pv4 is .Some(v) { add_member(mut body, "enableIPv4", std.json.encode(v)) }
+    if input.r#enable_i_pv6 is .Some(v) { add_member(mut body, "enableIPv6", std.json.encode(v)) }
+    if input.r#mtu is .Some(v) { add_member(mut body, "mtu", std.json.encode(v)) }
+    if input.r#ipam is .Some(v) { add_member(mut body, "ipam", std.json.encode(v)) }
+    if input.r#server_id is .Some(v) { add_member(mut body, "serverId", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateNetworkError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy network.createNetwork (POST /network.create)
+pub fn r#create_network(client: Client, input: CreateNetworkRequest) -> std.json.Value
+    needs { Transport } fails { CreateNetworkError } {
+    let req = prepare_create_network(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /network.remove
+pub struct DeleteNetworkRequest {
+    pub r#network_id: str,
+}
+
+pub fn prepare_delete_network(input: DeleteNetworkRequest) -> Request {
+    let path = "/network.remove"
+    let body = "{"
+    add_member(mut body, "networkId", std.json.encode(input.r#network_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteNetworkError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy network.deleteNetwork (POST /network.remove)
+pub fn r#delete_network(client: Client, input: DeleteNetworkRequest) -> std.json.Value
+    needs { Transport } fails { DeleteNetworkError } {
+    let req = prepare_delete_network(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /network.one
+pub struct GetNetworkRequest {
+    pub r#network_id: str,
+}
+
+pub fn prepare_get_network(input: GetNetworkRequest) -> Request {
+    let path = "/network.one"
+    append_query_param(mut path, "networkId", input.r#network_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetNetworkError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy network.getNetwork (GET /network.one)
+pub fn r#get_network(client: Client, input: GetNetworkRequest) -> std.json.Value
+    needs { Transport } fails { GetNetworkError } {
+    let req = prepare_get_network(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /network.networksToSync
+pub struct GetNetworksToSyncRequest {
+    pub r#server_id: Option<str> = .None,
+}
+
+pub fn prepare_get_networks_to_sync(input: GetNetworksToSyncRequest) -> Request {
+    let path = "/network.networksToSync"
+    if input.r#server_id is .Some(v) { append_query_param(mut path, "serverId", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetNetworksToSyncError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy network.getNetworksToSync (GET /network.networksToSync)
+pub fn r#get_networks_to_sync(client: Client, input: GetNetworksToSyncRequest) -> std.json.Value
+    needs { Transport } fails { GetNetworksToSyncError } {
+    let req = prepare_get_networks_to_sync(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /network.import
+pub struct ImportNetworkRequest {
+    pub r#server_id: Option<str> = .None,
+    pub r#names: Vec<str>,
+}
+
+pub fn prepare_import_network(input: ImportNetworkRequest) -> Request {
+    let path = "/network.import"
+    let body = "{"
+    if input.r#server_id is .Some(v) { add_member(mut body, "serverId", std.json.encode(v)) }
+    add_member(mut body, "names", std.json.encode(input.r#names))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ImportNetworkError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy network.importNetwork (POST /network.import)
+pub fn r#import_network(client: Client, input: ImportNetworkRequest) -> std.json.Value
+    needs { Transport } fails { ImportNetworkError } {
+    let req = prepare_import_network(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /network.inspect
+pub struct InspectNetworkRequest {
+    pub r#network_id: str,
+}
+
+pub fn prepare_inspect_network(input: InspectNetworkRequest) -> Request {
+    let path = "/network.inspect"
+    append_query_param(mut path, "networkId", input.r#network_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum InspectNetworkError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy network.inspectNetwork (GET /network.inspect)
+pub fn r#inspect_network(client: Client, input: InspectNetworkRequest) -> std.json.Value
+    needs { Transport } fails { InspectNetworkError } {
+    let req = prepare_inspect_network(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /network.all
+pub struct ListNetworksRequest {
+    pub r#server_id: Option<str> = .None,
+}
+
+pub fn prepare_list_networks(input: ListNetworksRequest) -> Request {
+    let path = "/network.all"
+    if input.r#server_id is .Some(v) { append_query_param(mut path, "serverId", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListNetworksError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy network.listNetworks (GET /network.all)
+pub fn r#list_networks(client: Client, input: ListNetworksRequest) -> std.json.Value
+    needs { Transport } fails { ListNetworksError } {
+    let req = prepare_list_networks(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /network.recreate
+pub struct RecreateNetworkRequest {
+    pub r#network_id: str,
+}
+
+pub fn prepare_recreate_network(input: RecreateNetworkRequest) -> Request {
+    let path = "/network.recreate"
+    let body = "{"
+    add_member(mut body, "networkId", std.json.encode(input.r#network_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum RecreateNetworkError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy network.recreateNetwork (POST /network.recreate)
+pub fn r#recreate_network(client: Client, input: RecreateNetworkRequest) -> std.json.Value
+    needs { Transport } fails { RecreateNetworkError } {
+    let req = prepare_recreate_network(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /network.resync
+pub struct ResyncNetworkRequest {
+    pub r#network_id: str,
+}
+
+pub fn prepare_resync_network(input: ResyncNetworkRequest) -> Request {
+    let path = "/network.resync"
+    let body = "{"
+    add_member(mut body, "networkId", std.json.encode(input.r#network_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ResyncNetworkError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy network.resyncNetwork (POST /network.resync)
+pub fn r#resync_network(client: Client, input: ResyncNetworkRequest) -> std.json.Value
+    needs { Transport } fails { ResyncNetworkError } {
+    let req = prepare_resync_network(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

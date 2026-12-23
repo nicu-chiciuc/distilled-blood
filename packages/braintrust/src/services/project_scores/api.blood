@@ -1,0 +1,1312 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace braintrust.project_scores
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelProjectScoreType {
+    Slider,
+    Categorical,
+    Weighted,
+    Minimum,
+    Maximum,
+    Online,
+    FreeForm,
+    Unknown(str),
+}
+
+pub fn ModelProjectScoreType.wire(value: ModelProjectScoreType) -> str {
+    match value {
+        .Slider => "slider",
+        .Categorical => "categorical",
+        .Weighted => "weighted",
+        .Minimum => "minimum",
+        .Maximum => "maximum",
+        .Online => "online",
+        .FreeForm => "free-form",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelProjectScoreType {
+    fn to_json(value: ModelProjectScoreType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelProjectScoreType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelProjectScoreType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelProjectScoreType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelProjectScoreType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "slider" => .Slider,
+            "categorical" => .Categorical,
+            "weighted" => .Weighted,
+            "minimum" => .Minimum,
+            "maximum" => .Maximum,
+            "online" => .Online,
+            "free-form" => .FreeForm,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelProjectScoreCategories {
+    Case0(Vec<ModelProjectScoreCategory>),
+    Case1(Map<str, f64>),
+    Case2(Vec<str>),
+}
+
+impl std.Json for ModelProjectScoreCategories {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelProjectScoreCategories", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Case0(v) => std.Json.to_json(v, mut out, mut at),
+            .Case1(v) => std.Json.to_json(v, mut out, mut at),
+            .Case2(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelProjectScoreCategories>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Array {
+            let chosen_0: Option<ModelProjectScoreCategories> = .None
+            if (try c.decode<Vec<ModelProjectScoreCategory>>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelProjectScoreCategories", found: .Other } }
+                chosen_0 = .Some(.Case0(move v))
+            }
+            if (try c.decode<Vec<str>>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelProjectScoreCategories", found: .Other } }
+                chosen_0 = .Some(.Case2(move v))
+            }
+            if move chosen_0 is .Some(v) { at = end; return move v }
+        }
+        if kind is .Object {
+            return .Case1(std.Json.from_json_at<Map<str, f64>>(bytes, mut at, depth)?)
+        }
+        fail std.json.Bad { at, expected: "ModelProjectScoreCategories", found: .Other }
+    }
+}
+
+pub struct ModelProjectScoreCategory {
+    pub r#name: str,
+    pub r#value: f64,
+}
+
+impl std.Json for ModelProjectScoreCategory {
+    fn absent() -> ModelProjectScoreCategory fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelProjectScoreCategory", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelProjectScoreCategory fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelProjectScoreCategory fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelProjectScoreCategory {
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#value: json_required<f64>(bytes, offsets, depth, "value", start)?,
+        }
+    }
+    fn to_json(v: ModelProjectScoreCategory, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#value, "value", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelProjectScoreConfig {
+    pub r#multi_select: Option<Option<bool>> = .None,
+    pub r#destination: Option<Option<str>> = .None,
+    pub r#visibility: Option<Option<ModelProjectScoreConfigVisibility>> = .None,
+    pub r#online: Option<Option<ModelOnlineScoreConfig>> = .None,
+    pub r#condition: Option<Option<ModelProjectScoreCondition>> = .None,
+    pub r#object_types: Option<Option<Vec<ModelProjectScoreConfigObjectTypesItem>>> = .None,
+}
+
+impl std.Json for ModelProjectScoreConfig {
+    fn absent() -> ModelProjectScoreConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelProjectScoreConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelProjectScoreConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelProjectScoreConfig fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelProjectScoreConfig {
+            r#multi_select: json_present<Option<bool>>(bytes, offsets, depth, "multi_select")?,
+            r#destination: json_present<Option<str>>(bytes, offsets, depth, "destination")?,
+            r#visibility: json_present<Option<ModelProjectScoreConfigVisibility>>(bytes, offsets, depth, "visibility")?,
+            r#online: json_present<Option<ModelOnlineScoreConfig>>(bytes, offsets, depth, "online")?,
+            r#condition: json_present<Option<ModelProjectScoreCondition>>(bytes, offsets, depth, "condition")?,
+            r#object_types: json_present<Option<Vec<ModelProjectScoreConfigObjectTypesItem>>>(bytes, offsets, depth, "object_types")?,
+        }
+    }
+    fn to_json(v: ModelProjectScoreConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#multi_select, "multi_select", mut out, mut at, mut comma)
+        json_write_some(v.r#destination, "destination", mut out, mut at, mut comma)
+        json_write_some(v.r#visibility, "visibility", mut out, mut at, mut comma)
+        json_write_some(v.r#online, "online", mut out, mut at, mut comma)
+        json_write_some(v.r#condition, "condition", mut out, mut at, mut comma)
+        json_write_some(v.r#object_types, "object_types", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelProjectScoreConfigVisibility {
+    pub r#users: Option<Option<Vec<str>>> = .None,
+    pub r#groups: Option<Option<Vec<str>>> = .None,
+}
+
+impl std.Json for ModelProjectScoreConfigVisibility {
+    fn absent() -> ModelProjectScoreConfigVisibility fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelProjectScoreConfigVisibility", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelProjectScoreConfigVisibility fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelProjectScoreConfigVisibility fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelProjectScoreConfigVisibility {
+            r#users: json_present<Option<Vec<str>>>(bytes, offsets, depth, "users")?,
+            r#groups: json_present<Option<Vec<str>>>(bytes, offsets, depth, "groups")?,
+        }
+    }
+    fn to_json(v: ModelProjectScoreConfigVisibility, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#users, "users", mut out, mut at, mut comma)
+        json_write_some(v.r#groups, "groups", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelOnlineScoreConfig {
+    pub r#status: Option<ModelAutomationStatus> = .None,
+    pub r#service_tier: Option<ModelOnlineScoreConfigServiceTier> = .None,
+    pub r#sampling_rate: f64,
+    pub r#scorers: Vec<ModelOnlineScoreConfigScorersItem>,
+    pub r#btql_filter: Option<Option<str>> = .None,
+    pub r#apply_to_root_span: Option<Option<bool>> = .None,
+    pub r#apply_to_span_names: Option<Option<Vec<str>>> = .None,
+    pub r#skip_logging: Option<Option<bool>> = .None,
+    pub r#scope: Option<Option<ModelOnlineScoreConfigScope>> = .None,
+}
+
+impl std.Json for ModelOnlineScoreConfig {
+    fn absent() -> ModelOnlineScoreConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelOnlineScoreConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelOnlineScoreConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelOnlineScoreConfig fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelOnlineScoreConfig {
+            r#status: json_optional<ModelAutomationStatus>(bytes, offsets, depth, "status")?,
+            r#service_tier: json_optional<ModelOnlineScoreConfigServiceTier>(bytes, offsets, depth, "service_tier")?,
+            r#sampling_rate: json_required<f64>(bytes, offsets, depth, "sampling_rate", start)?,
+            r#scorers: json_required<Vec<ModelOnlineScoreConfigScorersItem>>(bytes, offsets, depth, "scorers", start)?,
+            r#btql_filter: json_present<Option<str>>(bytes, offsets, depth, "btql_filter")?,
+            r#apply_to_root_span: json_present<Option<bool>>(bytes, offsets, depth, "apply_to_root_span")?,
+            r#apply_to_span_names: json_present<Option<Vec<str>>>(bytes, offsets, depth, "apply_to_span_names")?,
+            r#skip_logging: json_present<Option<bool>>(bytes, offsets, depth, "skip_logging")?,
+            r#scope: json_present<Option<ModelOnlineScoreConfigScope>>(bytes, offsets, depth, "scope")?,
+        }
+    }
+    fn to_json(v: ModelOnlineScoreConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#service_tier, "service_tier", mut out, mut at, mut comma)
+        json_write(v.r#sampling_rate, "sampling_rate", mut out, mut at, mut comma)
+        json_write(v.r#scorers, "scorers", mut out, mut at, mut comma)
+        json_write_some(v.r#btql_filter, "btql_filter", mut out, mut at, mut comma)
+        json_write_some(v.r#apply_to_root_span, "apply_to_root_span", mut out, mut at, mut comma)
+        json_write_some(v.r#apply_to_span_names, "apply_to_span_names", mut out, mut at, mut comma)
+        json_write_some(v.r#skip_logging, "skip_logging", mut out, mut at, mut comma)
+        json_write_some(v.r#scope, "scope", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelAutomationStatus {
+    Active,
+    Paused,
+    Unknown(str),
+}
+
+pub fn ModelAutomationStatus.wire(value: ModelAutomationStatus) -> str {
+    match value {
+        .Active => "active",
+        .Paused => "paused",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelAutomationStatus {
+    fn to_json(value: ModelAutomationStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelAutomationStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelAutomationStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAutomationStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelAutomationStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "active" => .Active,
+            "paused" => .Paused,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelOnlineScoreConfigServiceTier {
+    Standard,
+    Flex,
+    Unknown(str),
+}
+
+pub fn ModelOnlineScoreConfigServiceTier.wire(value: ModelOnlineScoreConfigServiceTier) -> str {
+    match value {
+        .Standard => "standard",
+        .Flex => "flex",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelOnlineScoreConfigServiceTier {
+    fn to_json(value: ModelOnlineScoreConfigServiceTier, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelOnlineScoreConfigServiceTier fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelOnlineScoreConfigServiceTier fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelOnlineScoreConfigServiceTier", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelOnlineScoreConfigServiceTier fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "standard" => .Standard,
+            "flex" => .Flex,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelOnlineScoreConfigScorersItem {
+    pub r#type: Option<ModelOnlineScoreConfigScorersItemType> = .None,
+    pub r#id: Option<str> = .None,
+    pub r#version: Option<str> = .None,
+    pub r#name: Option<str> = .None,
+    pub r#function_type: Option<ModelFunctionTypeEnum> = .None,
+}
+
+impl std.Json for ModelOnlineScoreConfigScorersItem {
+    fn absent() -> ModelOnlineScoreConfigScorersItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelOnlineScoreConfigScorersItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelOnlineScoreConfigScorersItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelOnlineScoreConfigScorersItem fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelOnlineScoreConfigScorersItem {
+            r#type: json_optional<ModelOnlineScoreConfigScorersItemType>(bytes, offsets, depth, "type")?,
+            r#id: json_optional<str>(bytes, offsets, depth, "id")?,
+            r#version: json_optional<str>(bytes, offsets, depth, "version")?,
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#function_type: json_optional<ModelFunctionTypeEnum>(bytes, offsets, depth, "function_type")?,
+        }
+    }
+    fn to_json(v: ModelOnlineScoreConfigScorersItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#type, "type", mut out, mut at, mut comma)
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#version, "version", mut out, mut at, mut comma)
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#function_type, "function_type", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelOnlineScoreConfigScorersItemType {
+    Function,
+    Unknown(str),
+}
+
+pub fn ModelOnlineScoreConfigScorersItemType.wire(value: ModelOnlineScoreConfigScorersItemType) -> str {
+    match value {
+        .Function => "function",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelOnlineScoreConfigScorersItemType {
+    fn to_json(value: ModelOnlineScoreConfigScorersItemType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelOnlineScoreConfigScorersItemType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelOnlineScoreConfigScorersItemType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelOnlineScoreConfigScorersItemType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelOnlineScoreConfigScorersItemType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "function" => .Function,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelFunctionTypeEnum {
+    Llm,
+    Scorer,
+    Task,
+    Tool,
+    CustomView,
+    Preprocessor,
+    Facet,
+    Classifier,
+    Tag,
+    Parameters,
+    Sandbox,
+    Unknown(str),
+}
+
+pub fn ModelFunctionTypeEnum.wire(value: ModelFunctionTypeEnum) -> str {
+    match value {
+        .Llm => "llm",
+        .Scorer => "scorer",
+        .Task => "task",
+        .Tool => "tool",
+        .CustomView => "custom_view",
+        .Preprocessor => "preprocessor",
+        .Facet => "facet",
+        .Classifier => "classifier",
+        .Tag => "tag",
+        .Parameters => "parameters",
+        .Sandbox => "sandbox",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelFunctionTypeEnum {
+    fn to_json(value: ModelFunctionTypeEnum, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelFunctionTypeEnum fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelFunctionTypeEnum fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelFunctionTypeEnum", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelFunctionTypeEnum fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "llm" => .Llm,
+            "scorer" => .Scorer,
+            "task" => .Task,
+            "tool" => .Tool,
+            "custom_view" => .CustomView,
+            "preprocessor" => .Preprocessor,
+            "facet" => .Facet,
+            "classifier" => .Classifier,
+            "tag" => .Tag,
+            "parameters" => .Parameters,
+            "sandbox" => .Sandbox,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelOnlineScoreConfigScope {
+    SpanScope(ModelSpanScope),
+    TraceScope(ModelTraceScope),
+    GroupScope(ModelGroupScope),
+}
+
+impl std.Json for ModelOnlineScoreConfigScope {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelOnlineScoreConfigScope", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .SpanScope(v) => std.Json.to_json(v, mut out, mut at),
+            .TraceScope(v) => std.Json.to_json(v, mut out, mut at),
+            .GroupScope(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelOnlineScoreConfigScope>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let tag = c.field("type")?.as_str()?
+            if tag == "span" { return .SpanScope(std.Json.from_json_at<ModelSpanScope>(bytes, mut at, depth)?) }
+            if tag == "trace" { return .TraceScope(std.Json.from_json_at<ModelTraceScope>(bytes, mut at, depth)?) }
+            if tag == "group" { return .GroupScope(std.Json.from_json_at<ModelGroupScope>(bytes, mut at, depth)?) }
+        }
+        fail std.json.Bad { at, expected: "ModelOnlineScoreConfigScope", found: .Other }
+    }
+}
+
+pub struct ModelSpanScope {
+    pub r#type: ModelSpanScopeType,
+}
+
+impl std.Json for ModelSpanScope {
+    fn absent() -> ModelSpanScope fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSpanScope", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSpanScope fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSpanScope fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSpanScope {
+            r#type: json_required<ModelSpanScopeType>(bytes, offsets, depth, "type", start)?,
+        }
+    }
+    fn to_json(v: ModelSpanScope, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelSpanScopeType {
+    Span,
+}
+
+pub fn ModelSpanScopeType.wire(value: ModelSpanScopeType) -> str {
+    match value {
+        .Span => "span",
+    }
+}
+
+impl std.Json for ModelSpanScopeType {
+    fn to_json(value: ModelSpanScopeType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSpanScopeType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelSpanScopeType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSpanScopeType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSpanScopeType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "span" => .Span,
+            _ => fail std.json.Bad { at: start, expected: "ModelSpanScopeType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelTraceScope {
+    pub r#type: ModelTraceScopeType,
+    pub r#idle_seconds: Option<f64> = .None,
+}
+
+impl std.Json for ModelTraceScope {
+    fn absent() -> ModelTraceScope fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTraceScope", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTraceScope fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTraceScope fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTraceScope {
+            r#type: json_required<ModelTraceScopeType>(bytes, offsets, depth, "type", start)?,
+            r#idle_seconds: json_optional<f64>(bytes, offsets, depth, "idle_seconds")?,
+        }
+    }
+    fn to_json(v: ModelTraceScope, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write_some(v.r#idle_seconds, "idle_seconds", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelTraceScopeType {
+    Trace,
+}
+
+pub fn ModelTraceScopeType.wire(value: ModelTraceScopeType) -> str {
+    match value {
+        .Trace => "trace",
+    }
+}
+
+impl std.Json for ModelTraceScopeType {
+    fn to_json(value: ModelTraceScopeType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTraceScopeType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelTraceScopeType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTraceScopeType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTraceScopeType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "trace" => .Trace,
+            _ => fail std.json.Bad { at: start, expected: "ModelTraceScopeType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelGroupScope {
+    pub r#type: ModelGroupScopeType,
+    pub r#group_by: str,
+    pub r#interval_seconds: Option<f64> = .None,
+    pub r#max_traces: Option<i32> = .None,
+    pub r#placement: ModelGroupScopePlacement,
+    pub r#idle_seconds: Option<f64> = .None,
+}
+
+impl std.Json for ModelGroupScope {
+    fn absent() -> ModelGroupScope fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGroupScope", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGroupScope fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGroupScope fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGroupScope {
+            r#type: json_required<ModelGroupScopeType>(bytes, offsets, depth, "type", start)?,
+            r#group_by: json_required<str>(bytes, offsets, depth, "group_by", start)?,
+            r#interval_seconds: json_optional<f64>(bytes, offsets, depth, "interval_seconds")?,
+            r#max_traces: json_optional<i32>(bytes, offsets, depth, "max_traces")?,
+            r#placement: json_required<ModelGroupScopePlacement>(bytes, offsets, depth, "placement", start)?,
+            r#idle_seconds: json_optional<f64>(bytes, offsets, depth, "idle_seconds")?,
+        }
+    }
+    fn to_json(v: ModelGroupScope, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#group_by, "group_by", mut out, mut at, mut comma)
+        json_write_some(v.r#interval_seconds, "interval_seconds", mut out, mut at, mut comma)
+        json_write_some(v.r#max_traces, "max_traces", mut out, mut at, mut comma)
+        json_write(v.r#placement, "placement", mut out, mut at, mut comma)
+        json_write_some(v.r#idle_seconds, "idle_seconds", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelGroupScopeType {
+    Group,
+}
+
+pub fn ModelGroupScopeType.wire(value: ModelGroupScopeType) -> str {
+    match value {
+        .Group => "group",
+    }
+}
+
+impl std.Json for ModelGroupScopeType {
+    fn to_json(value: ModelGroupScopeType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGroupScopeType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelGroupScopeType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGroupScopeType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGroupScopeType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "group" => .Group,
+            _ => fail std.json.Bad { at: start, expected: "ModelGroupScopeType", found: .Str },
+        }
+    }
+}
+
+pub enum ModelGroupScopePlacement {
+    First,
+    Each,
+    Unknown(str),
+}
+
+pub fn ModelGroupScopePlacement.wire(value: ModelGroupScopePlacement) -> str {
+    match value {
+        .First => "first",
+        .Each => "each",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelGroupScopePlacement {
+    fn to_json(value: ModelGroupScopePlacement, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGroupScopePlacement fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelGroupScopePlacement fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGroupScopePlacement", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGroupScopePlacement fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "first" => .First,
+            "each" => .Each,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelProjectScoreCondition {
+    pub r#when: ModelProjectScoreConditionWhen,
+    pub r#behavior: Option<ModelProjectScoreConditionBehavior> = .None,
+}
+
+impl std.Json for ModelProjectScoreCondition {
+    fn absent() -> ModelProjectScoreCondition fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelProjectScoreCondition", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelProjectScoreCondition fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelProjectScoreCondition fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelProjectScoreCondition {
+            r#when: json_required<ModelProjectScoreConditionWhen>(bytes, offsets, depth, "when", start)?,
+            r#behavior: json_optional<ModelProjectScoreConditionBehavior>(bytes, offsets, depth, "behavior")?,
+        }
+    }
+    fn to_json(v: ModelProjectScoreCondition, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#when, "when", mut out, mut at, mut comma)
+        json_write_some(v.r#behavior, "behavior", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelProjectScoreConditionWhen {
+    pub r#clauses: Option<Option<Vec<str>>> = .None,
+    pub r#subspan_clauses: Option<Option<Vec<str>>> = .None,
+    pub r#trace_clauses: Option<Option<Vec<str>>> = .None,
+}
+
+impl std.Json for ModelProjectScoreConditionWhen {
+    fn absent() -> ModelProjectScoreConditionWhen fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelProjectScoreConditionWhen", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelProjectScoreConditionWhen fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelProjectScoreConditionWhen fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelProjectScoreConditionWhen {
+            r#clauses: json_present<Option<Vec<str>>>(bytes, offsets, depth, "clauses")?,
+            r#subspan_clauses: json_present<Option<Vec<str>>>(bytes, offsets, depth, "subspan_clauses")?,
+            r#trace_clauses: json_present<Option<Vec<str>>>(bytes, offsets, depth, "trace_clauses")?,
+        }
+    }
+    fn to_json(v: ModelProjectScoreConditionWhen, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#clauses, "clauses", mut out, mut at, mut comma)
+        json_write_some(v.r#subspan_clauses, "subspan_clauses", mut out, mut at, mut comma)
+        json_write_some(v.r#trace_clauses, "trace_clauses", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelProjectScoreConditionBehavior {
+    Hidden,
+    Unknown(str),
+}
+
+pub fn ModelProjectScoreConditionBehavior.wire(value: ModelProjectScoreConditionBehavior) -> str {
+    match value {
+        .Hidden => "hidden",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelProjectScoreConditionBehavior {
+    fn to_json(value: ModelProjectScoreConditionBehavior, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelProjectScoreConditionBehavior fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelProjectScoreConditionBehavior fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelProjectScoreConditionBehavior", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelProjectScoreConditionBehavior fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "hidden" => .Hidden,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelProjectScoreConfigObjectTypesItem {
+    ProjectLogs,
+    Dataset,
+    Experiment,
+    Unknown(str),
+}
+
+pub fn ModelProjectScoreConfigObjectTypesItem.wire(value: ModelProjectScoreConfigObjectTypesItem) -> str {
+    match value {
+        .ProjectLogs => "project_logs",
+        .Dataset => "dataset",
+        .Experiment => "experiment",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelProjectScoreConfigObjectTypesItem {
+    fn to_json(value: ModelProjectScoreConfigObjectTypesItem, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelProjectScoreConfigObjectTypesItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelProjectScoreConfigObjectTypesItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelProjectScoreConfigObjectTypesItem", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelProjectScoreConfigObjectTypesItem fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "project_logs" => .ProjectLogs,
+            "dataset" => .Dataset,
+            "experiment" => .Experiment,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelProjectScore {
+    pub r#id: str,
+    pub r#project_id: str,
+    pub r#user_id: str,
+    pub r#created: Option<Option<str>> = .None,
+    pub r#name: str,
+    pub r#description: Option<Option<str>> = .None,
+    pub r#score_type: ModelProjectScoreType,
+    pub r#categories: Option<Option<ModelProjectScoreCategories>> = .None,
+    pub r#config: Option<Option<ModelProjectScoreConfig>> = .None,
+    pub r#position: Option<Option<str>> = .None,
+}
+
+impl std.Json for ModelProjectScore {
+    fn absent() -> ModelProjectScore fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelProjectScore", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelProjectScore fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelProjectScore fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelProjectScore {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#project_id: json_required<str>(bytes, offsets, depth, "project_id", start)?,
+            r#user_id: json_required<str>(bytes, offsets, depth, "user_id", start)?,
+            r#created: json_present<Option<str>>(bytes, offsets, depth, "created")?,
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#description: json_present<Option<str>>(bytes, offsets, depth, "description")?,
+            r#score_type: json_required<ModelProjectScoreType>(bytes, offsets, depth, "score_type", start)?,
+            r#categories: json_present<Option<ModelProjectScoreCategories>>(bytes, offsets, depth, "categories")?,
+            r#config: json_present<Option<ModelProjectScoreConfig>>(bytes, offsets, depth, "config")?,
+            r#position: json_present<Option<str>>(bytes, offsets, depth, "position")?,
+        }
+    }
+    fn to_json(v: ModelProjectScore, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write(v.r#project_id, "project_id", mut out, mut at, mut comma)
+        json_write(v.r#user_id, "user_id", mut out, mut at, mut comma)
+        json_write_some(v.r#created, "created", mut out, mut at, mut comma)
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#score_type, "score_type", mut out, mut at, mut comma)
+        json_write_some(v.r#categories, "categories", mut out, mut at, mut comma)
+        json_write_some(v.r#config, "config", mut out, mut at, mut comma)
+        json_write_some(v.r#position, "position", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelIds {
+    Case0(str),
+    Case1(Vec<str>),
+}
+
+impl std.Json for ModelIds {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelIds", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Case0(v) => std.Json.to_json(v, mut out, mut at),
+            .Case1(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelIds>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Str {
+            return .Case0(std.Json.from_json_at<str>(bytes, mut at, depth)?)
+        }
+        if kind is .Array {
+            return .Case1(std.Json.from_json_at<Vec<str>>(bytes, mut at, depth)?)
+        }
+        fail std.json.Bad { at, expected: "ModelIds", found: .Other }
+    }
+}
+
+pub enum ModelGetProjectScoreRequestScoreType {
+    ProjectScoreType(ModelProjectScoreType),
+    Case1(Vec<std.json.Value>),
+}
+
+impl std.Json for ModelGetProjectScoreRequestScoreType {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetProjectScoreRequestScoreType", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .ProjectScoreType(v) => std.Json.to_json(v, mut out, mut at),
+            .Case1(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelGetProjectScoreRequestScoreType>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Str {
+            return .ProjectScoreType(std.Json.from_json_at<ModelProjectScoreType>(bytes, mut at, depth)?)
+        }
+        if kind is .Array {
+            return .Case1(std.Json.from_json_at<Vec<std.json.Value>>(bytes, mut at, depth)?)
+        }
+        fail std.json.Bad { at, expected: "ModelGetProjectScoreRequestScoreType", found: .Other }
+    }
+}
+
+pub struct ModelGetProjectScoreResponse {
+    pub r#objects: Vec<ModelProjectScore>,
+}
+
+impl std.Json for ModelGetProjectScoreResponse {
+    fn absent() -> ModelGetProjectScoreResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetProjectScoreResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetProjectScoreResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetProjectScoreResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetProjectScoreResponse {
+            r#objects: json_required<Vec<ModelProjectScore>>(bytes, offsets, depth, "objects", start)?,
+        }
+    }
+    fn to_json(v: ModelGetProjectScoreResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#objects, "objects", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /v1/project_score
+pub struct CreateProjectScoreRequest {
+    pub r#project_id: str,
+    pub r#name: str,
+    pub r#description: Option<Option<str>> = .None,
+    pub r#score_type: ModelProjectScoreType,
+    pub r#categories: Option<Option<ModelProjectScoreCategories>> = .None,
+    pub r#config: Option<Option<ModelProjectScoreConfig>> = .None,
+}
+
+pub fn prepare_create_project_score(input: CreateProjectScoreRequest) -> Request {
+    let path = "/v1/project_score"
+    let body = "{"
+    add_member(mut body, "project_id", std.json.encode(input.r#project_id))
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    add_member(mut body, "score_type", std.json.encode(input.r#score_type))
+    if input.r#categories is .Some(v) { add_member(mut body, "categories", std.json.encode(v)) }
+    if input.r#config is .Some(v) { add_member(mut body, "config", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateProjectScoreError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// braintrust project_scores.createProjectScore (POST /v1/project_score)
+pub fn r#create_project_score(client: Client, input: CreateProjectScoreRequest) -> ModelProjectScore
+    needs { Transport } fails { CreateProjectScoreError } {
+    let req = prepare_create_project_score(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelProjectScore>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /v1/project_score/{project_score_id}
+pub struct DeleteProjectScoreRequest {
+    pub r#project_score_id: str,
+}
+
+pub fn prepare_delete_project_score(input: DeleteProjectScoreRequest) -> Request fails { TransportError } {
+    let path = "/v1/project_score/{project_score_id}"
+    if input.r#project_score_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_score_id}", escape(input.r#project_score_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteProjectScoreError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// braintrust project_scores.deleteProjectScore (DELETE /v1/project_score/{project_score_id})
+pub fn r#delete_project_score(client: Client, input: DeleteProjectScoreRequest) -> ModelProjectScore
+    needs { Transport } fails { DeleteProjectScoreError } {
+    let req = match (try prepare_delete_project_score(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelProjectScore>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/project_score
+pub struct GetProjectScoreRequest {
+    pub r#limit: Option<i32> = .None,
+    pub r#starting_after: Option<str> = .None,
+    pub r#ending_before: Option<str> = .None,
+    pub r#ids: Option<ModelIds> = .None,
+    pub r#project_score_name: Option<str> = .None,
+    pub r#project_name: Option<str> = .None,
+    pub r#project_id: Option<str> = .None,
+    pub r#org_name: Option<str> = .None,
+    pub r#score_type: Option<ModelGetProjectScoreRequestScoreType> = .None,
+}
+
+pub fn prepare_get_project_score(input: GetProjectScoreRequest) -> Request fails { TransportError } {
+    let path = "/v1/project_score"
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", std.json.encode(v)) }
+    if input.r#starting_after is .Some(v) { append_query_param(mut path, "starting_after", v) }
+    if input.r#ending_before is .Some(v) { append_query_param(mut path, "ending_before", v) }
+    if input.r#ids is .Some(v) { dotted_query(mut path, "ids", std.json.encode(v))? }
+    if input.r#project_score_name is .Some(v) { append_query_param(mut path, "project_score_name", v) }
+    if input.r#project_name is .Some(v) { append_query_param(mut path, "project_name", v) }
+    if input.r#project_id is .Some(v) { append_query_param(mut path, "project_id", v) }
+    if input.r#org_name is .Some(v) { append_query_param(mut path, "org_name", v) }
+    if input.r#score_type is .Some(v) { dotted_query(mut path, "score_type", std.json.encode(v))? }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetProjectScoreError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// braintrust project_scores.getProjectScore (GET /v1/project_score)
+pub fn r#get_project_score(client: Client, input: GetProjectScoreRequest) -> ModelGetProjectScoreResponse
+    needs { Transport } fails { GetProjectScoreError } {
+    let req = match (try prepare_get_project_score(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetProjectScoreResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /v1/project_score/{project_score_id}
+pub struct GetProjectScoreByProjectScoreIdRequest {
+    pub r#project_score_id: str,
+}
+
+pub fn prepare_get_project_score_by_project_score_id(input: GetProjectScoreByProjectScoreIdRequest) -> Request fails { TransportError } {
+    let path = "/v1/project_score/{project_score_id}"
+    if input.r#project_score_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_score_id}", escape(input.r#project_score_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetProjectScoreByProjectScoreIdError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// braintrust project_scores.getProjectScoreByProjectScoreId (GET /v1/project_score/{project_score_id})
+pub fn r#get_project_score_by_project_score_id(client: Client, input: GetProjectScoreByProjectScoreIdRequest) -> ModelProjectScore
+    needs { Transport } fails { GetProjectScoreByProjectScoreIdError } {
+    let req = match (try prepare_get_project_score_by_project_score_id(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelProjectScore>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /v1/project_score
+pub struct PutProjectScoreRequest {
+    pub r#project_id: str,
+    pub r#name: str,
+    pub r#description: Option<Option<str>> = .None,
+    pub r#score_type: ModelProjectScoreType,
+    pub r#categories: Option<Option<ModelProjectScoreCategories>> = .None,
+    pub r#config: Option<Option<ModelProjectScoreConfig>> = .None,
+}
+
+pub fn prepare_put_project_score(input: PutProjectScoreRequest) -> Request {
+    let path = "/v1/project_score"
+    let body = "{"
+    add_member(mut body, "project_id", std.json.encode(input.r#project_id))
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    add_member(mut body, "score_type", std.json.encode(input.r#score_type))
+    if input.r#categories is .Some(v) { add_member(mut body, "categories", std.json.encode(v)) }
+    if input.r#config is .Some(v) { add_member(mut body, "config", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PutProjectScoreError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// braintrust project_scores.putProjectScore (PUT /v1/project_score)
+pub fn r#put_project_score(client: Client, input: PutProjectScoreRequest) -> ModelProjectScore
+    needs { Transport } fails { PutProjectScoreError } {
+    let req = prepare_put_project_score(input)
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelProjectScore>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PATCH /v1/project_score/{project_score_id}
+pub struct UpdateProjectScoreRequest {
+    pub r#project_score_id: str,
+    pub r#name: Option<Option<str>> = .None,
+    pub r#description: Option<Option<str>> = .None,
+    pub r#score_type: Option<Option<ModelProjectScoreType>> = .None,
+    pub r#categories: Option<Option<ModelProjectScoreCategories>> = .None,
+    pub r#config: Option<Option<ModelProjectScoreConfig>> = .None,
+}
+
+pub fn prepare_update_project_score(input: UpdateProjectScoreRequest) -> Request fails { TransportError } {
+    let path = "/v1/project_score/{project_score_id}"
+    if input.r#project_score_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{project_score_id}", escape(input.r#project_score_id))
+    let body = "{"
+    if input.r#name is .Some(v) { add_member(mut body, "name", std.json.encode(v)) }
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    if input.r#score_type is .Some(v) { add_member(mut body, "score_type", std.json.encode(v)) }
+    if input.r#categories is .Some(v) { add_member(mut body, "categories", std.json.encode(v)) }
+    if input.r#config is .Some(v) { add_member(mut body, "config", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateProjectScoreError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// braintrust project_scores.updateProjectScore (PATCH /v1/project_score/{project_score_id})
+pub fn r#update_project_score(client: Client, input: UpdateProjectScoreRequest) -> ModelProjectScore
+    needs { Transport } fails { UpdateProjectScoreError } {
+    let req = match (try prepare_update_project_score(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PATCH", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelProjectScore>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

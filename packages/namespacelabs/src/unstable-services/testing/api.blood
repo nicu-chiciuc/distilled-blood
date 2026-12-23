@@ -1,0 +1,473 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace namespacelabs.unstable.testing
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelTestRunStatus {
+    TestRunStatusUnknown,
+    TestRunStatusInProgress,
+    TestRunStatusCompleted,
+    TestRunStatusFailed,
+    TestRunStatusCancelled,
+    Unknown(str),
+}
+
+pub fn ModelTestRunStatus.wire(value: ModelTestRunStatus) -> str {
+    match value {
+        .TestRunStatusUnknown => "TEST_RUN_STATUS_UNKNOWN",
+        .TestRunStatusInProgress => "TEST_RUN_STATUS_IN_PROGRESS",
+        .TestRunStatusCompleted => "TEST_RUN_STATUS_COMPLETED",
+        .TestRunStatusFailed => "TEST_RUN_STATUS_FAILED",
+        .TestRunStatusCancelled => "TEST_RUN_STATUS_CANCELLED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelTestRunStatus {
+    fn to_json(value: ModelTestRunStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTestRunStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelTestRunStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTestRunStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTestRunStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "TEST_RUN_STATUS_UNKNOWN" => .TestRunStatusUnknown,
+            "TEST_RUN_STATUS_IN_PROGRESS" => .TestRunStatusInProgress,
+            "TEST_RUN_STATUS_COMPLETED" => .TestRunStatusCompleted,
+            "TEST_RUN_STATUS_FAILED" => .TestRunStatusFailed,
+            "TEST_RUN_STATUS_CANCELLED" => .TestRunStatusCancelled,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelTestRunSummary {
+    pub r#total_targets: Option<i32> = .None,
+    pub r#passed_targets: Option<i32> = .None,
+    pub r#failed_targets: Option<i32> = .None,
+    pub r#skipped_targets: Option<i32> = .None,
+    pub r#error_targets: Option<i32> = .None,
+    pub r#total_test_cases: Option<i32> = .None,
+    pub r#passed_test_cases: Option<i32> = .None,
+    pub r#failed_test_cases: Option<i32> = .None,
+    pub r#skipped_test_cases: Option<i32> = .None,
+    pub r#total_duration: Option<str> = .None,
+}
+
+impl std.Json for ModelTestRunSummary {
+    fn absent() -> ModelTestRunSummary fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTestRunSummary", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTestRunSummary fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTestRunSummary fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTestRunSummary {
+            r#total_targets: json_optional<i32>(bytes, offsets, depth, "totalTargets")?,
+            r#passed_targets: json_optional<i32>(bytes, offsets, depth, "passedTargets")?,
+            r#failed_targets: json_optional<i32>(bytes, offsets, depth, "failedTargets")?,
+            r#skipped_targets: json_optional<i32>(bytes, offsets, depth, "skippedTargets")?,
+            r#error_targets: json_optional<i32>(bytes, offsets, depth, "errorTargets")?,
+            r#total_test_cases: json_optional<i32>(bytes, offsets, depth, "totalTestCases")?,
+            r#passed_test_cases: json_optional<i32>(bytes, offsets, depth, "passedTestCases")?,
+            r#failed_test_cases: json_optional<i32>(bytes, offsets, depth, "failedTestCases")?,
+            r#skipped_test_cases: json_optional<i32>(bytes, offsets, depth, "skippedTestCases")?,
+            r#total_duration: json_optional<str>(bytes, offsets, depth, "totalDuration")?,
+        }
+    }
+    fn to_json(v: ModelTestRunSummary, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#total_targets, "totalTargets", mut out, mut at, mut comma)
+        json_write_some(v.r#passed_targets, "passedTargets", mut out, mut at, mut comma)
+        json_write_some(v.r#failed_targets, "failedTargets", mut out, mut at, mut comma)
+        json_write_some(v.r#skipped_targets, "skippedTargets", mut out, mut at, mut comma)
+        json_write_some(v.r#error_targets, "errorTargets", mut out, mut at, mut comma)
+        json_write_some(v.r#total_test_cases, "totalTestCases", mut out, mut at, mut comma)
+        json_write_some(v.r#passed_test_cases, "passedTestCases", mut out, mut at, mut comma)
+        json_write_some(v.r#failed_test_cases, "failedTestCases", mut out, mut at, mut comma)
+        json_write_some(v.r#skipped_test_cases, "skippedTestCases", mut out, mut at, mut comma)
+        json_write_some(v.r#total_duration, "totalDuration", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCompleteTestRunResponse {
+}
+
+impl std.Json for ModelCompleteTestRunResponse {
+    fn absent() -> ModelCompleteTestRunResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCompleteTestRunResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCompleteTestRunResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCompleteTestRunResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelCompleteTestRunResponse {
+        }
+    }
+    fn to_json(v: ModelCompleteTestRunResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelLabel {
+    pub r#name: Option<str> = .None,
+    pub r#value: Option<str> = .None,
+}
+
+impl std.Json for ModelLabel {
+    fn absent() -> ModelLabel fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelLabel", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelLabel fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelLabel fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelLabel {
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#value: json_optional<str>(bytes, offsets, depth, "value")?,
+        }
+    }
+    fn to_json(v: ModelLabel, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#value, "value", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTestEnvironment {
+    pub r#platform: Option<str> = .None,
+    pub r#runtime_version: Option<str> = .None,
+    pub r#properties: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelTestEnvironment {
+    fn absent() -> ModelTestEnvironment fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTestEnvironment", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTestEnvironment fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTestEnvironment fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTestEnvironment {
+            r#platform: json_optional<str>(bytes, offsets, depth, "platform")?,
+            r#runtime_version: json_optional<str>(bytes, offsets, depth, "runtimeVersion")?,
+            r#properties: json_optional<Map<str, str>>(bytes, offsets, depth, "properties")?,
+        }
+    }
+    fn to_json(v: ModelTestEnvironment, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#platform, "platform", mut out, mut at, mut comma)
+        json_write_some(v.r#runtime_version, "runtimeVersion", mut out, mut at, mut comma)
+        json_write_some(v.r#properties, "properties", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCreateTestRunResponse {
+    pub r#run_id: Option<str> = .None,
+}
+
+impl std.Json for ModelCreateTestRunResponse {
+    fn absent() -> ModelCreateTestRunResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateTestRunResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateTestRunResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateTestRunResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateTestRunResponse {
+            r#run_id: json_optional<str>(bytes, offsets, depth, "runId")?,
+        }
+    }
+    fn to_json(v: ModelCreateTestRunResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#run_id, "runId", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetTestRunResponse {
+    pub r#run_id: Option<str> = .None,
+    pub r#run_identifier: Option<str> = .None,
+    pub r#status: Option<ModelTestRunStatus> = .None,
+    pub r#created_at: Option<JsonDateTime> = .None,
+    pub r#completed_at: Option<JsonDateTime> = .None,
+    pub r#environment: Option<ModelTestEnvironment> = .None,
+    pub r#summary: Option<ModelTestRunSummary> = .None,
+    pub r#metadata: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelGetTestRunResponse {
+    fn absent() -> ModelGetTestRunResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetTestRunResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetTestRunResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetTestRunResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetTestRunResponse {
+            r#run_id: json_optional<str>(bytes, offsets, depth, "runId")?,
+            r#run_identifier: json_optional<str>(bytes, offsets, depth, "runIdentifier")?,
+            r#status: json_optional<ModelTestRunStatus>(bytes, offsets, depth, "status")?,
+            r#created_at: json_optional<JsonDateTime>(bytes, offsets, depth, "createdAt")?,
+            r#completed_at: json_optional<JsonDateTime>(bytes, offsets, depth, "completedAt")?,
+            r#environment: json_optional<ModelTestEnvironment>(bytes, offsets, depth, "environment")?,
+            r#summary: json_optional<ModelTestRunSummary>(bytes, offsets, depth, "summary")?,
+            r#metadata: json_optional<Map<str, str>>(bytes, offsets, depth, "metadata")?,
+        }
+    }
+    fn to_json(v: ModelGetTestRunResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#run_id, "runId", mut out, mut at, mut comma)
+        json_write_some(v.r#run_identifier, "runIdentifier", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        json_write_some(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#completed_at, "completedAt", mut out, mut at, mut comma)
+        json_write_some(v.r#environment, "environment", mut out, mut at, mut comma)
+        json_write_some(v.r#summary, "summary", mut out, mut at, mut comma)
+        json_write_some(v.r#metadata, "metadata", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /namespace.cloud.testing.v1beta.TestResultsService/CompleteTestRun
+pub struct CompleteTestRunRequest {
+    pub r#run_id: Option<str> = .None,
+    pub r#status: Option<ModelTestRunStatus> = .None,
+    pub r#summary: Option<ModelTestRunSummary> = .None,
+    pub r#completed_at: Option<JsonDateTime> = .None,
+}
+
+pub fn prepare_complete_test_run(input: CompleteTestRunRequest) -> Request {
+    let path = "/namespace.cloud.testing.v1beta.TestResultsService/CompleteTestRun"
+    let body = "{"
+    if input.r#run_id is .Some(v) { add_member(mut body, "runId", std.json.encode(v)) }
+    if input.r#status is .Some(v) { add_member(mut body, "status", std.json.encode(v)) }
+    if input.r#summary is .Some(v) { add_member(mut body, "summary", std.json.encode(v)) }
+    if input.r#completed_at is .Some(v) { add_member(mut body, "completedAt", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CompleteTestRunError { InvalidArgument, FailedPrecondition, Unauthenticated, PermissionDenied, NotFound, AlreadyExists, ResourceExhausted, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// namespacelabs testing.completeTestRun (POST /namespace.cloud.testing.v1beta.TestResultsService/CompleteTestRun)
+pub fn r#complete_test_run(client: Client, input: CompleteTestRunRequest) -> ModelCompleteTestRunResponse
+    needs { Transport } fails { CompleteTestRunError } {
+    let req = prepare_complete_test_run(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if res.status == 400 && fault_matches(fault_text(details, ["/code"]), "invalid_argument", false) { fail .InvalidArgument }
+            if res.status == 400 && fault_matches(fault_text(details, ["/code"]), "failed_precondition", false) { fail .FailedPrecondition }
+            if res.status == 409 && fault_matches(fault_text(details, ["/code"]), "already_exists", false) { fail .AlreadyExists }
+            if res.status == 401 { fail .Unauthenticated }
+            if res.status == 403 { fail .PermissionDenied }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 429 { fail .ResourceExhausted }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelCompleteTestRunResponse>("{}")? } else { std.json.decode<ModelCompleteTestRunResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /namespace.cloud.testing.v1beta.TestResultsService/CreateTestRun
+pub struct CreateTestRunRequest {
+    pub r#run_identifier: Option<str> = .None,
+    pub r#labels: Option<Vec<ModelLabel>> = .None,
+    pub r#environment: Option<ModelTestEnvironment> = .None,
+}
+
+pub fn prepare_create_test_run(input: CreateTestRunRequest) -> Request {
+    let path = "/namespace.cloud.testing.v1beta.TestResultsService/CreateTestRun"
+    let body = "{"
+    if input.r#run_identifier is .Some(v) { add_member(mut body, "runIdentifier", std.json.encode(v)) }
+    if input.r#labels is .Some(v) { add_member(mut body, "labels", std.json.encode(v)) }
+    if input.r#environment is .Some(v) { add_member(mut body, "environment", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateTestRunError { InvalidArgument, FailedPrecondition, Unauthenticated, PermissionDenied, NotFound, AlreadyExists, ResourceExhausted, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// namespacelabs testing.createTestRun (POST /namespace.cloud.testing.v1beta.TestResultsService/CreateTestRun)
+pub fn r#create_test_run(client: Client, input: CreateTestRunRequest) -> ModelCreateTestRunResponse
+    needs { Transport } fails { CreateTestRunError } {
+    let req = prepare_create_test_run(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if res.status == 400 && fault_matches(fault_text(details, ["/code"]), "invalid_argument", false) { fail .InvalidArgument }
+            if res.status == 400 && fault_matches(fault_text(details, ["/code"]), "failed_precondition", false) { fail .FailedPrecondition }
+            if res.status == 409 && fault_matches(fault_text(details, ["/code"]), "already_exists", false) { fail .AlreadyExists }
+            if res.status == 401 { fail .Unauthenticated }
+            if res.status == 403 { fail .PermissionDenied }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 429 { fail .ResourceExhausted }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCreateTestRunResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /namespace.cloud.testing.v1beta.TestResultsService/GetTestRun
+pub struct GetTestRunRequest {
+    pub r#run_id: Option<str> = .None,
+}
+
+pub fn prepare_get_test_run(input: GetTestRunRequest) -> Request {
+    let path = "/namespace.cloud.testing.v1beta.TestResultsService/GetTestRun"
+    let body = "{"
+    if input.r#run_id is .Some(v) { add_member(mut body, "runId", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetTestRunError { InvalidArgument, FailedPrecondition, Unauthenticated, PermissionDenied, NotFound, AlreadyExists, ResourceExhausted, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// namespacelabs testing.getTestRun (POST /namespace.cloud.testing.v1beta.TestResultsService/GetTestRun)
+pub fn r#get_test_run(client: Client, input: GetTestRunRequest) -> ModelGetTestRunResponse
+    needs { Transport } fails { GetTestRunError } {
+    let req = prepare_get_test_run(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if res.status == 400 && fault_matches(fault_text(details, ["/code"]), "invalid_argument", false) { fail .InvalidArgument }
+            if res.status == 400 && fault_matches(fault_text(details, ["/code"]), "failed_precondition", false) { fail .FailedPrecondition }
+            if res.status == 409 && fault_matches(fault_text(details, ["/code"]), "already_exists", false) { fail .AlreadyExists }
+            if res.status == 401 { fail .Unauthenticated }
+            if res.status == 403 { fail .PermissionDenied }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 429 { fail .ResourceExhausted }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetTestRunResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

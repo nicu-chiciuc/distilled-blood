@@ -1,0 +1,694 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace namespacelabs.unstable.artifacts
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelLabel {
+    pub r#name: Option<str> = .None,
+    pub r#value: Option<str> = .None,
+}
+
+impl std.Json for ModelLabel {
+    fn absent() -> ModelLabel fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelLabel", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelLabel fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelLabel fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelLabel {
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#value: json_optional<str>(bytes, offsets, depth, "value")?,
+        }
+    }
+    fn to_json(v: ModelLabel, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#value, "value", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCreateArtifactRequestIfExists {
+    pub r#create_new_version: Option<bool> = .None,
+    pub r#keep_max_versions: Option<i32> = .None,
+}
+
+impl std.Json for ModelCreateArtifactRequestIfExists {
+    fn absent() -> ModelCreateArtifactRequestIfExists fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateArtifactRequestIfExists", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateArtifactRequestIfExists fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateArtifactRequestIfExists fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateArtifactRequestIfExists {
+            r#create_new_version: json_optional<bool>(bytes, offsets, depth, "createNewVersion")?,
+            r#keep_max_versions: json_optional<i32>(bytes, offsets, depth, "keepMaxVersions")?,
+        }
+    }
+    fn to_json(v: ModelCreateArtifactRequestIfExists, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#create_new_version, "createNewVersion", mut out, mut at, mut comma)
+        json_write_some(v.r#keep_max_versions, "keepMaxVersions", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelCreateArtifactResponse {
+    pub r#signed_upload_url: Option<str> = .None,
+    pub r#upload_id: Option<str> = .None,
+    pub r#expires_at: Option<JsonDateTime> = .None,
+}
+
+impl std.Json for ModelCreateArtifactResponse {
+    fn absent() -> ModelCreateArtifactResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateArtifactResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateArtifactResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateArtifactResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelCreateArtifactResponse {
+            r#signed_upload_url: json_optional<str>(bytes, offsets, depth, "signedUploadUrl")?,
+            r#upload_id: json_optional<str>(bytes, offsets, depth, "uploadId")?,
+            r#expires_at: json_optional<JsonDateTime>(bytes, offsets, depth, "expiresAt")?,
+        }
+    }
+    fn to_json(v: ModelCreateArtifactResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#signed_upload_url, "signedUploadUrl", mut out, mut at, mut comma)
+        json_write_some(v.r#upload_id, "uploadId", mut out, mut at, mut comma)
+        json_write_some(v.r#expires_at, "expiresAt", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelExpireArtifactResponse {
+}
+
+impl std.Json for ModelExpireArtifactResponse {
+    fn absent() -> ModelExpireArtifactResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelExpireArtifactResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelExpireArtifactResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelExpireArtifactResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelExpireArtifactResponse {
+        }
+    }
+    fn to_json(v: ModelExpireArtifactResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelExtendArtifactResponse {
+    pub r#expires_at: Option<JsonDateTime> = .None,
+}
+
+impl std.Json for ModelExtendArtifactResponse {
+    fn absent() -> ModelExtendArtifactResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelExtendArtifactResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelExtendArtifactResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelExtendArtifactResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelExtendArtifactResponse {
+            r#expires_at: json_optional<JsonDateTime>(bytes, offsets, depth, "expiresAt")?,
+        }
+    }
+    fn to_json(v: ModelExtendArtifactResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#expires_at, "expiresAt", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelFinalizeArtifactResponse {
+    pub r#description: Option<ModelArtifact> = .None,
+}
+
+impl std.Json for ModelFinalizeArtifactResponse {
+    fn absent() -> ModelFinalizeArtifactResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelFinalizeArtifactResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelFinalizeArtifactResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelFinalizeArtifactResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelFinalizeArtifactResponse {
+            r#description: json_optional<ModelArtifact>(bytes, offsets, depth, "description")?,
+        }
+    }
+    fn to_json(v: ModelFinalizeArtifactResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelArtifact {
+    pub r#id: Option<str> = .None,
+    pub r#path: Option<str> = .None,
+    pub r#namespace: Option<str> = .None,
+    pub r#created_at: Option<JsonDateTime> = .None,
+    pub r#expires_at: Option<JsonDateTime> = .None,
+    pub r#labels: Option<Vec<ModelLabel>> = .None,
+    pub r#size: Option<str> = .None,
+    pub r#web_url: Option<str> = .None,
+    pub r#status: Option<ModelArtifactStatus> = .None,
+}
+
+impl std.Json for ModelArtifact {
+    fn absent() -> ModelArtifact fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelArtifact", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelArtifact fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelArtifact fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelArtifact {
+            r#id: json_optional<str>(bytes, offsets, depth, "id")?,
+            r#path: json_optional<str>(bytes, offsets, depth, "path")?,
+            r#namespace: json_optional<str>(bytes, offsets, depth, "namespace")?,
+            r#created_at: json_optional<JsonDateTime>(bytes, offsets, depth, "createdAt")?,
+            r#expires_at: json_optional<JsonDateTime>(bytes, offsets, depth, "expiresAt")?,
+            r#labels: json_optional<Vec<ModelLabel>>(bytes, offsets, depth, "labels")?,
+            r#size: json_optional<str>(bytes, offsets, depth, "size")?,
+            r#web_url: json_optional<str>(bytes, offsets, depth, "webUrl")?,
+            r#status: json_optional<ModelArtifactStatus>(bytes, offsets, depth, "status")?,
+        }
+    }
+    fn to_json(v: ModelArtifact, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#path, "path", mut out, mut at, mut comma)
+        json_write_some(v.r#namespace, "namespace", mut out, mut at, mut comma)
+        json_write_some(v.r#created_at, "createdAt", mut out, mut at, mut comma)
+        json_write_some(v.r#expires_at, "expiresAt", mut out, mut at, mut comma)
+        json_write_some(v.r#labels, "labels", mut out, mut at, mut comma)
+        json_write_some(v.r#size, "size", mut out, mut at, mut comma)
+        json_write_some(v.r#web_url, "webUrl", mut out, mut at, mut comma)
+        json_write_some(v.r#status, "status", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelArtifactStatus {
+    StateUnknown,
+    Live,
+    Expired,
+    Unknown(str),
+}
+
+pub fn ModelArtifactStatus.wire(value: ModelArtifactStatus) -> str {
+    match value {
+        .StateUnknown => "STATE_UNKNOWN",
+        .Live => "LIVE",
+        .Expired => "EXPIRED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelArtifactStatus {
+    fn to_json(value: ModelArtifactStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelArtifactStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelArtifactStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelArtifactStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelArtifactStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "STATE_UNKNOWN" => .StateUnknown,
+            "LIVE" => .Live,
+            "EXPIRED" => .Expired,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelListNamespacesResponse {
+    pub r#namespaces: Option<Vec<ModelNamespace>> = .None,
+}
+
+impl std.Json for ModelListNamespacesResponse {
+    fn absent() -> ModelListNamespacesResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListNamespacesResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListNamespacesResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListNamespacesResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListNamespacesResponse {
+            r#namespaces: json_optional<Vec<ModelNamespace>>(bytes, offsets, depth, "namespaces")?,
+        }
+    }
+    fn to_json(v: ModelListNamespacesResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#namespaces, "namespaces", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNamespace {
+    pub r#name: Option<str> = .None,
+    pub r#kind: Option<str> = .None,
+}
+
+impl std.Json for ModelNamespace {
+    fn absent() -> ModelNamespace fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNamespace", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNamespace fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNamespace fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNamespace {
+            r#name: json_optional<str>(bytes, offsets, depth, "name")?,
+            r#kind: json_optional<str>(bytes, offsets, depth, "kind")?,
+        }
+    }
+    fn to_json(v: ModelNamespace, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#name, "name", mut out, mut at, mut comma)
+        json_write_some(v.r#kind, "kind", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelResolveArtifactResponse {
+    pub r#description: Option<ModelArtifact> = .None,
+    pub r#signed_download_url: Option<str> = .None,
+    pub r#expires_at: Option<JsonDateTime> = .None,
+}
+
+impl std.Json for ModelResolveArtifactResponse {
+    fn absent() -> ModelResolveArtifactResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelResolveArtifactResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelResolveArtifactResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelResolveArtifactResponse fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelResolveArtifactResponse {
+            r#description: json_optional<ModelArtifact>(bytes, offsets, depth, "description")?,
+            r#signed_download_url: json_optional<str>(bytes, offsets, depth, "signedDownloadUrl")?,
+            r#expires_at: json_optional<JsonDateTime>(bytes, offsets, depth, "expiresAt")?,
+        }
+    }
+    fn to_json(v: ModelResolveArtifactResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write_some(v.r#signed_download_url, "signedDownloadUrl", mut out, mut at, mut comma)
+        json_write_some(v.r#expires_at, "expiresAt", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /namespace.cloud.storage.v1beta.ArtifactsService/CreateArtifact
+pub struct CreateArtifactRequest {
+    pub r#path: Option<str> = .None,
+    pub r#namespace: Option<str> = .None,
+    pub r#expires_at: Option<JsonDateTime> = .None,
+    pub r#labels: Option<Vec<ModelLabel>> = .None,
+    pub r#overwrite: Option<bool> = .None,
+    pub r#create_new_version_if_exists: Option<bool> = .None,
+    pub r#if_exists: Option<ModelCreateArtifactRequestIfExists> = .None,
+}
+
+pub fn prepare_create_artifact(input: CreateArtifactRequest) -> Request {
+    let path = "/namespace.cloud.storage.v1beta.ArtifactsService/CreateArtifact"
+    let body = "{"
+    if input.r#path is .Some(v) { add_member(mut body, "path", std.json.encode(v)) }
+    if input.r#namespace is .Some(v) { add_member(mut body, "namespace", std.json.encode(v)) }
+    if input.r#expires_at is .Some(v) { add_member(mut body, "expiresAt", std.json.encode(v)) }
+    if input.r#labels is .Some(v) { add_member(mut body, "labels", std.json.encode(v)) }
+    if input.r#overwrite is .Some(v) { add_member(mut body, "overwrite", std.json.encode(v)) }
+    if input.r#create_new_version_if_exists is .Some(v) { add_member(mut body, "createNewVersionIfExists", std.json.encode(v)) }
+    if input.r#if_exists is .Some(v) { add_member(mut body, "ifExists", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateArtifactError { InvalidArgument, FailedPrecondition, Unauthenticated, PermissionDenied, NotFound, AlreadyExists, ResourceExhausted, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// namespacelabs artifacts.createArtifact (POST /namespace.cloud.storage.v1beta.ArtifactsService/CreateArtifact)
+pub fn r#create_artifact(client: Client, input: CreateArtifactRequest) -> ModelCreateArtifactResponse
+    needs { Transport } fails { CreateArtifactError } {
+    let req = prepare_create_artifact(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if res.status == 400 && fault_matches(fault_text(details, ["/code"]), "invalid_argument", false) { fail .InvalidArgument }
+            if res.status == 400 && fault_matches(fault_text(details, ["/code"]), "failed_precondition", false) { fail .FailedPrecondition }
+            if res.status == 409 && fault_matches(fault_text(details, ["/code"]), "already_exists", false) { fail .AlreadyExists }
+            if res.status == 401 { fail .Unauthenticated }
+            if res.status == 403 { fail .PermissionDenied }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 429 { fail .ResourceExhausted }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelCreateArtifactResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /namespace.cloud.storage.v1beta.ArtifactsService/ExpireArtifact
+pub struct ExpireArtifactRequest {
+    pub r#path: Option<str> = .None,
+    pub r#namespace: Option<str> = .None,
+}
+
+pub fn prepare_expire_artifact(input: ExpireArtifactRequest) -> Request {
+    let path = "/namespace.cloud.storage.v1beta.ArtifactsService/ExpireArtifact"
+    let body = "{"
+    if input.r#path is .Some(v) { add_member(mut body, "path", std.json.encode(v)) }
+    if input.r#namespace is .Some(v) { add_member(mut body, "namespace", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ExpireArtifactError { InvalidArgument, FailedPrecondition, Unauthenticated, PermissionDenied, NotFound, AlreadyExists, ResourceExhausted, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// namespacelabs artifacts.expireArtifact (POST /namespace.cloud.storage.v1beta.ArtifactsService/ExpireArtifact)
+pub fn r#expire_artifact(client: Client, input: ExpireArtifactRequest) -> ModelExpireArtifactResponse
+    needs { Transport } fails { ExpireArtifactError } {
+    let req = prepare_expire_artifact(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if res.status == 400 && fault_matches(fault_text(details, ["/code"]), "invalid_argument", false) { fail .InvalidArgument }
+            if res.status == 400 && fault_matches(fault_text(details, ["/code"]), "failed_precondition", false) { fail .FailedPrecondition }
+            if res.status == 409 && fault_matches(fault_text(details, ["/code"]), "already_exists", false) { fail .AlreadyExists }
+            if res.status == 401 { fail .Unauthenticated }
+            if res.status == 403 { fail .PermissionDenied }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 429 { fail .ResourceExhausted }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelExpireArtifactResponse>("{}")? } else { std.json.decode<ModelExpireArtifactResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /namespace.cloud.storage.v1beta.ArtifactsService/ExtendArtifact
+pub struct ExtendArtifactRequest {
+    pub r#path: Option<str> = .None,
+    pub r#namespace: Option<str> = .None,
+    pub r#extend_by: Option<str> = .None,
+    pub r#ensure_minimum: Option<str> = .None,
+}
+
+pub fn prepare_extend_artifact(input: ExtendArtifactRequest) -> Request {
+    let path = "/namespace.cloud.storage.v1beta.ArtifactsService/ExtendArtifact"
+    let body = "{"
+    if input.r#path is .Some(v) { add_member(mut body, "path", std.json.encode(v)) }
+    if input.r#namespace is .Some(v) { add_member(mut body, "namespace", std.json.encode(v)) }
+    if input.r#extend_by is .Some(v) { add_member(mut body, "extendBy", std.json.encode(v)) }
+    if input.r#ensure_minimum is .Some(v) { add_member(mut body, "ensureMinimum", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ExtendArtifactError { InvalidArgument, FailedPrecondition, Unauthenticated, PermissionDenied, NotFound, AlreadyExists, ResourceExhausted, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// namespacelabs artifacts.extendArtifact (POST /namespace.cloud.storage.v1beta.ArtifactsService/ExtendArtifact)
+pub fn r#extend_artifact(client: Client, input: ExtendArtifactRequest) -> ModelExtendArtifactResponse
+    needs { Transport } fails { ExtendArtifactError } {
+    let req = prepare_extend_artifact(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if res.status == 400 && fault_matches(fault_text(details, ["/code"]), "invalid_argument", false) { fail .InvalidArgument }
+            if res.status == 400 && fault_matches(fault_text(details, ["/code"]), "failed_precondition", false) { fail .FailedPrecondition }
+            if res.status == 409 && fault_matches(fault_text(details, ["/code"]), "already_exists", false) { fail .AlreadyExists }
+            if res.status == 401 { fail .Unauthenticated }
+            if res.status == 403 { fail .PermissionDenied }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 429 { fail .ResourceExhausted }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelExtendArtifactResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /namespace.cloud.storage.v1beta.ArtifactsService/FinalizeArtifact
+pub struct FinalizeArtifactRequest {
+    pub r#upload_id: Option<str> = .None,
+    pub r#add_labels: Option<Vec<ModelLabel>> = .None,
+    pub r#path: Option<str> = .None,
+    pub r#namespace: Option<str> = .None,
+}
+
+pub fn prepare_finalize_artifact(input: FinalizeArtifactRequest) -> Request {
+    let path = "/namespace.cloud.storage.v1beta.ArtifactsService/FinalizeArtifact"
+    let body = "{"
+    if input.r#upload_id is .Some(v) { add_member(mut body, "uploadId", std.json.encode(v)) }
+    if input.r#add_labels is .Some(v) { add_member(mut body, "addLabels", std.json.encode(v)) }
+    if input.r#path is .Some(v) { add_member(mut body, "path", std.json.encode(v)) }
+    if input.r#namespace is .Some(v) { add_member(mut body, "namespace", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum FinalizeArtifactError { InvalidArgument, FailedPrecondition, Unauthenticated, PermissionDenied, NotFound, AlreadyExists, ResourceExhausted, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// namespacelabs artifacts.finalizeArtifact (POST /namespace.cloud.storage.v1beta.ArtifactsService/FinalizeArtifact)
+pub fn r#finalize_artifact(client: Client, input: FinalizeArtifactRequest) -> ModelFinalizeArtifactResponse
+    needs { Transport } fails { FinalizeArtifactError } {
+    let req = prepare_finalize_artifact(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if res.status == 400 && fault_matches(fault_text(details, ["/code"]), "invalid_argument", false) { fail .InvalidArgument }
+            if res.status == 400 && fault_matches(fault_text(details, ["/code"]), "failed_precondition", false) { fail .FailedPrecondition }
+            if res.status == 409 && fault_matches(fault_text(details, ["/code"]), "already_exists", false) { fail .AlreadyExists }
+            if res.status == 401 { fail .Unauthenticated }
+            if res.status == 403 { fail .PermissionDenied }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 429 { fail .ResourceExhausted }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelFinalizeArtifactResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /namespace.cloud.storage.v1beta.ArtifactsService/ListNamespaces
+pub struct ListNamespacesRequest {
+}
+
+pub fn prepare_list_namespaces(input: ListNamespacesRequest) -> Request {
+    let path = "/namespace.cloud.storage.v1beta.ArtifactsService/ListNamespaces"
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListNamespacesError { InvalidArgument, FailedPrecondition, Unauthenticated, PermissionDenied, NotFound, AlreadyExists, ResourceExhausted, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// namespacelabs artifacts.listNamespaces (POST /namespace.cloud.storage.v1beta.ArtifactsService/ListNamespaces)
+pub fn r#list_namespaces(client: Client, input: ListNamespacesRequest) -> ModelListNamespacesResponse
+    needs { Transport } fails { ListNamespacesError } {
+    let req = prepare_list_namespaces(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if res.status == 400 && fault_matches(fault_text(details, ["/code"]), "invalid_argument", false) { fail .InvalidArgument }
+            if res.status == 400 && fault_matches(fault_text(details, ["/code"]), "failed_precondition", false) { fail .FailedPrecondition }
+            if res.status == 409 && fault_matches(fault_text(details, ["/code"]), "already_exists", false) { fail .AlreadyExists }
+            if res.status == 401 { fail .Unauthenticated }
+            if res.status == 403 { fail .PermissionDenied }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 429 { fail .ResourceExhausted }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListNamespacesResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /namespace.cloud.storage.v1beta.ArtifactsService/ResolveArtifact
+pub struct ResolveArtifactRequest {
+    pub r#path: Option<str> = .None,
+    pub r#namespace: Option<str> = .None,
+    pub r#metadata_only: Option<bool> = .None,
+    pub r#include_expired: Option<bool> = .None,
+}
+
+pub fn prepare_resolve_artifact(input: ResolveArtifactRequest) -> Request {
+    let path = "/namespace.cloud.storage.v1beta.ArtifactsService/ResolveArtifact"
+    let body = "{"
+    if input.r#path is .Some(v) { add_member(mut body, "path", std.json.encode(v)) }
+    if input.r#namespace is .Some(v) { add_member(mut body, "namespace", std.json.encode(v)) }
+    if input.r#metadata_only is .Some(v) { add_member(mut body, "metadataOnly", std.json.encode(v)) }
+    if input.r#include_expired is .Some(v) { add_member(mut body, "includeExpired", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ResolveArtifactError { InvalidArgument, FailedPrecondition, Unauthenticated, PermissionDenied, NotFound, AlreadyExists, ResourceExhausted, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// namespacelabs artifacts.resolveArtifact (POST /namespace.cloud.storage.v1beta.ArtifactsService/ResolveArtifact)
+pub fn r#resolve_artifact(client: Client, input: ResolveArtifactRequest) -> ModelResolveArtifactResponse
+    needs { Transport } fails { ResolveArtifactError } {
+    let req = prepare_resolve_artifact(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if res.status == 400 && fault_matches(fault_text(details, ["/code"]), "invalid_argument", false) { fail .InvalidArgument }
+            if res.status == 400 && fault_matches(fault_text(details, ["/code"]), "failed_precondition", false) { fail .FailedPrecondition }
+            if res.status == 409 && fault_matches(fault_text(details, ["/code"]), "already_exists", false) { fail .AlreadyExists }
+            if res.status == 401 { fail .Unauthenticated }
+            if res.status == 403 { fail .PermissionDenied }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 429 { fail .ResourceExhausted }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelResolveArtifactResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

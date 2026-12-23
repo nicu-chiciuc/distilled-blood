@@ -1,0 +1,3212 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace starburst_galaxy.live_table
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelFailureMode {
+    Continue,
+    Failfast,
+    Unknown(str),
+}
+
+pub fn ModelFailureMode.wire(value: ModelFailureMode) -> str {
+    match value {
+        .Continue => "Continue",
+        .Failfast => "FailFast",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelFailureMode {
+    fn to_json(value: ModelFailureMode, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelFailureMode fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelFailureMode fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelFailureMode", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelFailureMode fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Continue" => .Continue,
+            "FailFast" => .Failfast,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelNewTypeProperties {
+    NewTypePropertiesNewKafkaIngestProperties(ModelNewTypePropertiesNewKafkaIngestProperties),
+    NewTypePropertiesNewFileIngestProperties(ModelNewTypePropertiesNewFileIngestProperties),
+    NewTypePropertiesNewIngestJsonTransformProperties(ModelNewTypePropertiesNewIngestJsonTransformProperties),
+    NewTypePropertiesNewIngestSchemaRegistryAvroTransformProperties(ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformProperties),
+    NewTypePropertiesNewFilterAndProjectTransformProperties(ModelNewTypePropertiesNewFilterAndProjectTransformProperties),
+}
+
+impl std.Json for ModelNewTypeProperties {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewTypeProperties", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .NewTypePropertiesNewKafkaIngestProperties(v) => std.Json.to_json(v, mut out, mut at),
+            .NewTypePropertiesNewFileIngestProperties(v) => std.Json.to_json(v, mut out, mut at),
+            .NewTypePropertiesNewIngestJsonTransformProperties(v) => std.Json.to_json(v, mut out, mut at),
+            .NewTypePropertiesNewIngestSchemaRegistryAvroTransformProperties(v) => std.Json.to_json(v, mut out, mut at),
+            .NewTypePropertiesNewFilterAndProjectTransformProperties(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelNewTypeProperties>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let tag = c.field("typeKey")?.as_str()?
+            if tag == "newKafkaIngestProperties" { return .NewTypePropertiesNewKafkaIngestProperties(std.Json.from_json_at<ModelNewTypePropertiesNewKafkaIngestProperties>(bytes, mut at, depth)?) }
+            if tag == "newFileIngestProperties" { return .NewTypePropertiesNewFileIngestProperties(std.Json.from_json_at<ModelNewTypePropertiesNewFileIngestProperties>(bytes, mut at, depth)?) }
+            if tag == "newIngestJsonTransformProperties" { return .NewTypePropertiesNewIngestJsonTransformProperties(std.Json.from_json_at<ModelNewTypePropertiesNewIngestJsonTransformProperties>(bytes, mut at, depth)?) }
+            if tag == "newIngestSchemaRegistryAvroTransformProperties" { return .NewTypePropertiesNewIngestSchemaRegistryAvroTransformProperties(std.Json.from_json_at<ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformProperties>(bytes, mut at, depth)?) }
+            if tag == "newFilterAndProjectTransformProperties" { return .NewTypePropertiesNewFilterAndProjectTransformProperties(std.Json.from_json_at<ModelNewTypePropertiesNewFilterAndProjectTransformProperties>(bytes, mut at, depth)?) }
+        }
+        fail std.json.Bad { at, expected: "ModelNewTypeProperties", found: .Other }
+    }
+}
+
+pub struct ModelNewTypePropertiesNewKafkaIngestProperties {
+    pub r#type_key: ModelNewTypePropertiesNewKafkaIngestPropertiesTypeKey,
+    pub r#kafka_ingest_source_id: str,
+    pub r#kafka_topic_name: str,
+    pub r#start_strategy: ModelKafkaStartStrategy,
+    pub r#partition_max_bytes_per_sec: i32,
+    pub r#latency_mode: ModelLatencyMode,
+}
+
+impl std.Json for ModelNewTypePropertiesNewKafkaIngestProperties {
+    fn absent() -> ModelNewTypePropertiesNewKafkaIngestProperties fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewTypePropertiesNewKafkaIngestProperties", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewTypePropertiesNewKafkaIngestProperties fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewTypePropertiesNewKafkaIngestProperties fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNewTypePropertiesNewKafkaIngestProperties {
+            r#type_key: json_required<ModelNewTypePropertiesNewKafkaIngestPropertiesTypeKey>(bytes, offsets, depth, "typeKey", start)?,
+            r#kafka_ingest_source_id: json_required<str>(bytes, offsets, depth, "kafkaIngestSourceId", start)?,
+            r#kafka_topic_name: json_required<str>(bytes, offsets, depth, "kafkaTopicName", start)?,
+            r#start_strategy: json_required<ModelKafkaStartStrategy>(bytes, offsets, depth, "startStrategy", start)?,
+            r#partition_max_bytes_per_sec: json_required<i32>(bytes, offsets, depth, "partitionMaxBytesPerSec", start)?,
+            r#latency_mode: json_required<ModelLatencyMode>(bytes, offsets, depth, "latencyMode", start)?,
+        }
+    }
+    fn to_json(v: ModelNewTypePropertiesNewKafkaIngestProperties, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type_key, "typeKey", mut out, mut at, mut comma)
+        json_write(v.r#kafka_ingest_source_id, "kafkaIngestSourceId", mut out, mut at, mut comma)
+        json_write(v.r#kafka_topic_name, "kafkaTopicName", mut out, mut at, mut comma)
+        json_write(v.r#start_strategy, "startStrategy", mut out, mut at, mut comma)
+        json_write(v.r#partition_max_bytes_per_sec, "partitionMaxBytesPerSec", mut out, mut at, mut comma)
+        json_write(v.r#latency_mode, "latencyMode", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelNewTypePropertiesNewKafkaIngestPropertiesTypeKey {
+    Newkafkaingestproperties,
+}
+
+pub fn ModelNewTypePropertiesNewKafkaIngestPropertiesTypeKey.wire(value: ModelNewTypePropertiesNewKafkaIngestPropertiesTypeKey) -> str {
+    match value {
+        .Newkafkaingestproperties => "newKafkaIngestProperties",
+    }
+}
+
+impl std.Json for ModelNewTypePropertiesNewKafkaIngestPropertiesTypeKey {
+    fn to_json(value: ModelNewTypePropertiesNewKafkaIngestPropertiesTypeKey, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewTypePropertiesNewKafkaIngestPropertiesTypeKey fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelNewTypePropertiesNewKafkaIngestPropertiesTypeKey fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewTypePropertiesNewKafkaIngestPropertiesTypeKey", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewTypePropertiesNewKafkaIngestPropertiesTypeKey fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "newKafkaIngestProperties" => .Newkafkaingestproperties,
+            _ => fail std.json.Bad { at: start, expected: "ModelNewTypePropertiesNewKafkaIngestPropertiesTypeKey", found: .Str },
+        }
+    }
+}
+
+pub enum ModelKafkaStartStrategy {
+    Earliest,
+    Latest,
+    Unknown(str),
+}
+
+pub fn ModelKafkaStartStrategy.wire(value: ModelKafkaStartStrategy) -> str {
+    match value {
+        .Earliest => "Earliest",
+        .Latest => "Latest",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelKafkaStartStrategy {
+    fn to_json(value: ModelKafkaStartStrategy, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelKafkaStartStrategy fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelKafkaStartStrategy fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelKafkaStartStrategy", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelKafkaStartStrategy fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Earliest" => .Earliest,
+            "Latest" => .Latest,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelLatencyMode {
+    Balancedmode,
+    Lowlatencymode,
+    Unknown(str),
+}
+
+pub fn ModelLatencyMode.wire(value: ModelLatencyMode) -> str {
+    match value {
+        .Balancedmode => "BalancedMode",
+        .Lowlatencymode => "LowLatencyMode",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelLatencyMode {
+    fn to_json(value: ModelLatencyMode, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelLatencyMode fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelLatencyMode fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelLatencyMode", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelLatencyMode fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "BalancedMode" => .Balancedmode,
+            "LowLatencyMode" => .Lowlatencymode,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelNewTypePropertiesNewFileIngestProperties {
+    pub r#type_key: ModelNewTypePropertiesNewFileIngestPropertiesTypeKey,
+    pub r#file_ingest_source_id: str,
+    pub r#path_suffix: Option<str> = .None,
+    pub r#file_format: ModelFileFormat,
+    pub r#polling_interval_in_minutes: i32,
+    pub r#csv_parameters: Option<ModelNewTypePropertiesNewFileIngestPropertiesCsvParameters> = .None,
+}
+
+impl std.Json for ModelNewTypePropertiesNewFileIngestProperties {
+    fn absent() -> ModelNewTypePropertiesNewFileIngestProperties fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewTypePropertiesNewFileIngestProperties", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewTypePropertiesNewFileIngestProperties fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewTypePropertiesNewFileIngestProperties fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNewTypePropertiesNewFileIngestProperties {
+            r#type_key: json_required<ModelNewTypePropertiesNewFileIngestPropertiesTypeKey>(bytes, offsets, depth, "typeKey", start)?,
+            r#file_ingest_source_id: json_required<str>(bytes, offsets, depth, "fileIngestSourceId", start)?,
+            r#path_suffix: json_optional<str>(bytes, offsets, depth, "pathSuffix")?,
+            r#file_format: json_required<ModelFileFormat>(bytes, offsets, depth, "fileFormat", start)?,
+            r#polling_interval_in_minutes: json_required<i32>(bytes, offsets, depth, "pollingIntervalInMinutes", start)?,
+            r#csv_parameters: json_optional<ModelNewTypePropertiesNewFileIngestPropertiesCsvParameters>(bytes, offsets, depth, "csvParameters")?,
+        }
+    }
+    fn to_json(v: ModelNewTypePropertiesNewFileIngestProperties, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type_key, "typeKey", mut out, mut at, mut comma)
+        json_write(v.r#file_ingest_source_id, "fileIngestSourceId", mut out, mut at, mut comma)
+        json_write_some(v.r#path_suffix, "pathSuffix", mut out, mut at, mut comma)
+        json_write(v.r#file_format, "fileFormat", mut out, mut at, mut comma)
+        json_write(v.r#polling_interval_in_minutes, "pollingIntervalInMinutes", mut out, mut at, mut comma)
+        json_write_some(v.r#csv_parameters, "csvParameters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelNewTypePropertiesNewFileIngestPropertiesTypeKey {
+    Newfileingestproperties,
+}
+
+pub fn ModelNewTypePropertiesNewFileIngestPropertiesTypeKey.wire(value: ModelNewTypePropertiesNewFileIngestPropertiesTypeKey) -> str {
+    match value {
+        .Newfileingestproperties => "newFileIngestProperties",
+    }
+}
+
+impl std.Json for ModelNewTypePropertiesNewFileIngestPropertiesTypeKey {
+    fn to_json(value: ModelNewTypePropertiesNewFileIngestPropertiesTypeKey, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewTypePropertiesNewFileIngestPropertiesTypeKey fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelNewTypePropertiesNewFileIngestPropertiesTypeKey fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewTypePropertiesNewFileIngestPropertiesTypeKey", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewTypePropertiesNewFileIngestPropertiesTypeKey fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "newFileIngestProperties" => .Newfileingestproperties,
+            _ => fail std.json.Bad { at: start, expected: "ModelNewTypePropertiesNewFileIngestPropertiesTypeKey", found: .Str },
+        }
+    }
+}
+
+pub enum ModelFileFormat {
+    Json,
+    Csv,
+    Unknown(str),
+}
+
+pub fn ModelFileFormat.wire(value: ModelFileFormat) -> str {
+    match value {
+        .Json => "Json",
+        .Csv => "Csv",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelFileFormat {
+    fn to_json(value: ModelFileFormat, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelFileFormat fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelFileFormat fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelFileFormat", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelFileFormat fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Json" => .Json,
+            "Csv" => .Csv,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelNewTypePropertiesNewFileIngestPropertiesCsvParameters {
+    pub r#delimiter: ModelCsvDelimiter,
+    pub r#quote_char: ModelCsvQuoteChar,
+    pub r#escape_char: ModelCsvEscapeChar,
+    pub r#num_header_lines_to_exclude: i32,
+}
+
+impl std.Json for ModelNewTypePropertiesNewFileIngestPropertiesCsvParameters {
+    fn absent() -> ModelNewTypePropertiesNewFileIngestPropertiesCsvParameters fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewTypePropertiesNewFileIngestPropertiesCsvParameters", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewTypePropertiesNewFileIngestPropertiesCsvParameters fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewTypePropertiesNewFileIngestPropertiesCsvParameters fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNewTypePropertiesNewFileIngestPropertiesCsvParameters {
+            r#delimiter: json_required<ModelCsvDelimiter>(bytes, offsets, depth, "delimiter", start)?,
+            r#quote_char: json_required<ModelCsvQuoteChar>(bytes, offsets, depth, "quoteChar", start)?,
+            r#escape_char: json_required<ModelCsvEscapeChar>(bytes, offsets, depth, "escapeChar", start)?,
+            r#num_header_lines_to_exclude: json_required<i32>(bytes, offsets, depth, "numHeaderLinesToExclude", start)?,
+        }
+    }
+    fn to_json(v: ModelNewTypePropertiesNewFileIngestPropertiesCsvParameters, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#delimiter, "delimiter", mut out, mut at, mut comma)
+        json_write(v.r#quote_char, "quoteChar", mut out, mut at, mut comma)
+        json_write(v.r#escape_char, "escapeChar", mut out, mut at, mut comma)
+        json_write(v.r#num_header_lines_to_exclude, "numHeaderLinesToExclude", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCsvDelimiter {
+    Comma,
+    Tab,
+    Pipe,
+    Semicolon,
+    Unknown(str),
+}
+
+pub fn ModelCsvDelimiter.wire(value: ModelCsvDelimiter) -> str {
+    match value {
+        .Comma => "Comma",
+        .Tab => "Tab",
+        .Pipe => "Pipe",
+        .Semicolon => "Semicolon",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCsvDelimiter {
+    fn to_json(value: ModelCsvDelimiter, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCsvDelimiter fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCsvDelimiter fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCsvDelimiter", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCsvDelimiter fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Comma" => .Comma,
+            "Tab" => .Tab,
+            "Pipe" => .Pipe,
+            "Semicolon" => .Semicolon,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelCsvQuoteChar {
+    Doublequote,
+    Singlequote,
+    Unknown(str),
+}
+
+pub fn ModelCsvQuoteChar.wire(value: ModelCsvQuoteChar) -> str {
+    match value {
+        .Doublequote => "DoubleQuote",
+        .Singlequote => "SingleQuote",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCsvQuoteChar {
+    fn to_json(value: ModelCsvQuoteChar, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCsvQuoteChar fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCsvQuoteChar fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCsvQuoteChar", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCsvQuoteChar fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "DoubleQuote" => .Doublequote,
+            "SingleQuote" => .Singlequote,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelCsvEscapeChar {
+    Doublequote,
+    Backslash,
+    Unknown(str),
+}
+
+pub fn ModelCsvEscapeChar.wire(value: ModelCsvEscapeChar) -> str {
+    match value {
+        .Doublequote => "DoubleQuote",
+        .Backslash => "Backslash",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCsvEscapeChar {
+    fn to_json(value: ModelCsvEscapeChar, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCsvEscapeChar fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCsvEscapeChar fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCsvEscapeChar", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCsvEscapeChar fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "DoubleQuote" => .Doublequote,
+            "Backslash" => .Backslash,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelNewTypePropertiesNewIngestJsonTransformProperties {
+    pub r#type_key: ModelNewTypePropertiesNewIngestJsonTransformPropertiesTypeKey,
+    pub r#live_table_id: str,
+    pub r#user_defined_schema: Vec<ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItem>,
+    pub r#user_defined_partition_spec: Option<Vec<ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedPartitionSpecItem>> = .None,
+    pub r#sort_column_name: Option<str> = .None,
+    pub r#fanout_columns: Option<Vec<ModelNewTypePropertiesNewIngestJsonTransformPropertiesFanoutColumnsItem>> = .None,
+}
+
+impl std.Json for ModelNewTypePropertiesNewIngestJsonTransformProperties {
+    fn absent() -> ModelNewTypePropertiesNewIngestJsonTransformProperties fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewTypePropertiesNewIngestJsonTransformProperties", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewTypePropertiesNewIngestJsonTransformProperties fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewTypePropertiesNewIngestJsonTransformProperties fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNewTypePropertiesNewIngestJsonTransformProperties {
+            r#type_key: json_required<ModelNewTypePropertiesNewIngestJsonTransformPropertiesTypeKey>(bytes, offsets, depth, "typeKey", start)?,
+            r#live_table_id: json_required<str>(bytes, offsets, depth, "liveTableId", start)?,
+            r#user_defined_schema: json_required<Vec<ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItem>>(bytes, offsets, depth, "userDefinedSchema", start)?,
+            r#user_defined_partition_spec: json_optional<Vec<ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedPartitionSpecItem>>(bytes, offsets, depth, "userDefinedPartitionSpec")?,
+            r#sort_column_name: json_optional<str>(bytes, offsets, depth, "sortColumnName")?,
+            r#fanout_columns: json_optional<Vec<ModelNewTypePropertiesNewIngestJsonTransformPropertiesFanoutColumnsItem>>(bytes, offsets, depth, "fanoutColumns")?,
+        }
+    }
+    fn to_json(v: ModelNewTypePropertiesNewIngestJsonTransformProperties, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type_key, "typeKey", mut out, mut at, mut comma)
+        json_write(v.r#live_table_id, "liveTableId", mut out, mut at, mut comma)
+        json_write(v.r#user_defined_schema, "userDefinedSchema", mut out, mut at, mut comma)
+        json_write_some(v.r#user_defined_partition_spec, "userDefinedPartitionSpec", mut out, mut at, mut comma)
+        json_write_some(v.r#sort_column_name, "sortColumnName", mut out, mut at, mut comma)
+        json_write_some(v.r#fanout_columns, "fanoutColumns", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelNewTypePropertiesNewIngestJsonTransformPropertiesTypeKey {
+    Newingestjsontransformproperties,
+}
+
+pub fn ModelNewTypePropertiesNewIngestJsonTransformPropertiesTypeKey.wire(value: ModelNewTypePropertiesNewIngestJsonTransformPropertiesTypeKey) -> str {
+    match value {
+        .Newingestjsontransformproperties => "newIngestJsonTransformProperties",
+    }
+}
+
+impl std.Json for ModelNewTypePropertiesNewIngestJsonTransformPropertiesTypeKey {
+    fn to_json(value: ModelNewTypePropertiesNewIngestJsonTransformPropertiesTypeKey, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewTypePropertiesNewIngestJsonTransformPropertiesTypeKey fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelNewTypePropertiesNewIngestJsonTransformPropertiesTypeKey fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewTypePropertiesNewIngestJsonTransformPropertiesTypeKey", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewTypePropertiesNewIngestJsonTransformPropertiesTypeKey fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "newIngestJsonTransformProperties" => .Newingestjsontransformproperties,
+            _ => fail std.json.Bad { at: start, expected: "ModelNewTypePropertiesNewIngestJsonTransformPropertiesTypeKey", found: .Str },
+        }
+    }
+}
+
+pub struct ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItem {
+    pub r#trino_column_name: str,
+    pub r#field_parser_config: ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItemFieldParserConfig,
+    pub r#trino_type: ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItemTrinoType,
+    pub r#nested_columns: Option<Vec<ModelNewJsonIngestColumn>> = .None,
+}
+
+impl std.Json for ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItem {
+    fn absent() -> ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItem {
+            r#trino_column_name: json_required<str>(bytes, offsets, depth, "trinoColumnName", start)?,
+            r#field_parser_config: json_required<ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItemFieldParserConfig>(bytes, offsets, depth, "fieldParserConfig", start)?,
+            r#trino_type: json_required<ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItemTrinoType>(bytes, offsets, depth, "trinoType", start)?,
+            r#nested_columns: json_optional<Vec<ModelNewJsonIngestColumn>>(bytes, offsets, depth, "nestedColumns")?,
+        }
+    }
+    fn to_json(v: ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#trino_column_name, "trinoColumnName", mut out, mut at, mut comma)
+        json_write(v.r#field_parser_config, "fieldParserConfig", mut out, mut at, mut comma)
+        json_write(v.r#trino_type, "trinoType", mut out, mut at, mut comma)
+        json_write_some(v.r#nested_columns, "nestedColumns", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItemFieldParserConfig {
+    pub r#pointer: str,
+    pub r#parse_parameters: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItemFieldParserConfig {
+    fn absent() -> ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItemFieldParserConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItemFieldParserConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItemFieldParserConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItemFieldParserConfig fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItemFieldParserConfig {
+            r#pointer: json_required<str>(bytes, offsets, depth, "pointer", start)?,
+            r#parse_parameters: json_optional<Map<str, str>>(bytes, offsets, depth, "parseParameters")?,
+        }
+    }
+    fn to_json(v: ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItemFieldParserConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#pointer, "pointer", mut out, mut at, mut comma)
+        json_write_some(v.r#parse_parameters, "parseParameters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItemTrinoType {
+    pub r#type_id: ModelTypeId,
+    pub r#type_parameters: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItemTrinoType {
+    fn absent() -> ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItemTrinoType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItemTrinoType", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItemTrinoType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItemTrinoType fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItemTrinoType {
+            r#type_id: json_required<ModelTypeId>(bytes, offsets, depth, "typeId", start)?,
+            r#type_parameters: json_optional<Map<str, str>>(bytes, offsets, depth, "typeParameters")?,
+        }
+    }
+    fn to_json(v: ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedSchemaItemTrinoType, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type_id, "typeId", mut out, mut at, mut comma)
+        json_write_some(v.r#type_parameters, "typeParameters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelTypeId {
+    Boolean,
+    Integer,
+    Bigint,
+    Real,
+    Double,
+    Decimal,
+    Date,
+    Time,
+    Timestamp,
+    Timestamptz,
+    Varchar,
+    Uuid,
+    Varbinary,
+    Row,
+    Array,
+    Map,
+    Unknown(str),
+}
+
+pub fn ModelTypeId.wire(value: ModelTypeId) -> str {
+    match value {
+        .Boolean => "Boolean",
+        .Integer => "Integer",
+        .Bigint => "Bigint",
+        .Real => "Real",
+        .Double => "Double",
+        .Decimal => "Decimal",
+        .Date => "Date",
+        .Time => "Time",
+        .Timestamp => "Timestamp",
+        .Timestamptz => "TimestampTz",
+        .Varchar => "Varchar",
+        .Uuid => "Uuid",
+        .Varbinary => "Varbinary",
+        .Row => "Row",
+        .Array => "Array",
+        .Map => "Map",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelTypeId {
+    fn to_json(value: ModelTypeId, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTypeId fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelTypeId fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTypeId", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTypeId fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Boolean" => .Boolean,
+            "Integer" => .Integer,
+            "Bigint" => .Bigint,
+            "Real" => .Real,
+            "Double" => .Double,
+            "Decimal" => .Decimal,
+            "Date" => .Date,
+            "Time" => .Time,
+            "Timestamp" => .Timestamp,
+            "TimestampTz" => .Timestamptz,
+            "Varchar" => .Varchar,
+            "Uuid" => .Uuid,
+            "Varbinary" => .Varbinary,
+            "Row" => .Row,
+            "Array" => .Array,
+            "Map" => .Map,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelNewJsonIngestColumn {
+    pub r#trino_column_name: str,
+    pub r#field_parser_config: ModelNewJsonIngestColumnFieldParserConfig,
+    pub r#trino_type: ModelNewJsonIngestColumnTrinoType,
+    pub r#nested_columns: Option<Vec<Nested<ModelNewJsonIngestColumn>>> = .None,
+}
+
+impl std.Json for ModelNewJsonIngestColumn {
+    fn absent() -> ModelNewJsonIngestColumn fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewJsonIngestColumn", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewJsonIngestColumn fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewJsonIngestColumn fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNewJsonIngestColumn {
+            r#trino_column_name: json_required<str>(bytes, offsets, depth, "trinoColumnName", start)?,
+            r#field_parser_config: json_required<ModelNewJsonIngestColumnFieldParserConfig>(bytes, offsets, depth, "fieldParserConfig", start)?,
+            r#trino_type: json_required<ModelNewJsonIngestColumnTrinoType>(bytes, offsets, depth, "trinoType", start)?,
+            r#nested_columns: json_optional<Vec<Nested<ModelNewJsonIngestColumn>>>(bytes, offsets, depth, "nestedColumns")?,
+        }
+    }
+    fn to_json(v: ModelNewJsonIngestColumn, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#trino_column_name, "trinoColumnName", mut out, mut at, mut comma)
+        json_write(v.r#field_parser_config, "fieldParserConfig", mut out, mut at, mut comma)
+        json_write(v.r#trino_type, "trinoType", mut out, mut at, mut comma)
+        json_write_some(v.r#nested_columns, "nestedColumns", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNewJsonIngestColumnFieldParserConfig {
+    pub r#pointer: str,
+    pub r#parse_parameters: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelNewJsonIngestColumnFieldParserConfig {
+    fn absent() -> ModelNewJsonIngestColumnFieldParserConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewJsonIngestColumnFieldParserConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewJsonIngestColumnFieldParserConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewJsonIngestColumnFieldParserConfig fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNewJsonIngestColumnFieldParserConfig {
+            r#pointer: json_required<str>(bytes, offsets, depth, "pointer", start)?,
+            r#parse_parameters: json_optional<Map<str, str>>(bytes, offsets, depth, "parseParameters")?,
+        }
+    }
+    fn to_json(v: ModelNewJsonIngestColumnFieldParserConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#pointer, "pointer", mut out, mut at, mut comma)
+        json_write_some(v.r#parse_parameters, "parseParameters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNewJsonIngestColumnTrinoType {
+    pub r#type_id: ModelTypeId,
+    pub r#type_parameters: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelNewJsonIngestColumnTrinoType {
+    fn absent() -> ModelNewJsonIngestColumnTrinoType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewJsonIngestColumnTrinoType", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewJsonIngestColumnTrinoType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewJsonIngestColumnTrinoType fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNewJsonIngestColumnTrinoType {
+            r#type_id: json_required<ModelTypeId>(bytes, offsets, depth, "typeId", start)?,
+            r#type_parameters: json_optional<Map<str, str>>(bytes, offsets, depth, "typeParameters")?,
+        }
+    }
+    fn to_json(v: ModelNewJsonIngestColumnTrinoType, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type_id, "typeId", mut out, mut at, mut comma)
+        json_write_some(v.r#type_parameters, "typeParameters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedPartitionSpecItem {
+    pub r#trino_column_name: str,
+    pub r#transform_type: str,
+    pub r#bucket_count: Option<i32> = .None,
+    pub r#truncate_width: Option<i32> = .None,
+}
+
+impl std.Json for ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedPartitionSpecItem {
+    fn absent() -> ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedPartitionSpecItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedPartitionSpecItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedPartitionSpecItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedPartitionSpecItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedPartitionSpecItem {
+            r#trino_column_name: json_required<str>(bytes, offsets, depth, "trinoColumnName", start)?,
+            r#transform_type: json_required<str>(bytes, offsets, depth, "transformType", start)?,
+            r#bucket_count: json_optional<i32>(bytes, offsets, depth, "bucketCount")?,
+            r#truncate_width: json_optional<i32>(bytes, offsets, depth, "truncateWidth")?,
+        }
+    }
+    fn to_json(v: ModelNewTypePropertiesNewIngestJsonTransformPropertiesUserDefinedPartitionSpecItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#trino_column_name, "trinoColumnName", mut out, mut at, mut comma)
+        json_write(v.r#transform_type, "transformType", mut out, mut at, mut comma)
+        json_write_some(v.r#bucket_count, "bucketCount", mut out, mut at, mut comma)
+        json_write_some(v.r#truncate_width, "truncateWidth", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNewTypePropertiesNewIngestJsonTransformPropertiesFanoutColumnsItem {
+    pub r#trino_column_name: str,
+    pub r#transform: ModelFanoutTransform,
+}
+
+impl std.Json for ModelNewTypePropertiesNewIngestJsonTransformPropertiesFanoutColumnsItem {
+    fn absent() -> ModelNewTypePropertiesNewIngestJsonTransformPropertiesFanoutColumnsItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewTypePropertiesNewIngestJsonTransformPropertiesFanoutColumnsItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewTypePropertiesNewIngestJsonTransformPropertiesFanoutColumnsItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewTypePropertiesNewIngestJsonTransformPropertiesFanoutColumnsItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNewTypePropertiesNewIngestJsonTransformPropertiesFanoutColumnsItem {
+            r#trino_column_name: json_required<str>(bytes, offsets, depth, "trinoColumnName", start)?,
+            r#transform: json_required<ModelFanoutTransform>(bytes, offsets, depth, "transform", start)?,
+        }
+    }
+    fn to_json(v: ModelNewTypePropertiesNewIngestJsonTransformPropertiesFanoutColumnsItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#trino_column_name, "trinoColumnName", mut out, mut at, mut comma)
+        json_write(v.r#transform, "transform", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelFanoutTransform {
+    Identity,
+    Unknown(str),
+}
+
+pub fn ModelFanoutTransform.wire(value: ModelFanoutTransform) -> str {
+    match value {
+        .Identity => "Identity",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelFanoutTransform {
+    fn to_json(value: ModelFanoutTransform, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelFanoutTransform fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelFanoutTransform fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelFanoutTransform", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelFanoutTransform fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Identity" => .Identity,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformProperties {
+    pub r#type_key: ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesTypeKey,
+    pub r#live_table_id: str,
+    pub r#schema_registry_id: str,
+    pub r#subject_name: str,
+    pub r#user_defined_partition_spec: Option<Vec<ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesUserDefinedPartitionSpecItem>> = .None,
+    pub r#sort_column_name: Option<str> = .None,
+    pub r#fanout_columns: Option<Vec<ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesFanoutColumnsItem>> = .None,
+}
+
+impl std.Json for ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformProperties {
+    fn absent() -> ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformProperties fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformProperties", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformProperties fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformProperties fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformProperties {
+            r#type_key: json_required<ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesTypeKey>(bytes, offsets, depth, "typeKey", start)?,
+            r#live_table_id: json_required<str>(bytes, offsets, depth, "liveTableId", start)?,
+            r#schema_registry_id: json_required<str>(bytes, offsets, depth, "schemaRegistryId", start)?,
+            r#subject_name: json_required<str>(bytes, offsets, depth, "subjectName", start)?,
+            r#user_defined_partition_spec: json_optional<Vec<ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesUserDefinedPartitionSpecItem>>(bytes, offsets, depth, "userDefinedPartitionSpec")?,
+            r#sort_column_name: json_optional<str>(bytes, offsets, depth, "sortColumnName")?,
+            r#fanout_columns: json_optional<Vec<ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesFanoutColumnsItem>>(bytes, offsets, depth, "fanoutColumns")?,
+        }
+    }
+    fn to_json(v: ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformProperties, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type_key, "typeKey", mut out, mut at, mut comma)
+        json_write(v.r#live_table_id, "liveTableId", mut out, mut at, mut comma)
+        json_write(v.r#schema_registry_id, "schemaRegistryId", mut out, mut at, mut comma)
+        json_write(v.r#subject_name, "subjectName", mut out, mut at, mut comma)
+        json_write_some(v.r#user_defined_partition_spec, "userDefinedPartitionSpec", mut out, mut at, mut comma)
+        json_write_some(v.r#sort_column_name, "sortColumnName", mut out, mut at, mut comma)
+        json_write_some(v.r#fanout_columns, "fanoutColumns", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesTypeKey {
+    Newingestschemaregistryavrotransformproperties,
+}
+
+pub fn ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesTypeKey.wire(value: ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesTypeKey) -> str {
+    match value {
+        .Newingestschemaregistryavrotransformproperties => "newIngestSchemaRegistryAvroTransformProperties",
+    }
+}
+
+impl std.Json for ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesTypeKey {
+    fn to_json(value: ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesTypeKey, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesTypeKey fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesTypeKey fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesTypeKey", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesTypeKey fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "newIngestSchemaRegistryAvroTransformProperties" => .Newingestschemaregistryavrotransformproperties,
+            _ => fail std.json.Bad { at: start, expected: "ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesTypeKey", found: .Str },
+        }
+    }
+}
+
+pub struct ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesUserDefinedPartitionSpecItem {
+    pub r#trino_column_name: str,
+    pub r#transform_type: str,
+    pub r#bucket_count: Option<i32> = .None,
+    pub r#truncate_width: Option<i32> = .None,
+}
+
+impl std.Json for ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesUserDefinedPartitionSpecItem {
+    fn absent() -> ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesUserDefinedPartitionSpecItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesUserDefinedPartitionSpecItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesUserDefinedPartitionSpecItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesUserDefinedPartitionSpecItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesUserDefinedPartitionSpecItem {
+            r#trino_column_name: json_required<str>(bytes, offsets, depth, "trinoColumnName", start)?,
+            r#transform_type: json_required<str>(bytes, offsets, depth, "transformType", start)?,
+            r#bucket_count: json_optional<i32>(bytes, offsets, depth, "bucketCount")?,
+            r#truncate_width: json_optional<i32>(bytes, offsets, depth, "truncateWidth")?,
+        }
+    }
+    fn to_json(v: ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesUserDefinedPartitionSpecItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#trino_column_name, "trinoColumnName", mut out, mut at, mut comma)
+        json_write(v.r#transform_type, "transformType", mut out, mut at, mut comma)
+        json_write_some(v.r#bucket_count, "bucketCount", mut out, mut at, mut comma)
+        json_write_some(v.r#truncate_width, "truncateWidth", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesFanoutColumnsItem {
+    pub r#trino_column_name: str,
+    pub r#transform: ModelFanoutTransform,
+}
+
+impl std.Json for ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesFanoutColumnsItem {
+    fn absent() -> ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesFanoutColumnsItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesFanoutColumnsItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesFanoutColumnsItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesFanoutColumnsItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesFanoutColumnsItem {
+            r#trino_column_name: json_required<str>(bytes, offsets, depth, "trinoColumnName", start)?,
+            r#transform: json_required<ModelFanoutTransform>(bytes, offsets, depth, "transform", start)?,
+        }
+    }
+    fn to_json(v: ModelNewTypePropertiesNewIngestSchemaRegistryAvroTransformPropertiesFanoutColumnsItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#trino_column_name, "trinoColumnName", mut out, mut at, mut comma)
+        json_write(v.r#transform, "transform", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNewTypePropertiesNewFilterAndProjectTransformProperties {
+    pub r#type_key: ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesTypeKey,
+    pub r#live_table_id: str,
+    pub r#columns: Vec<ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItem>,
+    pub r#filter_expressions: Vec<str>,
+    pub r#user_defined_partition_spec: Option<Vec<ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesUserDefinedPartitionSpecItem>> = .None,
+    pub r#sort_column_name: Option<str> = .None,
+}
+
+impl std.Json for ModelNewTypePropertiesNewFilterAndProjectTransformProperties {
+    fn absent() -> ModelNewTypePropertiesNewFilterAndProjectTransformProperties fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewTypePropertiesNewFilterAndProjectTransformProperties", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewTypePropertiesNewFilterAndProjectTransformProperties fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewTypePropertiesNewFilterAndProjectTransformProperties fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNewTypePropertiesNewFilterAndProjectTransformProperties {
+            r#type_key: json_required<ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesTypeKey>(bytes, offsets, depth, "typeKey", start)?,
+            r#live_table_id: json_required<str>(bytes, offsets, depth, "liveTableId", start)?,
+            r#columns: json_required<Vec<ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItem>>(bytes, offsets, depth, "columns", start)?,
+            r#filter_expressions: json_required<Vec<str>>(bytes, offsets, depth, "filterExpressions", start)?,
+            r#user_defined_partition_spec: json_optional<Vec<ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesUserDefinedPartitionSpecItem>>(bytes, offsets, depth, "userDefinedPartitionSpec")?,
+            r#sort_column_name: json_optional<str>(bytes, offsets, depth, "sortColumnName")?,
+        }
+    }
+    fn to_json(v: ModelNewTypePropertiesNewFilterAndProjectTransformProperties, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type_key, "typeKey", mut out, mut at, mut comma)
+        json_write(v.r#live_table_id, "liveTableId", mut out, mut at, mut comma)
+        json_write(v.r#columns, "columns", mut out, mut at, mut comma)
+        json_write(v.r#filter_expressions, "filterExpressions", mut out, mut at, mut comma)
+        json_write_some(v.r#user_defined_partition_spec, "userDefinedPartitionSpec", mut out, mut at, mut comma)
+        json_write_some(v.r#sort_column_name, "sortColumnName", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesTypeKey {
+    Newfilterandprojecttransformproperties,
+}
+
+pub fn ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesTypeKey.wire(value: ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesTypeKey) -> str {
+    match value {
+        .Newfilterandprojecttransformproperties => "newFilterAndProjectTransformProperties",
+    }
+}
+
+impl std.Json for ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesTypeKey {
+    fn to_json(value: ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesTypeKey, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesTypeKey fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesTypeKey fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesTypeKey", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesTypeKey fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "newFilterAndProjectTransformProperties" => .Newfilterandprojecttransformproperties,
+            _ => fail std.json.Bad { at: start, expected: "ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesTypeKey", found: .Str },
+        }
+    }
+}
+
+pub struct ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItem {
+    pub r#name: str,
+    pub r#type: ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemType,
+    pub r#expression: str,
+    pub r#nested_columns: Option<Vec<ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemNestedColumnsItem>> = .None,
+}
+
+impl std.Json for ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItem {
+    fn absent() -> ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItem {
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#type: json_required<ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemType>(bytes, offsets, depth, "type", start)?,
+            r#expression: json_required<str>(bytes, offsets, depth, "expression", start)?,
+            r#nested_columns: json_optional<Vec<ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemNestedColumnsItem>>(bytes, offsets, depth, "nestedColumns")?,
+        }
+    }
+    fn to_json(v: ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write(v.r#expression, "expression", mut out, mut at, mut comma)
+        json_write_some(v.r#nested_columns, "nestedColumns", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemType {
+    pub r#type_id: ModelTypeId,
+    pub r#type_parameters: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemType {
+    fn absent() -> ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemType", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemType fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemType {
+            r#type_id: json_required<ModelTypeId>(bytes, offsets, depth, "typeId", start)?,
+            r#type_parameters: json_optional<Map<str, str>>(bytes, offsets, depth, "typeParameters")?,
+        }
+    }
+    fn to_json(v: ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemType, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type_id, "typeId", mut out, mut at, mut comma)
+        json_write_some(v.r#type_parameters, "typeParameters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemNestedColumnsItem {
+    pub r#name: str,
+    pub r#type: ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemNestedColumnsItemType,
+    pub r#nested_columns: Option<Vec<ModelNewFilterAndProjectTransformNestedColumn>> = .None,
+}
+
+impl std.Json for ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemNestedColumnsItem {
+    fn absent() -> ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemNestedColumnsItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemNestedColumnsItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemNestedColumnsItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemNestedColumnsItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemNestedColumnsItem {
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#type: json_required<ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemNestedColumnsItemType>(bytes, offsets, depth, "type", start)?,
+            r#nested_columns: json_optional<Vec<ModelNewFilterAndProjectTransformNestedColumn>>(bytes, offsets, depth, "nestedColumns")?,
+        }
+    }
+    fn to_json(v: ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemNestedColumnsItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write_some(v.r#nested_columns, "nestedColumns", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemNestedColumnsItemType {
+    pub r#type_id: ModelTypeId,
+    pub r#type_parameters: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemNestedColumnsItemType {
+    fn absent() -> ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemNestedColumnsItemType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemNestedColumnsItemType", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemNestedColumnsItemType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemNestedColumnsItemType fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemNestedColumnsItemType {
+            r#type_id: json_required<ModelTypeId>(bytes, offsets, depth, "typeId", start)?,
+            r#type_parameters: json_optional<Map<str, str>>(bytes, offsets, depth, "typeParameters")?,
+        }
+    }
+    fn to_json(v: ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesColumnsItemNestedColumnsItemType, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type_id, "typeId", mut out, mut at, mut comma)
+        json_write_some(v.r#type_parameters, "typeParameters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNewFilterAndProjectTransformNestedColumn {
+    pub r#name: str,
+    pub r#type: ModelNewFilterAndProjectTransformNestedColumnType,
+    pub r#nested_columns: Option<Vec<Nested<ModelNewFilterAndProjectTransformNestedColumn>>> = .None,
+}
+
+impl std.Json for ModelNewFilterAndProjectTransformNestedColumn {
+    fn absent() -> ModelNewFilterAndProjectTransformNestedColumn fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewFilterAndProjectTransformNestedColumn", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewFilterAndProjectTransformNestedColumn fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewFilterAndProjectTransformNestedColumn fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNewFilterAndProjectTransformNestedColumn {
+            r#name: json_required<str>(bytes, offsets, depth, "name", start)?,
+            r#type: json_required<ModelNewFilterAndProjectTransformNestedColumnType>(bytes, offsets, depth, "type", start)?,
+            r#nested_columns: json_optional<Vec<Nested<ModelNewFilterAndProjectTransformNestedColumn>>>(bytes, offsets, depth, "nestedColumns")?,
+        }
+    }
+    fn to_json(v: ModelNewFilterAndProjectTransformNestedColumn, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#name, "name", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write_some(v.r#nested_columns, "nestedColumns", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNewFilterAndProjectTransformNestedColumnType {
+    pub r#type_id: ModelTypeId,
+    pub r#type_parameters: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelNewFilterAndProjectTransformNestedColumnType {
+    fn absent() -> ModelNewFilterAndProjectTransformNestedColumnType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewFilterAndProjectTransformNestedColumnType", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewFilterAndProjectTransformNestedColumnType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewFilterAndProjectTransformNestedColumnType fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNewFilterAndProjectTransformNestedColumnType {
+            r#type_id: json_required<ModelTypeId>(bytes, offsets, depth, "typeId", start)?,
+            r#type_parameters: json_optional<Map<str, str>>(bytes, offsets, depth, "typeParameters")?,
+        }
+    }
+    fn to_json(v: ModelNewFilterAndProjectTransformNestedColumnType, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type_id, "typeId", mut out, mut at, mut comma)
+        json_write_some(v.r#type_parameters, "typeParameters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesUserDefinedPartitionSpecItem {
+    pub r#trino_column_name: str,
+    pub r#transform_type: str,
+    pub r#bucket_count: Option<i32> = .None,
+    pub r#truncate_width: Option<i32> = .None,
+}
+
+impl std.Json for ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesUserDefinedPartitionSpecItem {
+    fn absent() -> ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesUserDefinedPartitionSpecItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesUserDefinedPartitionSpecItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesUserDefinedPartitionSpecItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesUserDefinedPartitionSpecItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesUserDefinedPartitionSpecItem {
+            r#trino_column_name: json_required<str>(bytes, offsets, depth, "trinoColumnName", start)?,
+            r#transform_type: json_required<str>(bytes, offsets, depth, "transformType", start)?,
+            r#bucket_count: json_optional<i32>(bytes, offsets, depth, "bucketCount")?,
+            r#truncate_width: json_optional<i32>(bytes, offsets, depth, "truncateWidth")?,
+        }
+    }
+    fn to_json(v: ModelNewTypePropertiesNewFilterAndProjectTransformPropertiesUserDefinedPartitionSpecItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#trino_column_name, "trinoColumnName", mut out, mut at, mut comma)
+        json_write(v.r#transform_type, "transformType", mut out, mut at, mut comma)
+        json_write_some(v.r#bucket_count, "bucketCount", mut out, mut at, mut comma)
+        json_write_some(v.r#truncate_width, "truncateWidth", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelLiveTable {
+    pub r#sync_token: str,
+    pub r#live_table_id: str,
+    pub r#description: Option<str> = .None,
+    pub r#cloud_region_id: str,
+    pub r#catalog_id: Option<str> = .None,
+    pub r#galaxy_rest_catalog_id: Option<str> = .None,
+    pub r#catalog_name: str,
+    pub r#schema_name: str,
+    pub r#table_name: str,
+    pub r#live_table_state: ModelLiveTableState,
+    pub r#data_retention_days: Option<i32> = .None,
+    pub r#snapshot_retention_days: i32,
+    pub r#failure_mode: ModelFailureMode,
+    pub r#error_notification_count: i32,
+    pub r#warn_notification_count: i32,
+    pub r#stop_type: Option<str> = .None,
+    pub r#stop_message: Option<str> = .None,
+    pub r#type_properties: ModelTypeProperties,
+}
+
+impl std.Json for ModelLiveTable {
+    fn absent() -> ModelLiveTable fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelLiveTable", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelLiveTable fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelLiveTable fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelLiveTable {
+            r#sync_token: json_required<str>(bytes, offsets, depth, "syncToken", start)?,
+            r#live_table_id: json_required<str>(bytes, offsets, depth, "liveTableId", start)?,
+            r#description: json_optional<str>(bytes, offsets, depth, "description")?,
+            r#cloud_region_id: json_required<str>(bytes, offsets, depth, "cloudRegionId", start)?,
+            r#catalog_id: json_optional<str>(bytes, offsets, depth, "catalogId")?,
+            r#galaxy_rest_catalog_id: json_optional<str>(bytes, offsets, depth, "galaxyRestCatalogId")?,
+            r#catalog_name: json_required<str>(bytes, offsets, depth, "catalogName", start)?,
+            r#schema_name: json_required<str>(bytes, offsets, depth, "schemaName", start)?,
+            r#table_name: json_required<str>(bytes, offsets, depth, "tableName", start)?,
+            r#live_table_state: json_required<ModelLiveTableState>(bytes, offsets, depth, "liveTableState", start)?,
+            r#data_retention_days: json_optional<i32>(bytes, offsets, depth, "dataRetentionDays")?,
+            r#snapshot_retention_days: json_required<i32>(bytes, offsets, depth, "snapshotRetentionDays", start)?,
+            r#failure_mode: json_required<ModelFailureMode>(bytes, offsets, depth, "failureMode", start)?,
+            r#error_notification_count: json_required<i32>(bytes, offsets, depth, "errorNotificationCount", start)?,
+            r#warn_notification_count: json_required<i32>(bytes, offsets, depth, "warnNotificationCount", start)?,
+            r#stop_type: json_optional<str>(bytes, offsets, depth, "stopType")?,
+            r#stop_message: json_optional<str>(bytes, offsets, depth, "stopMessage")?,
+            r#type_properties: json_required<ModelTypeProperties>(bytes, offsets, depth, "typeProperties", start)?,
+        }
+    }
+    fn to_json(v: ModelLiveTable, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#sync_token, "syncToken", mut out, mut at, mut comma)
+        json_write(v.r#live_table_id, "liveTableId", mut out, mut at, mut comma)
+        json_write_some(v.r#description, "description", mut out, mut at, mut comma)
+        json_write(v.r#cloud_region_id, "cloudRegionId", mut out, mut at, mut comma)
+        json_write_some(v.r#catalog_id, "catalogId", mut out, mut at, mut comma)
+        json_write_some(v.r#galaxy_rest_catalog_id, "galaxyRestCatalogId", mut out, mut at, mut comma)
+        json_write(v.r#catalog_name, "catalogName", mut out, mut at, mut comma)
+        json_write(v.r#schema_name, "schemaName", mut out, mut at, mut comma)
+        json_write(v.r#table_name, "tableName", mut out, mut at, mut comma)
+        json_write(v.r#live_table_state, "liveTableState", mut out, mut at, mut comma)
+        json_write_some(v.r#data_retention_days, "dataRetentionDays", mut out, mut at, mut comma)
+        json_write(v.r#snapshot_retention_days, "snapshotRetentionDays", mut out, mut at, mut comma)
+        json_write(v.r#failure_mode, "failureMode", mut out, mut at, mut comma)
+        json_write(v.r#error_notification_count, "errorNotificationCount", mut out, mut at, mut comma)
+        json_write(v.r#warn_notification_count, "warnNotificationCount", mut out, mut at, mut comma)
+        json_write_some(v.r#stop_type, "stopType", mut out, mut at, mut comma)
+        json_write_some(v.r#stop_message, "stopMessage", mut out, mut at, mut comma)
+        json_write(v.r#type_properties, "typeProperties", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelLiveTableState {
+    Stopped,
+    Stopping,
+    Running,
+    Unknown(str),
+}
+
+pub fn ModelLiveTableState.wire(value: ModelLiveTableState) -> str {
+    match value {
+        .Stopped => "Stopped",
+        .Stopping => "Stopping",
+        .Running => "Running",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelLiveTableState {
+    fn to_json(value: ModelLiveTableState, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelLiveTableState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelLiveTableState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelLiveTableState", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelLiveTableState fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "Stopped" => .Stopped,
+            "Stopping" => .Stopping,
+            "Running" => .Running,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelTypeProperties {
+    TypePropertiesKafkaIngestProperties(ModelTypePropertiesKafkaIngestProperties),
+    TypePropertiesFileIngestProperties(ModelTypePropertiesFileIngestProperties),
+    TypePropertiesIngestJsonTransformProperties(ModelTypePropertiesIngestJsonTransformProperties),
+    TypePropertiesIngestSchemaRegistryAvroTransformProperties(ModelTypePropertiesIngestSchemaRegistryAvroTransformProperties),
+    TypePropertiesFilterAndProjectTransformProperties(ModelTypePropertiesFilterAndProjectTransformProperties),
+}
+
+impl std.Json for ModelTypeProperties {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTypeProperties", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .TypePropertiesKafkaIngestProperties(v) => std.Json.to_json(v, mut out, mut at),
+            .TypePropertiesFileIngestProperties(v) => std.Json.to_json(v, mut out, mut at),
+            .TypePropertiesIngestJsonTransformProperties(v) => std.Json.to_json(v, mut out, mut at),
+            .TypePropertiesIngestSchemaRegistryAvroTransformProperties(v) => std.Json.to_json(v, mut out, mut at),
+            .TypePropertiesFilterAndProjectTransformProperties(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelTypeProperties>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let tag = c.field("typeKey")?.as_str()?
+            if tag == "kafkaIngestProperties" { return .TypePropertiesKafkaIngestProperties(std.Json.from_json_at<ModelTypePropertiesKafkaIngestProperties>(bytes, mut at, depth)?) }
+            if tag == "fileIngestProperties" { return .TypePropertiesFileIngestProperties(std.Json.from_json_at<ModelTypePropertiesFileIngestProperties>(bytes, mut at, depth)?) }
+            if tag == "ingestJsonTransformProperties" { return .TypePropertiesIngestJsonTransformProperties(std.Json.from_json_at<ModelTypePropertiesIngestJsonTransformProperties>(bytes, mut at, depth)?) }
+            if tag == "ingestSchemaRegistryAvroTransformProperties" { return .TypePropertiesIngestSchemaRegistryAvroTransformProperties(std.Json.from_json_at<ModelTypePropertiesIngestSchemaRegistryAvroTransformProperties>(bytes, mut at, depth)?) }
+            if tag == "filterAndProjectTransformProperties" { return .TypePropertiesFilterAndProjectTransformProperties(std.Json.from_json_at<ModelTypePropertiesFilterAndProjectTransformProperties>(bytes, mut at, depth)?) }
+        }
+        fail std.json.Bad { at, expected: "ModelTypeProperties", found: .Other }
+    }
+}
+
+pub struct ModelTypePropertiesKafkaIngestProperties {
+    pub r#type_key: ModelTypePropertiesKafkaIngestPropertiesTypeKey,
+    pub r#kafka_ingest_source_id: str,
+    pub r#kafka_topic_name: str,
+    pub r#start_strategy: ModelKafkaStartStrategy,
+    pub r#partition_max_bytes_per_sec: i32,
+    pub r#latency_mode: ModelLatencyMode,
+}
+
+impl std.Json for ModelTypePropertiesKafkaIngestProperties {
+    fn absent() -> ModelTypePropertiesKafkaIngestProperties fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTypePropertiesKafkaIngestProperties", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTypePropertiesKafkaIngestProperties fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTypePropertiesKafkaIngestProperties fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTypePropertiesKafkaIngestProperties {
+            r#type_key: json_required<ModelTypePropertiesKafkaIngestPropertiesTypeKey>(bytes, offsets, depth, "typeKey", start)?,
+            r#kafka_ingest_source_id: json_required<str>(bytes, offsets, depth, "kafkaIngestSourceId", start)?,
+            r#kafka_topic_name: json_required<str>(bytes, offsets, depth, "kafkaTopicName", start)?,
+            r#start_strategy: json_required<ModelKafkaStartStrategy>(bytes, offsets, depth, "startStrategy", start)?,
+            r#partition_max_bytes_per_sec: json_required<i32>(bytes, offsets, depth, "partitionMaxBytesPerSec", start)?,
+            r#latency_mode: json_required<ModelLatencyMode>(bytes, offsets, depth, "latencyMode", start)?,
+        }
+    }
+    fn to_json(v: ModelTypePropertiesKafkaIngestProperties, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type_key, "typeKey", mut out, mut at, mut comma)
+        json_write(v.r#kafka_ingest_source_id, "kafkaIngestSourceId", mut out, mut at, mut comma)
+        json_write(v.r#kafka_topic_name, "kafkaTopicName", mut out, mut at, mut comma)
+        json_write(v.r#start_strategy, "startStrategy", mut out, mut at, mut comma)
+        json_write(v.r#partition_max_bytes_per_sec, "partitionMaxBytesPerSec", mut out, mut at, mut comma)
+        json_write(v.r#latency_mode, "latencyMode", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelTypePropertiesKafkaIngestPropertiesTypeKey {
+    Kafkaingestproperties,
+}
+
+pub fn ModelTypePropertiesKafkaIngestPropertiesTypeKey.wire(value: ModelTypePropertiesKafkaIngestPropertiesTypeKey) -> str {
+    match value {
+        .Kafkaingestproperties => "kafkaIngestProperties",
+    }
+}
+
+impl std.Json for ModelTypePropertiesKafkaIngestPropertiesTypeKey {
+    fn to_json(value: ModelTypePropertiesKafkaIngestPropertiesTypeKey, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTypePropertiesKafkaIngestPropertiesTypeKey fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelTypePropertiesKafkaIngestPropertiesTypeKey fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTypePropertiesKafkaIngestPropertiesTypeKey", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTypePropertiesKafkaIngestPropertiesTypeKey fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "kafkaIngestProperties" => .Kafkaingestproperties,
+            _ => fail std.json.Bad { at: start, expected: "ModelTypePropertiesKafkaIngestPropertiesTypeKey", found: .Str },
+        }
+    }
+}
+
+pub struct ModelTypePropertiesFileIngestProperties {
+    pub r#type_key: ModelTypePropertiesFileIngestPropertiesTypeKey,
+    pub r#file_ingest_source_id: str,
+    pub r#path_suffix: Option<str> = .None,
+    pub r#file_format: ModelFileFormat,
+    pub r#polling_interval_in_minutes: i32,
+    pub r#csv_parameters: Option<ModelTypePropertiesFileIngestPropertiesCsvParameters> = .None,
+}
+
+impl std.Json for ModelTypePropertiesFileIngestProperties {
+    fn absent() -> ModelTypePropertiesFileIngestProperties fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTypePropertiesFileIngestProperties", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTypePropertiesFileIngestProperties fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTypePropertiesFileIngestProperties fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTypePropertiesFileIngestProperties {
+            r#type_key: json_required<ModelTypePropertiesFileIngestPropertiesTypeKey>(bytes, offsets, depth, "typeKey", start)?,
+            r#file_ingest_source_id: json_required<str>(bytes, offsets, depth, "fileIngestSourceId", start)?,
+            r#path_suffix: json_optional<str>(bytes, offsets, depth, "pathSuffix")?,
+            r#file_format: json_required<ModelFileFormat>(bytes, offsets, depth, "fileFormat", start)?,
+            r#polling_interval_in_minutes: json_required<i32>(bytes, offsets, depth, "pollingIntervalInMinutes", start)?,
+            r#csv_parameters: json_optional<ModelTypePropertiesFileIngestPropertiesCsvParameters>(bytes, offsets, depth, "csvParameters")?,
+        }
+    }
+    fn to_json(v: ModelTypePropertiesFileIngestProperties, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type_key, "typeKey", mut out, mut at, mut comma)
+        json_write(v.r#file_ingest_source_id, "fileIngestSourceId", mut out, mut at, mut comma)
+        json_write_some(v.r#path_suffix, "pathSuffix", mut out, mut at, mut comma)
+        json_write(v.r#file_format, "fileFormat", mut out, mut at, mut comma)
+        json_write(v.r#polling_interval_in_minutes, "pollingIntervalInMinutes", mut out, mut at, mut comma)
+        json_write_some(v.r#csv_parameters, "csvParameters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelTypePropertiesFileIngestPropertiesTypeKey {
+    Fileingestproperties,
+}
+
+pub fn ModelTypePropertiesFileIngestPropertiesTypeKey.wire(value: ModelTypePropertiesFileIngestPropertiesTypeKey) -> str {
+    match value {
+        .Fileingestproperties => "fileIngestProperties",
+    }
+}
+
+impl std.Json for ModelTypePropertiesFileIngestPropertiesTypeKey {
+    fn to_json(value: ModelTypePropertiesFileIngestPropertiesTypeKey, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTypePropertiesFileIngestPropertiesTypeKey fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelTypePropertiesFileIngestPropertiesTypeKey fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTypePropertiesFileIngestPropertiesTypeKey", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTypePropertiesFileIngestPropertiesTypeKey fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "fileIngestProperties" => .Fileingestproperties,
+            _ => fail std.json.Bad { at: start, expected: "ModelTypePropertiesFileIngestPropertiesTypeKey", found: .Str },
+        }
+    }
+}
+
+pub struct ModelTypePropertiesFileIngestPropertiesCsvParameters {
+    pub r#delimiter: ModelCsvDelimiter,
+    pub r#quote_char: ModelCsvQuoteChar,
+    pub r#escape_char: ModelCsvEscapeChar,
+    pub r#num_header_lines_to_exclude: i32,
+}
+
+impl std.Json for ModelTypePropertiesFileIngestPropertiesCsvParameters {
+    fn absent() -> ModelTypePropertiesFileIngestPropertiesCsvParameters fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTypePropertiesFileIngestPropertiesCsvParameters", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTypePropertiesFileIngestPropertiesCsvParameters fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTypePropertiesFileIngestPropertiesCsvParameters fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTypePropertiesFileIngestPropertiesCsvParameters {
+            r#delimiter: json_required<ModelCsvDelimiter>(bytes, offsets, depth, "delimiter", start)?,
+            r#quote_char: json_required<ModelCsvQuoteChar>(bytes, offsets, depth, "quoteChar", start)?,
+            r#escape_char: json_required<ModelCsvEscapeChar>(bytes, offsets, depth, "escapeChar", start)?,
+            r#num_header_lines_to_exclude: json_required<i32>(bytes, offsets, depth, "numHeaderLinesToExclude", start)?,
+        }
+    }
+    fn to_json(v: ModelTypePropertiesFileIngestPropertiesCsvParameters, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#delimiter, "delimiter", mut out, mut at, mut comma)
+        json_write(v.r#quote_char, "quoteChar", mut out, mut at, mut comma)
+        json_write(v.r#escape_char, "escapeChar", mut out, mut at, mut comma)
+        json_write(v.r#num_header_lines_to_exclude, "numHeaderLinesToExclude", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTypePropertiesIngestJsonTransformProperties {
+    pub r#type_key: ModelTypePropertiesIngestJsonTransformPropertiesTypeKey,
+    pub r#live_table_id: str,
+    pub r#user_defined_schema: Vec<ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItem>,
+    pub r#user_defined_partition_spec: Option<Vec<ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedPartitionSpecItem>> = .None,
+    pub r#sort_column_name: Option<str> = .None,
+    pub r#fanout_columns: Option<Vec<ModelTypePropertiesIngestJsonTransformPropertiesFanoutColumnsItem>> = .None,
+}
+
+impl std.Json for ModelTypePropertiesIngestJsonTransformProperties {
+    fn absent() -> ModelTypePropertiesIngestJsonTransformProperties fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTypePropertiesIngestJsonTransformProperties", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTypePropertiesIngestJsonTransformProperties fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTypePropertiesIngestJsonTransformProperties fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTypePropertiesIngestJsonTransformProperties {
+            r#type_key: json_required<ModelTypePropertiesIngestJsonTransformPropertiesTypeKey>(bytes, offsets, depth, "typeKey", start)?,
+            r#live_table_id: json_required<str>(bytes, offsets, depth, "liveTableId", start)?,
+            r#user_defined_schema: json_required<Vec<ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItem>>(bytes, offsets, depth, "userDefinedSchema", start)?,
+            r#user_defined_partition_spec: json_optional<Vec<ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedPartitionSpecItem>>(bytes, offsets, depth, "userDefinedPartitionSpec")?,
+            r#sort_column_name: json_optional<str>(bytes, offsets, depth, "sortColumnName")?,
+            r#fanout_columns: json_optional<Vec<ModelTypePropertiesIngestJsonTransformPropertiesFanoutColumnsItem>>(bytes, offsets, depth, "fanoutColumns")?,
+        }
+    }
+    fn to_json(v: ModelTypePropertiesIngestJsonTransformProperties, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type_key, "typeKey", mut out, mut at, mut comma)
+        json_write(v.r#live_table_id, "liveTableId", mut out, mut at, mut comma)
+        json_write(v.r#user_defined_schema, "userDefinedSchema", mut out, mut at, mut comma)
+        json_write_some(v.r#user_defined_partition_spec, "userDefinedPartitionSpec", mut out, mut at, mut comma)
+        json_write_some(v.r#sort_column_name, "sortColumnName", mut out, mut at, mut comma)
+        json_write_some(v.r#fanout_columns, "fanoutColumns", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelTypePropertiesIngestJsonTransformPropertiesTypeKey {
+    Ingestjsontransformproperties,
+}
+
+pub fn ModelTypePropertiesIngestJsonTransformPropertiesTypeKey.wire(value: ModelTypePropertiesIngestJsonTransformPropertiesTypeKey) -> str {
+    match value {
+        .Ingestjsontransformproperties => "ingestJsonTransformProperties",
+    }
+}
+
+impl std.Json for ModelTypePropertiesIngestJsonTransformPropertiesTypeKey {
+    fn to_json(value: ModelTypePropertiesIngestJsonTransformPropertiesTypeKey, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTypePropertiesIngestJsonTransformPropertiesTypeKey fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelTypePropertiesIngestJsonTransformPropertiesTypeKey fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTypePropertiesIngestJsonTransformPropertiesTypeKey", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTypePropertiesIngestJsonTransformPropertiesTypeKey fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "ingestJsonTransformProperties" => .Ingestjsontransformproperties,
+            _ => fail std.json.Bad { at: start, expected: "ModelTypePropertiesIngestJsonTransformPropertiesTypeKey", found: .Str },
+        }
+    }
+}
+
+pub struct ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItem {
+    pub r#column_id: i32,
+    pub r#trino_column_name: str,
+    pub r#field_parser_config: ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItemFieldParserConfig,
+    pub r#trino_type: ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItemTrinoType,
+    pub r#nested_columns: Vec<ModelIngestColumn>,
+}
+
+impl std.Json for ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItem {
+    fn absent() -> ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItem {
+            r#column_id: json_required<i32>(bytes, offsets, depth, "columnId", start)?,
+            r#trino_column_name: json_required<str>(bytes, offsets, depth, "trinoColumnName", start)?,
+            r#field_parser_config: json_required<ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItemFieldParserConfig>(bytes, offsets, depth, "fieldParserConfig", start)?,
+            r#trino_type: json_required<ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItemTrinoType>(bytes, offsets, depth, "trinoType", start)?,
+            r#nested_columns: json_required<Vec<ModelIngestColumn>>(bytes, offsets, depth, "nestedColumns", start)?,
+        }
+    }
+    fn to_json(v: ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#column_id, "columnId", mut out, mut at, mut comma)
+        json_write(v.r#trino_column_name, "trinoColumnName", mut out, mut at, mut comma)
+        json_write(v.r#field_parser_config, "fieldParserConfig", mut out, mut at, mut comma)
+        json_write(v.r#trino_type, "trinoType", mut out, mut at, mut comma)
+        json_write(v.r#nested_columns, "nestedColumns", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItemFieldParserConfig {
+    pub r#pointer: str,
+    pub r#parse_parameters: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItemFieldParserConfig {
+    fn absent() -> ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItemFieldParserConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItemFieldParserConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItemFieldParserConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItemFieldParserConfig fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItemFieldParserConfig {
+            r#pointer: json_required<str>(bytes, offsets, depth, "pointer", start)?,
+            r#parse_parameters: json_optional<Map<str, str>>(bytes, offsets, depth, "parseParameters")?,
+        }
+    }
+    fn to_json(v: ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItemFieldParserConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#pointer, "pointer", mut out, mut at, mut comma)
+        json_write_some(v.r#parse_parameters, "parseParameters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItemTrinoType {
+    pub r#type_id: ModelTypeId,
+    pub r#type_parameters: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItemTrinoType {
+    fn absent() -> ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItemTrinoType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItemTrinoType", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItemTrinoType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItemTrinoType fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItemTrinoType {
+            r#type_id: json_required<ModelTypeId>(bytes, offsets, depth, "typeId", start)?,
+            r#type_parameters: json_optional<Map<str, str>>(bytes, offsets, depth, "typeParameters")?,
+        }
+    }
+    fn to_json(v: ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedSchemaItemTrinoType, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type_id, "typeId", mut out, mut at, mut comma)
+        json_write_some(v.r#type_parameters, "typeParameters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelIngestColumn {
+    pub r#column_id: i32,
+    pub r#trino_column_name: str,
+    pub r#field_parser_config: ModelIngestColumnFieldParserConfig,
+    pub r#trino_type: ModelIngestColumnTrinoType,
+    pub r#nested_columns: Vec<Nested<ModelIngestColumn>>,
+}
+
+impl std.Json for ModelIngestColumn {
+    fn absent() -> ModelIngestColumn fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelIngestColumn", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelIngestColumn fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelIngestColumn fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelIngestColumn {
+            r#column_id: json_required<i32>(bytes, offsets, depth, "columnId", start)?,
+            r#trino_column_name: json_required<str>(bytes, offsets, depth, "trinoColumnName", start)?,
+            r#field_parser_config: json_required<ModelIngestColumnFieldParserConfig>(bytes, offsets, depth, "fieldParserConfig", start)?,
+            r#trino_type: json_required<ModelIngestColumnTrinoType>(bytes, offsets, depth, "trinoType", start)?,
+            r#nested_columns: json_required<Vec<Nested<ModelIngestColumn>>>(bytes, offsets, depth, "nestedColumns", start)?,
+        }
+    }
+    fn to_json(v: ModelIngestColumn, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#column_id, "columnId", mut out, mut at, mut comma)
+        json_write(v.r#trino_column_name, "trinoColumnName", mut out, mut at, mut comma)
+        json_write(v.r#field_parser_config, "fieldParserConfig", mut out, mut at, mut comma)
+        json_write(v.r#trino_type, "trinoType", mut out, mut at, mut comma)
+        json_write(v.r#nested_columns, "nestedColumns", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelIngestColumnFieldParserConfig {
+    pub r#pointer: str,
+    pub r#parse_parameters: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelIngestColumnFieldParserConfig {
+    fn absent() -> ModelIngestColumnFieldParserConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelIngestColumnFieldParserConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelIngestColumnFieldParserConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelIngestColumnFieldParserConfig fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelIngestColumnFieldParserConfig {
+            r#pointer: json_required<str>(bytes, offsets, depth, "pointer", start)?,
+            r#parse_parameters: json_optional<Map<str, str>>(bytes, offsets, depth, "parseParameters")?,
+        }
+    }
+    fn to_json(v: ModelIngestColumnFieldParserConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#pointer, "pointer", mut out, mut at, mut comma)
+        json_write_some(v.r#parse_parameters, "parseParameters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelIngestColumnTrinoType {
+    pub r#type_id: ModelTypeId,
+    pub r#type_parameters: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelIngestColumnTrinoType {
+    fn absent() -> ModelIngestColumnTrinoType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelIngestColumnTrinoType", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelIngestColumnTrinoType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelIngestColumnTrinoType fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelIngestColumnTrinoType {
+            r#type_id: json_required<ModelTypeId>(bytes, offsets, depth, "typeId", start)?,
+            r#type_parameters: json_optional<Map<str, str>>(bytes, offsets, depth, "typeParameters")?,
+        }
+    }
+    fn to_json(v: ModelIngestColumnTrinoType, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type_id, "typeId", mut out, mut at, mut comma)
+        json_write_some(v.r#type_parameters, "typeParameters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedPartitionSpecItem {
+    pub r#trino_column_name: str,
+    pub r#transform_type: str,
+    pub r#bucket_count: Option<i32> = .None,
+    pub r#truncate_width: Option<i32> = .None,
+}
+
+impl std.Json for ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedPartitionSpecItem {
+    fn absent() -> ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedPartitionSpecItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedPartitionSpecItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedPartitionSpecItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedPartitionSpecItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedPartitionSpecItem {
+            r#trino_column_name: json_required<str>(bytes, offsets, depth, "trinoColumnName", start)?,
+            r#transform_type: json_required<str>(bytes, offsets, depth, "transformType", start)?,
+            r#bucket_count: json_optional<i32>(bytes, offsets, depth, "bucketCount")?,
+            r#truncate_width: json_optional<i32>(bytes, offsets, depth, "truncateWidth")?,
+        }
+    }
+    fn to_json(v: ModelTypePropertiesIngestJsonTransformPropertiesUserDefinedPartitionSpecItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#trino_column_name, "trinoColumnName", mut out, mut at, mut comma)
+        json_write(v.r#transform_type, "transformType", mut out, mut at, mut comma)
+        json_write_some(v.r#bucket_count, "bucketCount", mut out, mut at, mut comma)
+        json_write_some(v.r#truncate_width, "truncateWidth", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTypePropertiesIngestJsonTransformPropertiesFanoutColumnsItem {
+    pub r#trino_column_name: str,
+    pub r#transform: ModelFanoutTransform,
+}
+
+impl std.Json for ModelTypePropertiesIngestJsonTransformPropertiesFanoutColumnsItem {
+    fn absent() -> ModelTypePropertiesIngestJsonTransformPropertiesFanoutColumnsItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTypePropertiesIngestJsonTransformPropertiesFanoutColumnsItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTypePropertiesIngestJsonTransformPropertiesFanoutColumnsItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTypePropertiesIngestJsonTransformPropertiesFanoutColumnsItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTypePropertiesIngestJsonTransformPropertiesFanoutColumnsItem {
+            r#trino_column_name: json_required<str>(bytes, offsets, depth, "trinoColumnName", start)?,
+            r#transform: json_required<ModelFanoutTransform>(bytes, offsets, depth, "transform", start)?,
+        }
+    }
+    fn to_json(v: ModelTypePropertiesIngestJsonTransformPropertiesFanoutColumnsItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#trino_column_name, "trinoColumnName", mut out, mut at, mut comma)
+        json_write(v.r#transform, "transform", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTypePropertiesIngestSchemaRegistryAvroTransformProperties {
+    pub r#type_key: ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesTypeKey,
+    pub r#live_table_id: str,
+    pub r#schema_registry_id: str,
+    pub r#subject_name: str,
+    pub r#user_defined_partition_spec: Option<Vec<ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesUserDefinedPartitionSpecItem>> = .None,
+    pub r#sort_column_name: Option<str> = .None,
+    pub r#fanout_columns: Option<Vec<ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesFanoutColumnsItem>> = .None,
+}
+
+impl std.Json for ModelTypePropertiesIngestSchemaRegistryAvroTransformProperties {
+    fn absent() -> ModelTypePropertiesIngestSchemaRegistryAvroTransformProperties fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTypePropertiesIngestSchemaRegistryAvroTransformProperties", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTypePropertiesIngestSchemaRegistryAvroTransformProperties fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTypePropertiesIngestSchemaRegistryAvroTransformProperties fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTypePropertiesIngestSchemaRegistryAvroTransformProperties {
+            r#type_key: json_required<ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesTypeKey>(bytes, offsets, depth, "typeKey", start)?,
+            r#live_table_id: json_required<str>(bytes, offsets, depth, "liveTableId", start)?,
+            r#schema_registry_id: json_required<str>(bytes, offsets, depth, "schemaRegistryId", start)?,
+            r#subject_name: json_required<str>(bytes, offsets, depth, "subjectName", start)?,
+            r#user_defined_partition_spec: json_optional<Vec<ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesUserDefinedPartitionSpecItem>>(bytes, offsets, depth, "userDefinedPartitionSpec")?,
+            r#sort_column_name: json_optional<str>(bytes, offsets, depth, "sortColumnName")?,
+            r#fanout_columns: json_optional<Vec<ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesFanoutColumnsItem>>(bytes, offsets, depth, "fanoutColumns")?,
+        }
+    }
+    fn to_json(v: ModelTypePropertiesIngestSchemaRegistryAvroTransformProperties, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type_key, "typeKey", mut out, mut at, mut comma)
+        json_write(v.r#live_table_id, "liveTableId", mut out, mut at, mut comma)
+        json_write(v.r#schema_registry_id, "schemaRegistryId", mut out, mut at, mut comma)
+        json_write(v.r#subject_name, "subjectName", mut out, mut at, mut comma)
+        json_write_some(v.r#user_defined_partition_spec, "userDefinedPartitionSpec", mut out, mut at, mut comma)
+        json_write_some(v.r#sort_column_name, "sortColumnName", mut out, mut at, mut comma)
+        json_write_some(v.r#fanout_columns, "fanoutColumns", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesTypeKey {
+    Ingestschemaregistryavrotransformproperties,
+}
+
+pub fn ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesTypeKey.wire(value: ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesTypeKey) -> str {
+    match value {
+        .Ingestschemaregistryavrotransformproperties => "ingestSchemaRegistryAvroTransformProperties",
+    }
+}
+
+impl std.Json for ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesTypeKey {
+    fn to_json(value: ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesTypeKey, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesTypeKey fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesTypeKey fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesTypeKey", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesTypeKey fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "ingestSchemaRegistryAvroTransformProperties" => .Ingestschemaregistryavrotransformproperties,
+            _ => fail std.json.Bad { at: start, expected: "ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesTypeKey", found: .Str },
+        }
+    }
+}
+
+pub struct ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesUserDefinedPartitionSpecItem {
+    pub r#trino_column_name: str,
+    pub r#transform_type: str,
+    pub r#bucket_count: Option<i32> = .None,
+    pub r#truncate_width: Option<i32> = .None,
+}
+
+impl std.Json for ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesUserDefinedPartitionSpecItem {
+    fn absent() -> ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesUserDefinedPartitionSpecItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesUserDefinedPartitionSpecItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesUserDefinedPartitionSpecItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesUserDefinedPartitionSpecItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesUserDefinedPartitionSpecItem {
+            r#trino_column_name: json_required<str>(bytes, offsets, depth, "trinoColumnName", start)?,
+            r#transform_type: json_required<str>(bytes, offsets, depth, "transformType", start)?,
+            r#bucket_count: json_optional<i32>(bytes, offsets, depth, "bucketCount")?,
+            r#truncate_width: json_optional<i32>(bytes, offsets, depth, "truncateWidth")?,
+        }
+    }
+    fn to_json(v: ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesUserDefinedPartitionSpecItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#trino_column_name, "trinoColumnName", mut out, mut at, mut comma)
+        json_write(v.r#transform_type, "transformType", mut out, mut at, mut comma)
+        json_write_some(v.r#bucket_count, "bucketCount", mut out, mut at, mut comma)
+        json_write_some(v.r#truncate_width, "truncateWidth", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesFanoutColumnsItem {
+    pub r#trino_column_name: str,
+    pub r#transform: ModelFanoutTransform,
+}
+
+impl std.Json for ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesFanoutColumnsItem {
+    fn absent() -> ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesFanoutColumnsItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesFanoutColumnsItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesFanoutColumnsItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesFanoutColumnsItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesFanoutColumnsItem {
+            r#trino_column_name: json_required<str>(bytes, offsets, depth, "trinoColumnName", start)?,
+            r#transform: json_required<ModelFanoutTransform>(bytes, offsets, depth, "transform", start)?,
+        }
+    }
+    fn to_json(v: ModelTypePropertiesIngestSchemaRegistryAvroTransformPropertiesFanoutColumnsItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#trino_column_name, "trinoColumnName", mut out, mut at, mut comma)
+        json_write(v.r#transform, "transform", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTypePropertiesFilterAndProjectTransformProperties {
+    pub r#type_key: ModelTypePropertiesFilterAndProjectTransformPropertiesTypeKey,
+    pub r#live_table_id: str,
+    pub r#columns: Vec<ModelTypePropertiesFilterAndProjectTransformPropertiesColumnsItem>,
+    pub r#filter_expressions: Vec<str>,
+    pub r#user_defined_partition_spec: Option<Vec<ModelTypePropertiesFilterAndProjectTransformPropertiesUserDefinedPartitionSpecItem>> = .None,
+    pub r#sort_column_name: Option<str> = .None,
+}
+
+impl std.Json for ModelTypePropertiesFilterAndProjectTransformProperties {
+    fn absent() -> ModelTypePropertiesFilterAndProjectTransformProperties fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTypePropertiesFilterAndProjectTransformProperties", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTypePropertiesFilterAndProjectTransformProperties fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTypePropertiesFilterAndProjectTransformProperties fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTypePropertiesFilterAndProjectTransformProperties {
+            r#type_key: json_required<ModelTypePropertiesFilterAndProjectTransformPropertiesTypeKey>(bytes, offsets, depth, "typeKey", start)?,
+            r#live_table_id: json_required<str>(bytes, offsets, depth, "liveTableId", start)?,
+            r#columns: json_required<Vec<ModelTypePropertiesFilterAndProjectTransformPropertiesColumnsItem>>(bytes, offsets, depth, "columns", start)?,
+            r#filter_expressions: json_required<Vec<str>>(bytes, offsets, depth, "filterExpressions", start)?,
+            r#user_defined_partition_spec: json_optional<Vec<ModelTypePropertiesFilterAndProjectTransformPropertiesUserDefinedPartitionSpecItem>>(bytes, offsets, depth, "userDefinedPartitionSpec")?,
+            r#sort_column_name: json_optional<str>(bytes, offsets, depth, "sortColumnName")?,
+        }
+    }
+    fn to_json(v: ModelTypePropertiesFilterAndProjectTransformProperties, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type_key, "typeKey", mut out, mut at, mut comma)
+        json_write(v.r#live_table_id, "liveTableId", mut out, mut at, mut comma)
+        json_write(v.r#columns, "columns", mut out, mut at, mut comma)
+        json_write(v.r#filter_expressions, "filterExpressions", mut out, mut at, mut comma)
+        json_write_some(v.r#user_defined_partition_spec, "userDefinedPartitionSpec", mut out, mut at, mut comma)
+        json_write_some(v.r#sort_column_name, "sortColumnName", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelTypePropertiesFilterAndProjectTransformPropertiesTypeKey {
+    Filterandprojecttransformproperties,
+}
+
+pub fn ModelTypePropertiesFilterAndProjectTransformPropertiesTypeKey.wire(value: ModelTypePropertiesFilterAndProjectTransformPropertiesTypeKey) -> str {
+    match value {
+        .Filterandprojecttransformproperties => "filterAndProjectTransformProperties",
+    }
+}
+
+impl std.Json for ModelTypePropertiesFilterAndProjectTransformPropertiesTypeKey {
+    fn to_json(value: ModelTypePropertiesFilterAndProjectTransformPropertiesTypeKey, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTypePropertiesFilterAndProjectTransformPropertiesTypeKey fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelTypePropertiesFilterAndProjectTransformPropertiesTypeKey fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTypePropertiesFilterAndProjectTransformPropertiesTypeKey", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTypePropertiesFilterAndProjectTransformPropertiesTypeKey fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "filterAndProjectTransformProperties" => .Filterandprojecttransformproperties,
+            _ => fail std.json.Bad { at: start, expected: "ModelTypePropertiesFilterAndProjectTransformPropertiesTypeKey", found: .Str },
+        }
+    }
+}
+
+pub struct ModelTypePropertiesFilterAndProjectTransformPropertiesColumnsItem {
+    pub r#column_id: i32,
+    pub r#trino_column_name: str,
+    pub r#trino_type: ModelTypePropertiesFilterAndProjectTransformPropertiesColumnsItemTrinoType,
+    pub r#expression: Option<str> = .None,
+    pub r#nested_columns: Vec<ModelFilterAndProjectTransformColumn>,
+}
+
+impl std.Json for ModelTypePropertiesFilterAndProjectTransformPropertiesColumnsItem {
+    fn absent() -> ModelTypePropertiesFilterAndProjectTransformPropertiesColumnsItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTypePropertiesFilterAndProjectTransformPropertiesColumnsItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTypePropertiesFilterAndProjectTransformPropertiesColumnsItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTypePropertiesFilterAndProjectTransformPropertiesColumnsItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTypePropertiesFilterAndProjectTransformPropertiesColumnsItem {
+            r#column_id: json_required<i32>(bytes, offsets, depth, "columnId", start)?,
+            r#trino_column_name: json_required<str>(bytes, offsets, depth, "trinoColumnName", start)?,
+            r#trino_type: json_required<ModelTypePropertiesFilterAndProjectTransformPropertiesColumnsItemTrinoType>(bytes, offsets, depth, "trinoType", start)?,
+            r#expression: json_optional<str>(bytes, offsets, depth, "expression")?,
+            r#nested_columns: json_required<Vec<ModelFilterAndProjectTransformColumn>>(bytes, offsets, depth, "nestedColumns", start)?,
+        }
+    }
+    fn to_json(v: ModelTypePropertiesFilterAndProjectTransformPropertiesColumnsItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#column_id, "columnId", mut out, mut at, mut comma)
+        json_write(v.r#trino_column_name, "trinoColumnName", mut out, mut at, mut comma)
+        json_write(v.r#trino_type, "trinoType", mut out, mut at, mut comma)
+        json_write_some(v.r#expression, "expression", mut out, mut at, mut comma)
+        json_write(v.r#nested_columns, "nestedColumns", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTypePropertiesFilterAndProjectTransformPropertiesColumnsItemTrinoType {
+    pub r#type_id: ModelTypeId,
+    pub r#type_parameters: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelTypePropertiesFilterAndProjectTransformPropertiesColumnsItemTrinoType {
+    fn absent() -> ModelTypePropertiesFilterAndProjectTransformPropertiesColumnsItemTrinoType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTypePropertiesFilterAndProjectTransformPropertiesColumnsItemTrinoType", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTypePropertiesFilterAndProjectTransformPropertiesColumnsItemTrinoType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTypePropertiesFilterAndProjectTransformPropertiesColumnsItemTrinoType fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTypePropertiesFilterAndProjectTransformPropertiesColumnsItemTrinoType {
+            r#type_id: json_required<ModelTypeId>(bytes, offsets, depth, "typeId", start)?,
+            r#type_parameters: json_optional<Map<str, str>>(bytes, offsets, depth, "typeParameters")?,
+        }
+    }
+    fn to_json(v: ModelTypePropertiesFilterAndProjectTransformPropertiesColumnsItemTrinoType, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type_id, "typeId", mut out, mut at, mut comma)
+        json_write_some(v.r#type_parameters, "typeParameters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelFilterAndProjectTransformColumn {
+    pub r#column_id: i32,
+    pub r#trino_column_name: str,
+    pub r#trino_type: ModelFilterAndProjectTransformColumnTrinoType,
+    pub r#expression: Option<str> = .None,
+    pub r#nested_columns: Vec<Nested<ModelFilterAndProjectTransformColumn>>,
+}
+
+impl std.Json for ModelFilterAndProjectTransformColumn {
+    fn absent() -> ModelFilterAndProjectTransformColumn fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelFilterAndProjectTransformColumn", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelFilterAndProjectTransformColumn fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelFilterAndProjectTransformColumn fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelFilterAndProjectTransformColumn {
+            r#column_id: json_required<i32>(bytes, offsets, depth, "columnId", start)?,
+            r#trino_column_name: json_required<str>(bytes, offsets, depth, "trinoColumnName", start)?,
+            r#trino_type: json_required<ModelFilterAndProjectTransformColumnTrinoType>(bytes, offsets, depth, "trinoType", start)?,
+            r#expression: json_optional<str>(bytes, offsets, depth, "expression")?,
+            r#nested_columns: json_required<Vec<Nested<ModelFilterAndProjectTransformColumn>>>(bytes, offsets, depth, "nestedColumns", start)?,
+        }
+    }
+    fn to_json(v: ModelFilterAndProjectTransformColumn, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#column_id, "columnId", mut out, mut at, mut comma)
+        json_write(v.r#trino_column_name, "trinoColumnName", mut out, mut at, mut comma)
+        json_write(v.r#trino_type, "trinoType", mut out, mut at, mut comma)
+        json_write_some(v.r#expression, "expression", mut out, mut at, mut comma)
+        json_write(v.r#nested_columns, "nestedColumns", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelFilterAndProjectTransformColumnTrinoType {
+    pub r#type_id: ModelTypeId,
+    pub r#type_parameters: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelFilterAndProjectTransformColumnTrinoType {
+    fn absent() -> ModelFilterAndProjectTransformColumnTrinoType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelFilterAndProjectTransformColumnTrinoType", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelFilterAndProjectTransformColumnTrinoType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelFilterAndProjectTransformColumnTrinoType fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelFilterAndProjectTransformColumnTrinoType {
+            r#type_id: json_required<ModelTypeId>(bytes, offsets, depth, "typeId", start)?,
+            r#type_parameters: json_optional<Map<str, str>>(bytes, offsets, depth, "typeParameters")?,
+        }
+    }
+    fn to_json(v: ModelFilterAndProjectTransformColumnTrinoType, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type_id, "typeId", mut out, mut at, mut comma)
+        json_write_some(v.r#type_parameters, "typeParameters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelTypePropertiesFilterAndProjectTransformPropertiesUserDefinedPartitionSpecItem {
+    pub r#trino_column_name: str,
+    pub r#transform_type: str,
+    pub r#bucket_count: Option<i32> = .None,
+    pub r#truncate_width: Option<i32> = .None,
+}
+
+impl std.Json for ModelTypePropertiesFilterAndProjectTransformPropertiesUserDefinedPartitionSpecItem {
+    fn absent() -> ModelTypePropertiesFilterAndProjectTransformPropertiesUserDefinedPartitionSpecItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelTypePropertiesFilterAndProjectTransformPropertiesUserDefinedPartitionSpecItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelTypePropertiesFilterAndProjectTransformPropertiesUserDefinedPartitionSpecItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelTypePropertiesFilterAndProjectTransformPropertiesUserDefinedPartitionSpecItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelTypePropertiesFilterAndProjectTransformPropertiesUserDefinedPartitionSpecItem {
+            r#trino_column_name: json_required<str>(bytes, offsets, depth, "trinoColumnName", start)?,
+            r#transform_type: json_required<str>(bytes, offsets, depth, "transformType", start)?,
+            r#bucket_count: json_optional<i32>(bytes, offsets, depth, "bucketCount")?,
+            r#truncate_width: json_optional<i32>(bytes, offsets, depth, "truncateWidth")?,
+        }
+    }
+    fn to_json(v: ModelTypePropertiesFilterAndProjectTransformPropertiesUserDefinedPartitionSpecItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#trino_column_name, "trinoColumnName", mut out, mut at, mut comma)
+        json_write(v.r#transform_type, "transformType", mut out, mut at, mut comma)
+        json_write_some(v.r#bucket_count, "bucketCount", mut out, mut at, mut comma)
+        json_write_some(v.r#truncate_width, "truncateWidth", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDeleteLiveTableResponse {
+}
+
+impl std.Json for ModelDeleteLiveTableResponse {
+    fn absent() -> ModelDeleteLiveTableResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDeleteLiveTableResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDeleteLiveTableResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDeleteLiveTableResponse fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        ModelDeleteLiveTableResponse {
+        }
+    }
+    fn to_json(v: ModelDeleteLiveTableResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelPaginatedLiveTable {
+    pub r#next_page_token: Option<str> = .None,
+    pub r#result: Option<Vec<ModelLiveTable>> = .None,
+}
+
+impl std.Json for ModelPaginatedLiveTable {
+    fn absent() -> ModelPaginatedLiveTable fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelPaginatedLiveTable", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelPaginatedLiveTable fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelPaginatedLiveTable fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelPaginatedLiveTable {
+            r#next_page_token: json_optional<str>(bytes, offsets, depth, "nextPageToken")?,
+            r#result: json_optional<Vec<ModelLiveTable>>(bytes, offsets, depth, "result")?,
+        }
+    }
+    fn to_json(v: ModelPaginatedLiveTable, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#next_page_token, "nextPageToken", mut out, mut at, mut comma)
+        json_write_some(v.r#result, "result", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNewSchemaNewJsonSchema {
+    pub r#type_key: ModelNewSchemaNewJsonSchemaTypeKey,
+    pub r#columns: Vec<ModelNewSchemaNewJsonSchemaColumnsItem>,
+    pub r#sort_column_name: Option<str> = .None,
+}
+
+impl std.Json for ModelNewSchemaNewJsonSchema {
+    fn absent() -> ModelNewSchemaNewJsonSchema fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewSchemaNewJsonSchema", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewSchemaNewJsonSchema fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewSchemaNewJsonSchema fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNewSchemaNewJsonSchema {
+            r#type_key: json_required<ModelNewSchemaNewJsonSchemaTypeKey>(bytes, offsets, depth, "typeKey", start)?,
+            r#columns: json_required<Vec<ModelNewSchemaNewJsonSchemaColumnsItem>>(bytes, offsets, depth, "columns", start)?,
+            r#sort_column_name: json_optional<str>(bytes, offsets, depth, "sortColumnName")?,
+        }
+    }
+    fn to_json(v: ModelNewSchemaNewJsonSchema, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type_key, "typeKey", mut out, mut at, mut comma)
+        json_write(v.r#columns, "columns", mut out, mut at, mut comma)
+        json_write_some(v.r#sort_column_name, "sortColumnName", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelNewSchemaNewJsonSchemaTypeKey {
+    Newjsonschema,
+    Unknown(str),
+}
+
+pub fn ModelNewSchemaNewJsonSchemaTypeKey.wire(value: ModelNewSchemaNewJsonSchemaTypeKey) -> str {
+    match value {
+        .Newjsonschema => "newJsonSchema",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelNewSchemaNewJsonSchemaTypeKey {
+    fn to_json(value: ModelNewSchemaNewJsonSchemaTypeKey, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewSchemaNewJsonSchemaTypeKey fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelNewSchemaNewJsonSchemaTypeKey fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewSchemaNewJsonSchemaTypeKey", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewSchemaNewJsonSchemaTypeKey fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "newJsonSchema" => .Newjsonschema,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelNewSchemaNewJsonSchemaColumnsItem {
+    UpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdate(ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdate),
+    UpdatedJsonIngestColumnExistingJsonIngestColumn(ModelUpdatedJsonIngestColumnExistingJsonIngestColumn),
+}
+
+impl std.Json for ModelNewSchemaNewJsonSchemaColumnsItem {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewSchemaNewJsonSchemaColumnsItem", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .UpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdate(v) => std.Json.to_json(v, mut out, mut at),
+            .UpdatedJsonIngestColumnExistingJsonIngestColumn(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelNewSchemaNewJsonSchemaColumnsItem>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let tag = c.field("typeKey")?.as_str()?
+            if tag == "newJsonIngestColumnInSchemaUpdate" { return .UpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdate(std.Json.from_json_at<ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdate>(bytes, mut at, depth)?) }
+            if tag == "existingJsonIngestColumn" { return .UpdatedJsonIngestColumnExistingJsonIngestColumn(std.Json.from_json_at<ModelUpdatedJsonIngestColumnExistingJsonIngestColumn>(bytes, mut at, depth)?) }
+        }
+        fail std.json.Bad { at, expected: "ModelNewSchemaNewJsonSchemaColumnsItem", found: .Other }
+    }
+}
+
+pub struct ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdate {
+    pub r#type_key: ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateTypeKey,
+    pub r#trino_column_name: str,
+    pub r#field_parser_config: ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateFieldParserConfig,
+    pub r#trino_type: ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateTrinoType,
+    pub r#nested_columns: Vec<ModelNewJsonIngestColumnInSchemaUpdate>,
+}
+
+impl std.Json for ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdate {
+    fn absent() -> ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdate fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdate", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdate fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdate fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdate {
+            r#type_key: json_required<ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateTypeKey>(bytes, offsets, depth, "typeKey", start)?,
+            r#trino_column_name: json_required<str>(bytes, offsets, depth, "trinoColumnName", start)?,
+            r#field_parser_config: json_required<ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateFieldParserConfig>(bytes, offsets, depth, "fieldParserConfig", start)?,
+            r#trino_type: json_required<ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateTrinoType>(bytes, offsets, depth, "trinoType", start)?,
+            r#nested_columns: json_required<Vec<ModelNewJsonIngestColumnInSchemaUpdate>>(bytes, offsets, depth, "nestedColumns", start)?,
+        }
+    }
+    fn to_json(v: ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdate, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type_key, "typeKey", mut out, mut at, mut comma)
+        json_write(v.r#trino_column_name, "trinoColumnName", mut out, mut at, mut comma)
+        json_write(v.r#field_parser_config, "fieldParserConfig", mut out, mut at, mut comma)
+        json_write(v.r#trino_type, "trinoType", mut out, mut at, mut comma)
+        json_write(v.r#nested_columns, "nestedColumns", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateTypeKey {
+    Newjsoningestcolumninschemaupdate,
+}
+
+pub fn ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateTypeKey.wire(value: ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateTypeKey) -> str {
+    match value {
+        .Newjsoningestcolumninschemaupdate => "newJsonIngestColumnInSchemaUpdate",
+    }
+}
+
+impl std.Json for ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateTypeKey {
+    fn to_json(value: ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateTypeKey, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateTypeKey fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateTypeKey fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateTypeKey", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateTypeKey fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "newJsonIngestColumnInSchemaUpdate" => .Newjsoningestcolumninschemaupdate,
+            _ => fail std.json.Bad { at: start, expected: "ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateTypeKey", found: .Str },
+        }
+    }
+}
+
+pub struct ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateFieldParserConfig {
+    pub r#pointer: str,
+    pub r#parse_parameters: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateFieldParserConfig {
+    fn absent() -> ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateFieldParserConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateFieldParserConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateFieldParserConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateFieldParserConfig fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateFieldParserConfig {
+            r#pointer: json_required<str>(bytes, offsets, depth, "pointer", start)?,
+            r#parse_parameters: json_optional<Map<str, str>>(bytes, offsets, depth, "parseParameters")?,
+        }
+    }
+    fn to_json(v: ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateFieldParserConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#pointer, "pointer", mut out, mut at, mut comma)
+        json_write_some(v.r#parse_parameters, "parseParameters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateTrinoType {
+    pub r#type_id: ModelTypeId,
+    pub r#type_parameters: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateTrinoType {
+    fn absent() -> ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateTrinoType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateTrinoType", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateTrinoType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateTrinoType fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateTrinoType {
+            r#type_id: json_required<ModelTypeId>(bytes, offsets, depth, "typeId", start)?,
+            r#type_parameters: json_optional<Map<str, str>>(bytes, offsets, depth, "typeParameters")?,
+        }
+    }
+    fn to_json(v: ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdateTrinoType, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type_id, "typeId", mut out, mut at, mut comma)
+        json_write_some(v.r#type_parameters, "typeParameters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNewJsonIngestColumnInSchemaUpdate {
+    pub r#trino_column_name: str,
+    pub r#field_parser_config: ModelNewJsonIngestColumnInSchemaUpdateFieldParserConfig,
+    pub r#trino_type: ModelNewJsonIngestColumnInSchemaUpdateTrinoType,
+    pub r#nested_columns: Vec<Nested<ModelNewJsonIngestColumnInSchemaUpdate>>,
+}
+
+impl std.Json for ModelNewJsonIngestColumnInSchemaUpdate {
+    fn absent() -> ModelNewJsonIngestColumnInSchemaUpdate fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewJsonIngestColumnInSchemaUpdate", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewJsonIngestColumnInSchemaUpdate fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewJsonIngestColumnInSchemaUpdate fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNewJsonIngestColumnInSchemaUpdate {
+            r#trino_column_name: json_required<str>(bytes, offsets, depth, "trinoColumnName", start)?,
+            r#field_parser_config: json_required<ModelNewJsonIngestColumnInSchemaUpdateFieldParserConfig>(bytes, offsets, depth, "fieldParserConfig", start)?,
+            r#trino_type: json_required<ModelNewJsonIngestColumnInSchemaUpdateTrinoType>(bytes, offsets, depth, "trinoType", start)?,
+            r#nested_columns: json_required<Vec<Nested<ModelNewJsonIngestColumnInSchemaUpdate>>>(bytes, offsets, depth, "nestedColumns", start)?,
+        }
+    }
+    fn to_json(v: ModelNewJsonIngestColumnInSchemaUpdate, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#trino_column_name, "trinoColumnName", mut out, mut at, mut comma)
+        json_write(v.r#field_parser_config, "fieldParserConfig", mut out, mut at, mut comma)
+        json_write(v.r#trino_type, "trinoType", mut out, mut at, mut comma)
+        json_write(v.r#nested_columns, "nestedColumns", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNewJsonIngestColumnInSchemaUpdateFieldParserConfig {
+    pub r#pointer: str,
+    pub r#parse_parameters: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelNewJsonIngestColumnInSchemaUpdateFieldParserConfig {
+    fn absent() -> ModelNewJsonIngestColumnInSchemaUpdateFieldParserConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewJsonIngestColumnInSchemaUpdateFieldParserConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewJsonIngestColumnInSchemaUpdateFieldParserConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewJsonIngestColumnInSchemaUpdateFieldParserConfig fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNewJsonIngestColumnInSchemaUpdateFieldParserConfig {
+            r#pointer: json_required<str>(bytes, offsets, depth, "pointer", start)?,
+            r#parse_parameters: json_optional<Map<str, str>>(bytes, offsets, depth, "parseParameters")?,
+        }
+    }
+    fn to_json(v: ModelNewJsonIngestColumnInSchemaUpdateFieldParserConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#pointer, "pointer", mut out, mut at, mut comma)
+        json_write_some(v.r#parse_parameters, "parseParameters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelNewJsonIngestColumnInSchemaUpdateTrinoType {
+    pub r#type_id: ModelTypeId,
+    pub r#type_parameters: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelNewJsonIngestColumnInSchemaUpdateTrinoType {
+    fn absent() -> ModelNewJsonIngestColumnInSchemaUpdateTrinoType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelNewJsonIngestColumnInSchemaUpdateTrinoType", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelNewJsonIngestColumnInSchemaUpdateTrinoType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelNewJsonIngestColumnInSchemaUpdateTrinoType fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelNewJsonIngestColumnInSchemaUpdateTrinoType {
+            r#type_id: json_required<ModelTypeId>(bytes, offsets, depth, "typeId", start)?,
+            r#type_parameters: json_optional<Map<str, str>>(bytes, offsets, depth, "typeParameters")?,
+        }
+    }
+    fn to_json(v: ModelNewJsonIngestColumnInSchemaUpdateTrinoType, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type_id, "typeId", mut out, mut at, mut comma)
+        json_write_some(v.r#type_parameters, "typeParameters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdatedJsonIngestColumnExistingJsonIngestColumn {
+    pub r#type_key: ModelUpdatedJsonIngestColumnExistingJsonIngestColumnTypeKey,
+    pub r#column_id: i32,
+    pub r#trino_column_name: str,
+    pub r#field_parser_config: ModelUpdatedJsonIngestColumnExistingJsonIngestColumnFieldParserConfig,
+    pub r#trino_type: ModelUpdatedJsonIngestColumnExistingJsonIngestColumnTrinoType,
+    pub r#nested_columns: Option<Vec<ModelUpdatedJsonIngestColumn>> = .None,
+}
+
+impl std.Json for ModelUpdatedJsonIngestColumnExistingJsonIngestColumn {
+    fn absent() -> ModelUpdatedJsonIngestColumnExistingJsonIngestColumn fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdatedJsonIngestColumnExistingJsonIngestColumn", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdatedJsonIngestColumnExistingJsonIngestColumn fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdatedJsonIngestColumnExistingJsonIngestColumn fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdatedJsonIngestColumnExistingJsonIngestColumn {
+            r#type_key: json_required<ModelUpdatedJsonIngestColumnExistingJsonIngestColumnTypeKey>(bytes, offsets, depth, "typeKey", start)?,
+            r#column_id: json_required<i32>(bytes, offsets, depth, "columnId", start)?,
+            r#trino_column_name: json_required<str>(bytes, offsets, depth, "trinoColumnName", start)?,
+            r#field_parser_config: json_required<ModelUpdatedJsonIngestColumnExistingJsonIngestColumnFieldParserConfig>(bytes, offsets, depth, "fieldParserConfig", start)?,
+            r#trino_type: json_required<ModelUpdatedJsonIngestColumnExistingJsonIngestColumnTrinoType>(bytes, offsets, depth, "trinoType", start)?,
+            r#nested_columns: json_optional<Vec<ModelUpdatedJsonIngestColumn>>(bytes, offsets, depth, "nestedColumns")?,
+        }
+    }
+    fn to_json(v: ModelUpdatedJsonIngestColumnExistingJsonIngestColumn, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type_key, "typeKey", mut out, mut at, mut comma)
+        json_write(v.r#column_id, "columnId", mut out, mut at, mut comma)
+        json_write(v.r#trino_column_name, "trinoColumnName", mut out, mut at, mut comma)
+        json_write(v.r#field_parser_config, "fieldParserConfig", mut out, mut at, mut comma)
+        json_write(v.r#trino_type, "trinoType", mut out, mut at, mut comma)
+        json_write_some(v.r#nested_columns, "nestedColumns", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelUpdatedJsonIngestColumnExistingJsonIngestColumnTypeKey {
+    Existingjsoningestcolumn,
+}
+
+pub fn ModelUpdatedJsonIngestColumnExistingJsonIngestColumnTypeKey.wire(value: ModelUpdatedJsonIngestColumnExistingJsonIngestColumnTypeKey) -> str {
+    match value {
+        .Existingjsoningestcolumn => "existingJsonIngestColumn",
+    }
+}
+
+impl std.Json for ModelUpdatedJsonIngestColumnExistingJsonIngestColumnTypeKey {
+    fn to_json(value: ModelUpdatedJsonIngestColumnExistingJsonIngestColumnTypeKey, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdatedJsonIngestColumnExistingJsonIngestColumnTypeKey fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelUpdatedJsonIngestColumnExistingJsonIngestColumnTypeKey fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdatedJsonIngestColumnExistingJsonIngestColumnTypeKey", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdatedJsonIngestColumnExistingJsonIngestColumnTypeKey fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "existingJsonIngestColumn" => .Existingjsoningestcolumn,
+            _ => fail std.json.Bad { at: start, expected: "ModelUpdatedJsonIngestColumnExistingJsonIngestColumnTypeKey", found: .Str },
+        }
+    }
+}
+
+pub struct ModelUpdatedJsonIngestColumnExistingJsonIngestColumnFieldParserConfig {
+    pub r#pointer: str,
+    pub r#parse_parameters: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelUpdatedJsonIngestColumnExistingJsonIngestColumnFieldParserConfig {
+    fn absent() -> ModelUpdatedJsonIngestColumnExistingJsonIngestColumnFieldParserConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdatedJsonIngestColumnExistingJsonIngestColumnFieldParserConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdatedJsonIngestColumnExistingJsonIngestColumnFieldParserConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdatedJsonIngestColumnExistingJsonIngestColumnFieldParserConfig fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdatedJsonIngestColumnExistingJsonIngestColumnFieldParserConfig {
+            r#pointer: json_required<str>(bytes, offsets, depth, "pointer", start)?,
+            r#parse_parameters: json_optional<Map<str, str>>(bytes, offsets, depth, "parseParameters")?,
+        }
+    }
+    fn to_json(v: ModelUpdatedJsonIngestColumnExistingJsonIngestColumnFieldParserConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#pointer, "pointer", mut out, mut at, mut comma)
+        json_write_some(v.r#parse_parameters, "parseParameters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelUpdatedJsonIngestColumnExistingJsonIngestColumnTrinoType {
+    pub r#type_id: ModelTypeId,
+    pub r#type_parameters: Option<Map<str, str>> = .None,
+}
+
+impl std.Json for ModelUpdatedJsonIngestColumnExistingJsonIngestColumnTrinoType {
+    fn absent() -> ModelUpdatedJsonIngestColumnExistingJsonIngestColumnTrinoType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdatedJsonIngestColumnExistingJsonIngestColumnTrinoType", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdatedJsonIngestColumnExistingJsonIngestColumnTrinoType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdatedJsonIngestColumnExistingJsonIngestColumnTrinoType fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdatedJsonIngestColumnExistingJsonIngestColumnTrinoType {
+            r#type_id: json_required<ModelTypeId>(bytes, offsets, depth, "typeId", start)?,
+            r#type_parameters: json_optional<Map<str, str>>(bytes, offsets, depth, "typeParameters")?,
+        }
+    }
+    fn to_json(v: ModelUpdatedJsonIngestColumnExistingJsonIngestColumnTrinoType, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#type_id, "typeId", mut out, mut at, mut comma)
+        json_write_some(v.r#type_parameters, "typeParameters", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelUpdatedJsonIngestColumn {
+    UpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdate(ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdate),
+    UpdatedJsonIngestColumnExistingJsonIngestColumn(Nested<ModelUpdatedJsonIngestColumnExistingJsonIngestColumn>),
+}
+
+impl std.Json for ModelUpdatedJsonIngestColumn {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdatedJsonIngestColumn", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .UpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdate(v) => std.Json.to_json(v, mut out, mut at),
+            .UpdatedJsonIngestColumnExistingJsonIngestColumn(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelUpdatedJsonIngestColumn>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let tag = c.field("typeKey")?.as_str()?
+            if tag == "newJsonIngestColumnInSchemaUpdate" { return .UpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdate(std.Json.from_json_at<ModelUpdatedJsonIngestColumnNewJsonIngestColumnInSchemaUpdate>(bytes, mut at, depth)?) }
+            if tag == "existingJsonIngestColumn" { return .UpdatedJsonIngestColumnExistingJsonIngestColumn(std.Json.from_json_at<Nested<ModelUpdatedJsonIngestColumnExistingJsonIngestColumn>>(bytes, mut at, depth)?) }
+        }
+        fail std.json.Bad { at, expected: "ModelUpdatedJsonIngestColumn", found: .Other }
+    }
+}
+
+/// POST /public/api/v1/liveTable
+pub struct CreateLiveTableRequest {
+    pub r#description: Option<str> = .None,
+    pub r#catalog_id: Option<str> = .None,
+    pub r#galaxy_rest_catalog_id: Option<str> = .None,
+    pub r#schema_name: str,
+    pub r#table_name: str,
+    pub r#data_retention_days: Option<i32> = .None,
+    pub r#snapshot_retention_days: Option<i32> = .None,
+    pub r#failure_mode: ModelFailureMode,
+    pub r#type_properties: ModelNewTypeProperties,
+}
+
+pub fn prepare_create_live_table(input: CreateLiveTableRequest) -> Request {
+    let path = "/public/api/v1/liveTable"
+    let body = "{"
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    if input.r#catalog_id is .Some(v) { add_member(mut body, "catalogId", std.json.encode(v)) }
+    if input.r#galaxy_rest_catalog_id is .Some(v) { add_member(mut body, "galaxyRestCatalogId", std.json.encode(v)) }
+    add_member(mut body, "schemaName", std.json.encode(input.r#schema_name))
+    add_member(mut body, "tableName", std.json.encode(input.r#table_name))
+    if input.r#data_retention_days is .Some(v) { add_member(mut body, "dataRetentionDays", std.json.encode(v)) }
+    if input.r#snapshot_retention_days is .Some(v) { add_member(mut body, "snapshotRetentionDays", std.json.encode(v)) }
+    add_member(mut body, "failureMode", std.json.encode(input.r#failure_mode))
+    add_member(mut body, "typeProperties", std.json.encode(input.r#type_properties))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateLiveTableError { BadRequest, Forbidden, NotFound, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy live_table.createLiveTable (POST /public/api/v1/liveTable)
+pub fn r#create_live_table(client: Client, input: CreateLiveTableRequest) -> ModelLiveTable
+    needs { Transport } fails { CreateLiveTableError } {
+    let req = prepare_create_live_table(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelLiveTable>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /public/api/v1/liveTable/{liveTableId}
+pub struct DeleteLiveTableRequest {
+    pub r#live_table_id: str,
+}
+
+pub fn prepare_delete_live_table(input: DeleteLiveTableRequest) -> Request fails { TransportError } {
+    let path = "/public/api/v1/liveTable/{liveTableId}"
+    if input.r#live_table_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{liveTableId}", escape(input.r#live_table_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteLiveTableError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy live_table.deleteLiveTable (DELETE /public/api/v1/liveTable/{liveTableId})
+pub fn r#delete_live_table(client: Client, input: DeleteLiveTableRequest) -> ModelDeleteLiveTableResponse
+    needs { Transport } fails { DeleteLiveTableError } {
+    let req = match (try prepare_delete_live_table(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<ModelDeleteLiveTableResponse>("{}")? } else { std.json.decode<ModelDeleteLiveTableResponse>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /public/api/v1/liveTable/{liveTableId}
+pub struct GetLiveTableRequest {
+    pub r#live_table_id: str,
+}
+
+pub fn prepare_get_live_table(input: GetLiveTableRequest) -> Request fails { TransportError } {
+    let path = "/public/api/v1/liveTable/{liveTableId}"
+    if input.r#live_table_id.is_empty() { fail .InvalidRequest }
+    path = path.replace("{liveTableId}", escape(input.r#live_table_id))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetLiveTableError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy live_table.getLiveTable (GET /public/api/v1/liveTable/{liveTableId})
+pub fn r#get_live_table(client: Client, input: GetLiveTableRequest) -> ModelLiveTable
+    needs { Transport } fails { GetLiveTableError } {
+    let req = match (try prepare_get_live_table(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelLiveTable>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /public/api/v1/liveTable:brieflist
+pub struct ListBriefLiveTablesRequest {
+    pub r#page_token: Option<str> = .None,
+    pub r#page_size: Option<i32> = .None,
+}
+
+pub fn prepare_list_brief_live_tables(input: ListBriefLiveTablesRequest) -> Request {
+    let path = "/public/api/v1/liveTable:brieflist"
+    if input.r#page_token is .Some(v) { append_query_param(mut path, "pageToken", v) }
+    if input.r#page_size is .Some(v) { append_query_param(mut path, "pageSize", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListBriefLiveTablesError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy live_table.listBriefLiveTables (GET /public/api/v1/liveTable:brieflist)
+pub fn r#list_brief_live_tables(client: Client, input: ListBriefLiveTablesRequest) -> ModelPaginatedLiveTable
+    needs { Transport } fails { ListBriefLiveTablesError } {
+    let req = prepare_list_brief_live_tables(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPaginatedLiveTable>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /public/api/v1/liveTable
+pub struct ListLiveTablesRequest {
+    pub r#page_token: Option<str> = .None,
+    pub r#page_size: Option<i32> = .None,
+}
+
+pub fn prepare_list_live_tables(input: ListLiveTablesRequest) -> Request {
+    let path = "/public/api/v1/liveTable"
+    if input.r#page_token is .Some(v) { append_query_param(mut path, "pageToken", v) }
+    if input.r#page_size is .Some(v) { append_query_param(mut path, "pageSize", std.json.encode(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ListLiveTablesError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy live_table.listLiveTables (GET /public/api/v1/liveTable)
+pub fn r#list_live_tables(client: Client, input: ListLiveTablesRequest) -> ModelPaginatedLiveTable
+    needs { Transport } fails { ListLiveTablesError } {
+    let req = prepare_list_live_tables(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelPaginatedLiveTable>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /public/api/v1/liveTable:schema
+pub struct UpdateLiveTableSchemaRequest {
+    pub r#sync_token: str,
+    pub r#transform_live_table_schema_update_id: str,
+    pub r#new_schema: ModelNewSchemaNewJsonSchema,
+}
+
+pub fn prepare_update_live_table_schema(input: UpdateLiveTableSchemaRequest) -> Request {
+    let path = "/public/api/v1/liveTable:schema"
+    let body = "{"
+    add_member(mut body, "syncToken", std.json.encode(input.r#sync_token))
+    add_member(mut body, "transformLiveTableSchemaUpdateId", std.json.encode(input.r#transform_live_table_schema_update_id))
+    add_member(mut body, "newSchema", std.json.encode(input.r#new_schema))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateLiveTableSchemaError { BadRequest, Forbidden, NotFound, Conflict, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// starburst-galaxy live_table.updateLiveTableSchema (PUT /public/api/v1/liveTable:schema)
+pub fn r#update_live_table_schema(client: Client, input: UpdateLiveTableSchemaRequest) -> ModelLiveTable
+    needs { Transport } fails { UpdateLiveTableSchemaError } {
+    let req = prepare_update_live_table_schema(input)
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if res.status == 409 { fail .Conflict }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelLiveTable>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

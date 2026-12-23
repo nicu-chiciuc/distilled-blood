@@ -1,0 +1,1638 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace dokploy.compose
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelCreateComposeRequestComposeType {
+    DockerCompose,
+    Stack,
+    Unknown(str),
+}
+
+pub fn ModelCreateComposeRequestComposeType.wire(value: ModelCreateComposeRequestComposeType) -> str {
+    match value {
+        .DockerCompose => "docker-compose",
+        .Stack => "stack",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCreateComposeRequestComposeType {
+    fn to_json(value: ModelCreateComposeRequestComposeType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateComposeRequestComposeType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCreateComposeRequestComposeType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateComposeRequestComposeType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateComposeRequestComposeType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "docker-compose" => .DockerCompose,
+            "stack" => .Stack,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelCreateComposeRequestSourceType {
+    Git,
+    Github,
+    Gitlab,
+    Bitbucket,
+    Gitea,
+    AzureDevops,
+    Raw,
+    Unknown(str),
+}
+
+pub fn ModelCreateComposeRequestSourceType.wire(value: ModelCreateComposeRequestSourceType) -> str {
+    match value {
+        .Git => "git",
+        .Github => "github",
+        .Gitlab => "gitlab",
+        .Bitbucket => "bitbucket",
+        .Gitea => "gitea",
+        .AzureDevops => "azure-devops",
+        .Raw => "raw",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelCreateComposeRequestSourceType {
+    fn to_json(value: ModelCreateComposeRequestSourceType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelCreateComposeRequestSourceType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelCreateComposeRequestSourceType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelCreateComposeRequestSourceType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelCreateComposeRequestSourceType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "git" => .Git,
+            "github" => .Github,
+            "gitlab" => .Gitlab,
+            "bitbucket" => .Bitbucket,
+            "gitea" => .Gitea,
+            "azure-devops" => .AzureDevops,
+            "raw" => .Raw,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelLoadComposeServicesRequestType {
+    Fetch,
+    Cache,
+    Unknown(str),
+}
+
+pub fn ModelLoadComposeServicesRequestType.wire(value: ModelLoadComposeServicesRequestType) -> str {
+    match value {
+        .Fetch => "fetch",
+        .Cache => "cache",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelLoadComposeServicesRequestType {
+    fn to_json(value: ModelLoadComposeServicesRequestType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelLoadComposeServicesRequestType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelLoadComposeServicesRequestType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelLoadComposeServicesRequestType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelLoadComposeServicesRequestType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "fetch" => .Fetch,
+            "cache" => .Cache,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelUpdateComposeRequestSourceType {
+    Git,
+    Github,
+    Gitlab,
+    Bitbucket,
+    Gitea,
+    AzureDevops,
+    Raw,
+    Unknown(str),
+}
+
+pub fn ModelUpdateComposeRequestSourceType.wire(value: ModelUpdateComposeRequestSourceType) -> str {
+    match value {
+        .Git => "git",
+        .Github => "github",
+        .Gitlab => "gitlab",
+        .Bitbucket => "bitbucket",
+        .Gitea => "gitea",
+        .AzureDevops => "azure-devops",
+        .Raw => "raw",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelUpdateComposeRequestSourceType {
+    fn to_json(value: ModelUpdateComposeRequestSourceType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateComposeRequestSourceType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelUpdateComposeRequestSourceType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateComposeRequestSourceType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateComposeRequestSourceType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "git" => .Git,
+            "github" => .Github,
+            "gitlab" => .Gitlab,
+            "bitbucket" => .Bitbucket,
+            "gitea" => .Gitea,
+            "azure-devops" => .AzureDevops,
+            "raw" => .Raw,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelUpdateComposeRequestComposeType {
+    DockerCompose,
+    Stack,
+    Unknown(str),
+}
+
+pub fn ModelUpdateComposeRequestComposeType.wire(value: ModelUpdateComposeRequestComposeType) -> str {
+    match value {
+        .DockerCompose => "docker-compose",
+        .Stack => "stack",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelUpdateComposeRequestComposeType {
+    fn to_json(value: ModelUpdateComposeRequestComposeType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateComposeRequestComposeType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelUpdateComposeRequestComposeType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateComposeRequestComposeType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateComposeRequestComposeType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "docker-compose" => .DockerCompose,
+            "stack" => .Stack,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelUpdateComposeRequestTriggerType {
+    Push,
+    Tag,
+    Unknown(str),
+}
+
+pub fn ModelUpdateComposeRequestTriggerType.wire(value: ModelUpdateComposeRequestTriggerType) -> str {
+    match value {
+        .Push => "push",
+        .Tag => "tag",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelUpdateComposeRequestTriggerType {
+    fn to_json(value: ModelUpdateComposeRequestTriggerType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateComposeRequestTriggerType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelUpdateComposeRequestTriggerType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateComposeRequestTriggerType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateComposeRequestTriggerType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "push" => .Push,
+            "tag" => .Tag,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelUpdateComposeRequestComposeStatus {
+    Idle,
+    Running,
+    Done,
+    Error,
+    Unknown(str),
+}
+
+pub fn ModelUpdateComposeRequestComposeStatus.wire(value: ModelUpdateComposeRequestComposeStatus) -> str {
+    match value {
+        .Idle => "idle",
+        .Running => "running",
+        .Done => "done",
+        .Error => "error",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelUpdateComposeRequestComposeStatus {
+    fn to_json(value: ModelUpdateComposeRequestComposeStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateComposeRequestComposeStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelUpdateComposeRequestComposeStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateComposeRequestComposeStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateComposeRequestComposeStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "idle" => .Idle,
+            "running" => .Running,
+            "done" => .Done,
+            "error" => .Error,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelUpdateComposeRequestServiceNetworksItem {
+    pub r#service_name: str,
+    pub r#network_ids: Vec<str>,
+    pub r#detach_dokploy_network: bool,
+    pub r#attach_dokploy_network: Option<bool> = .None,
+}
+
+impl std.Json for ModelUpdateComposeRequestServiceNetworksItem {
+    fn absent() -> ModelUpdateComposeRequestServiceNetworksItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelUpdateComposeRequestServiceNetworksItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelUpdateComposeRequestServiceNetworksItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelUpdateComposeRequestServiceNetworksItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelUpdateComposeRequestServiceNetworksItem {
+            r#service_name: json_required<str>(bytes, offsets, depth, "serviceName", start)?,
+            r#network_ids: json_required<Vec<str>>(bytes, offsets, depth, "networkIds", start)?,
+            r#detach_dokploy_network: json_required<bool>(bytes, offsets, depth, "detachDokployNetwork", start)?,
+            r#attach_dokploy_network: json_optional<bool>(bytes, offsets, depth, "attachDokployNetwork")?,
+        }
+    }
+    fn to_json(v: ModelUpdateComposeRequestServiceNetworksItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#service_name, "serviceName", mut out, mut at, mut comma)
+        json_write(v.r#network_ids, "networkIds", mut out, mut at, mut comma)
+        json_write(v.r#detach_dokploy_network, "detachDokployNetwork", mut out, mut at, mut comma)
+        json_write_some(v.r#attach_dokploy_network, "attachDokployNetwork", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /compose.cancelDeployment
+pub struct CancelComposeDeploymentRequest {
+    pub r#compose_id: str,
+}
+
+pub fn prepare_cancel_compose_deployment(input: CancelComposeDeploymentRequest) -> Request {
+    let path = "/compose.cancelDeployment"
+    let body = "{"
+    add_member(mut body, "composeId", std.json.encode(input.r#compose_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CancelComposeDeploymentError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.cancelComposeDeployment (POST /compose.cancelDeployment)
+pub fn r#cancel_compose_deployment(client: Client, input: CancelComposeDeploymentRequest) -> std.json.Value
+    needs { Transport } fails { CancelComposeDeploymentError } {
+    let req = prepare_cancel_compose_deployment(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /compose.cleanQueues
+pub struct CleanComposeQueuesRequest {
+    pub r#compose_id: str,
+}
+
+pub fn prepare_clean_compose_queues(input: CleanComposeQueuesRequest) -> Request {
+    let path = "/compose.cleanQueues"
+    let body = "{"
+    add_member(mut body, "composeId", std.json.encode(input.r#compose_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CleanComposeQueuesError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.cleanComposeQueues (POST /compose.cleanQueues)
+pub fn r#clean_compose_queues(client: Client, input: CleanComposeQueuesRequest) -> std.json.Value
+    needs { Transport } fails { CleanComposeQueuesError } {
+    let req = prepare_clean_compose_queues(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /compose.clearDeployments
+pub struct ClearComposeDeploymentsRequest {
+    pub r#compose_id: str,
+}
+
+pub fn prepare_clear_compose_deployments(input: ClearComposeDeploymentsRequest) -> Request {
+    let path = "/compose.clearDeployments"
+    let body = "{"
+    add_member(mut body, "composeId", std.json.encode(input.r#compose_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ClearComposeDeploymentsError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.clearComposeDeployments (POST /compose.clearDeployments)
+pub fn r#clear_compose_deployments(client: Client, input: ClearComposeDeploymentsRequest) -> std.json.Value
+    needs { Transport } fails { ClearComposeDeploymentsError } {
+    let req = prepare_clear_compose_deployments(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /compose.create
+pub struct CreateComposeRequest {
+    pub r#name: str,
+    pub r#description: Option<Option<str>> = .None,
+    pub r#environment_id: str,
+    pub r#compose_type: Option<ModelCreateComposeRequestComposeType> = .None,
+    pub r#app_name: Option<str> = .None,
+    pub r#server_id: Option<Option<str>> = .None,
+    pub r#compose_file: Option<str> = .None,
+    pub r#source_type: Option<ModelCreateComposeRequestSourceType> = .None,
+}
+
+pub fn prepare_create_compose(input: CreateComposeRequest) -> Request {
+    let path = "/compose.create"
+    let body = "{"
+    add_member(mut body, "name", std.json.encode(input.r#name))
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    add_member(mut body, "environmentId", std.json.encode(input.r#environment_id))
+    if input.r#compose_type is .Some(v) { add_member(mut body, "composeType", std.json.encode(v)) }
+    if input.r#app_name is .Some(v) { add_member(mut body, "appName", std.json.encode(v)) }
+    if input.r#server_id is .Some(v) { add_member(mut body, "serverId", std.json.encode(v)) }
+    if input.r#compose_file is .Some(v) { add_member(mut body, "composeFile", std.json.encode(v)) }
+    if input.r#source_type is .Some(v) { add_member(mut body, "sourceType", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum CreateComposeError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.createCompose (POST /compose.create)
+pub fn r#create_compose(client: Client, input: CreateComposeRequest) -> std.json.Value
+    needs { Transport } fails { CreateComposeError } {
+    let req = prepare_create_compose(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /compose.delete
+pub struct DeleteComposeRequest {
+    pub r#compose_id: str,
+    pub r#delete_volumes: Option<bool> = .None,
+}
+
+pub fn prepare_delete_compose(input: DeleteComposeRequest) -> Request {
+    let path = "/compose.delete"
+    let body = "{"
+    add_member(mut body, "composeId", std.json.encode(input.r#compose_id))
+    if input.r#delete_volumes is .Some(v) { add_member(mut body, "deleteVolumes", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeleteComposeError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.deleteCompose (POST /compose.delete)
+pub fn r#delete_compose(client: Client, input: DeleteComposeRequest) -> std.json.Value
+    needs { Transport } fails { DeleteComposeError } {
+    let req = prepare_delete_compose(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /compose.deploy
+pub struct DeployComposeRequest {
+    pub r#compose_id: str,
+    pub r#title: Option<str> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#fresh_volumes: Option<bool> = .None,
+}
+
+pub fn prepare_deploy_compose(input: DeployComposeRequest) -> Request {
+    let path = "/compose.deploy"
+    let body = "{"
+    add_member(mut body, "composeId", std.json.encode(input.r#compose_id))
+    if input.r#title is .Some(v) { add_member(mut body, "title", std.json.encode(v)) }
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    if input.r#fresh_volumes is .Some(v) { add_member(mut body, "freshVolumes", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeployComposeError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.deployCompose (POST /compose.deploy)
+pub fn r#deploy_compose(client: Client, input: DeployComposeRequest) -> std.json.Value
+    needs { Transport } fails { DeployComposeError } {
+    let req = prepare_deploy_compose(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /compose.deployTemplate
+pub struct DeployComposeTemplateRequest {
+    pub r#environment_id: str,
+    pub r#server_id: Option<str> = .None,
+    pub r#id: str,
+    pub r#base_url: Option<str> = .None,
+}
+
+pub fn prepare_deploy_compose_template(input: DeployComposeTemplateRequest) -> Request {
+    let path = "/compose.deployTemplate"
+    let body = "{"
+    add_member(mut body, "environmentId", std.json.encode(input.r#environment_id))
+    if input.r#server_id is .Some(v) { add_member(mut body, "serverId", std.json.encode(v)) }
+    add_member(mut body, "id", std.json.encode(input.r#id))
+    if input.r#base_url is .Some(v) { add_member(mut body, "baseUrl", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeployComposeTemplateError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.deployComposeTemplate (POST /compose.deployTemplate)
+pub fn r#deploy_compose_template(client: Client, input: DeployComposeTemplateRequest) -> std.json.Value
+    needs { Transport } fails { DeployComposeTemplateError } {
+    let req = prepare_deploy_compose_template(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /compose.disconnectGitProvider
+pub struct DisconnectComposeGitProviderRequest {
+    pub r#compose_id: str,
+}
+
+pub fn prepare_disconnect_compose_git_provider(input: DisconnectComposeGitProviderRequest) -> Request {
+    let path = "/compose.disconnectGitProvider"
+    let body = "{"
+    add_member(mut body, "composeId", std.json.encode(input.r#compose_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DisconnectComposeGitProviderError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.disconnectComposeGitProvider (POST /compose.disconnectGitProvider)
+pub fn r#disconnect_compose_git_provider(client: Client, input: DisconnectComposeGitProviderRequest) -> std.json.Value
+    needs { Transport } fails { DisconnectComposeGitProviderError } {
+    let req = prepare_disconnect_compose_git_provider(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /compose.fetchSourceType
+pub struct FetchComposeSourceTypeRequest {
+    pub r#compose_id: str,
+}
+
+pub fn prepare_fetch_compose_source_type(input: FetchComposeSourceTypeRequest) -> Request {
+    let path = "/compose.fetchSourceType"
+    let body = "{"
+    add_member(mut body, "composeId", std.json.encode(input.r#compose_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum FetchComposeSourceTypeError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.fetchComposeSourceType (POST /compose.fetchSourceType)
+pub fn r#fetch_compose_source_type(client: Client, input: FetchComposeSourceTypeRequest) -> std.json.Value
+    needs { Transport } fails { FetchComposeSourceTypeError } {
+    let req = prepare_fetch_compose_source_type(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /compose.one
+pub struct GetComposeRequest {
+    pub r#compose_id: str,
+}
+
+pub fn prepare_get_compose(input: GetComposeRequest) -> Request {
+    let path = "/compose.one"
+    append_query_param(mut path, "composeId", input.r#compose_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetComposeError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.getCompose (GET /compose.one)
+pub fn r#get_compose(client: Client, input: GetComposeRequest) -> std.json.Value
+    needs { Transport } fails { GetComposeError } {
+    let req = prepare_get_compose(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /compose.getDefaultCommand
+pub struct GetComposeDefaultCommandRequest {
+    pub r#compose_id: str,
+}
+
+pub fn prepare_get_compose_default_command(input: GetComposeDefaultCommandRequest) -> Request {
+    let path = "/compose.getDefaultCommand"
+    append_query_param(mut path, "composeId", input.r#compose_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetComposeDefaultCommandError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.getComposeDefaultCommand (GET /compose.getDefaultCommand)
+pub fn r#get_compose_default_command(client: Client, input: GetComposeDefaultCommandRequest) -> std.json.Value
+    needs { Transport } fails { GetComposeDefaultCommandError } {
+    let req = prepare_get_compose_default_command(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /compose.getTags
+pub struct GetComposeTagsRequest {
+    pub r#base_url: Option<str> = .None,
+}
+
+pub fn prepare_get_compose_tags(input: GetComposeTagsRequest) -> Request {
+    let path = "/compose.getTags"
+    if input.r#base_url is .Some(v) { append_query_param(mut path, "baseUrl", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetComposeTagsError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.getComposeTags (GET /compose.getTags)
+pub fn r#get_compose_tags(client: Client, input: GetComposeTagsRequest) -> std.json.Value
+    needs { Transport } fails { GetComposeTagsError } {
+    let req = prepare_get_compose_tags(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /compose.templates
+pub struct GetComposeTemplatesRequest {
+    pub r#base_url: Option<str> = .None,
+}
+
+pub fn prepare_get_compose_templates(input: GetComposeTemplatesRequest) -> Request {
+    let path = "/compose.templates"
+    if input.r#base_url is .Some(v) { append_query_param(mut path, "baseUrl", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetComposeTemplatesError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.getComposeTemplates (GET /compose.templates)
+pub fn r#get_compose_templates(client: Client, input: GetComposeTemplatesRequest) -> std.json.Value
+    needs { Transport } fails { GetComposeTemplatesError } {
+    let req = prepare_get_compose_templates(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /compose.getConvertedCompose
+pub struct GetConvertedComposeRequest {
+    pub r#compose_id: str,
+}
+
+pub fn prepare_get_converted_compose(input: GetConvertedComposeRequest) -> Request {
+    let path = "/compose.getConvertedCompose"
+    append_query_param(mut path, "composeId", input.r#compose_id)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetConvertedComposeError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.getConvertedCompose (GET /compose.getConvertedCompose)
+pub fn r#get_converted_compose(client: Client, input: GetConvertedComposeRequest) -> std.json.Value
+    needs { Transport } fails { GetConvertedComposeError } {
+    let req = prepare_get_converted_compose(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /compose.import
+pub struct ImportComposeRequest {
+    pub r#base64: str,
+    pub r#compose_id: str,
+}
+
+pub fn prepare_import_compose(input: ImportComposeRequest) -> Request {
+    let path = "/compose.import"
+    let body = "{"
+    add_member(mut body, "base64", std.json.encode(input.r#base64))
+    add_member(mut body, "composeId", std.json.encode(input.r#compose_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ImportComposeError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.importCompose (POST /compose.import)
+pub fn r#import_compose(client: Client, input: ImportComposeRequest) -> std.json.Value
+    needs { Transport } fails { ImportComposeError } {
+    let req = prepare_import_compose(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /compose.isolatedDeployment
+pub struct IsolatedComposeDeploymentRequest {
+    pub r#compose_id: str,
+    pub r#suffix: Option<str> = .None,
+}
+
+pub fn prepare_isolated_compose_deployment(input: IsolatedComposeDeploymentRequest) -> Request {
+    let path = "/compose.isolatedDeployment"
+    let body = "{"
+    add_member(mut body, "composeId", std.json.encode(input.r#compose_id))
+    if input.r#suffix is .Some(v) { add_member(mut body, "suffix", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum IsolatedComposeDeploymentError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.isolatedComposeDeployment (POST /compose.isolatedDeployment)
+pub fn r#isolated_compose_deployment(client: Client, input: IsolatedComposeDeploymentRequest) -> std.json.Value
+    needs { Transport } fails { IsolatedComposeDeploymentError } {
+    let req = prepare_isolated_compose_deployment(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /compose.killBuild
+pub struct KillComposeBuildRequest {
+    pub r#compose_id: str,
+}
+
+pub fn prepare_kill_compose_build(input: KillComposeBuildRequest) -> Request {
+    let path = "/compose.killBuild"
+    let body = "{"
+    add_member(mut body, "composeId", std.json.encode(input.r#compose_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum KillComposeBuildError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.killComposeBuild (POST /compose.killBuild)
+pub fn r#kill_compose_build(client: Client, input: KillComposeBuildRequest) -> std.json.Value
+    needs { Transport } fails { KillComposeBuildError } {
+    let req = prepare_kill_compose_build(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /compose.loadMountsByService
+pub struct LoadComposeMountsByServiceRequest {
+    pub r#compose_id: str,
+    pub r#service_name: str,
+}
+
+pub fn prepare_load_compose_mounts_by_service(input: LoadComposeMountsByServiceRequest) -> Request {
+    let path = "/compose.loadMountsByService"
+    append_query_param(mut path, "composeId", input.r#compose_id)
+    append_query_param(mut path, "serviceName", input.r#service_name)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum LoadComposeMountsByServiceError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.loadComposeMountsByService (GET /compose.loadMountsByService)
+pub fn r#load_compose_mounts_by_service(client: Client, input: LoadComposeMountsByServiceRequest) -> std.json.Value
+    needs { Transport } fails { LoadComposeMountsByServiceError } {
+    let req = prepare_load_compose_mounts_by_service(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /compose.loadServices
+pub struct LoadComposeServicesRequest {
+    pub r#compose_id: str,
+    pub r#type: Option<ModelLoadComposeServicesRequestType> = .None,
+}
+
+pub fn prepare_load_compose_services(input: LoadComposeServicesRequest) -> Request {
+    let path = "/compose.loadServices"
+    append_query_param(mut path, "composeId", input.r#compose_id)
+    if input.r#type is .Some(v) { append_query_param(mut path, "type", ModelLoadComposeServicesRequestType.wire(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum LoadComposeServicesError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.loadComposeServices (GET /compose.loadServices)
+pub fn r#load_compose_services(client: Client, input: LoadComposeServicesRequest) -> std.json.Value
+    needs { Transport } fails { LoadComposeServicesError } {
+    let req = prepare_load_compose_services(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /compose.move
+pub struct MoveComposeRequest {
+    pub r#compose_id: str,
+    pub r#target_environment_id: str,
+}
+
+pub fn prepare_move_compose(input: MoveComposeRequest) -> Request {
+    let path = "/compose.move"
+    let body = "{"
+    add_member(mut body, "composeId", std.json.encode(input.r#compose_id))
+    add_member(mut body, "targetEnvironmentId", std.json.encode(input.r#target_environment_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum MoveComposeError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.moveCompose (POST /compose.move)
+pub fn r#move_compose(client: Client, input: MoveComposeRequest) -> std.json.Value
+    needs { Transport } fails { MoveComposeError } {
+    let req = prepare_move_compose(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /compose.previewTemplate
+pub struct PreviewComposeTemplateRequest {
+    pub r#base64: str,
+    pub r#app_name: str,
+    pub r#server_id: Option<str> = .None,
+}
+
+pub fn prepare_preview_compose_template(input: PreviewComposeTemplateRequest) -> Request {
+    let path = "/compose.previewTemplate"
+    let body = "{"
+    add_member(mut body, "base64", std.json.encode(input.r#base64))
+    add_member(mut body, "appName", std.json.encode(input.r#app_name))
+    if input.r#server_id is .Some(v) { add_member(mut body, "serverId", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PreviewComposeTemplateError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.previewComposeTemplate (POST /compose.previewTemplate)
+pub fn r#preview_compose_template(client: Client, input: PreviewComposeTemplateRequest) -> std.json.Value
+    needs { Transport } fails { PreviewComposeTemplateError } {
+    let req = prepare_preview_compose_template(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /compose.processTemplate
+pub struct ProcessComposeTemplateRequest {
+    pub r#base64: str,
+    pub r#compose_id: str,
+}
+
+pub fn prepare_process_compose_template(input: ProcessComposeTemplateRequest) -> Request {
+    let path = "/compose.processTemplate"
+    let body = "{"
+    add_member(mut body, "base64", std.json.encode(input.r#base64))
+    add_member(mut body, "composeId", std.json.encode(input.r#compose_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ProcessComposeTemplateError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.processComposeTemplate (POST /compose.processTemplate)
+pub fn r#process_compose_template(client: Client, input: ProcessComposeTemplateRequest) -> std.json.Value
+    needs { Transport } fails { ProcessComposeTemplateError } {
+    let req = prepare_process_compose_template(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /compose.randomizeCompose
+pub struct RandomizeComposeRequest {
+    pub r#compose_id: str,
+    pub r#suffix: Option<str> = .None,
+}
+
+pub fn prepare_randomize_compose(input: RandomizeComposeRequest) -> Request {
+    let path = "/compose.randomizeCompose"
+    let body = "{"
+    add_member(mut body, "composeId", std.json.encode(input.r#compose_id))
+    if input.r#suffix is .Some(v) { add_member(mut body, "suffix", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum RandomizeComposeError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.randomizeCompose (POST /compose.randomizeCompose)
+pub fn r#randomize_compose(client: Client, input: RandomizeComposeRequest) -> std.json.Value
+    needs { Transport } fails { RandomizeComposeError } {
+    let req = prepare_randomize_compose(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /compose.readLogs
+pub struct ReadComposeLogsRequest {
+    pub r#compose_id: str,
+    pub r#container_id: str,
+    pub r#tail: Option<i32> = .None,
+    pub r#since: Option<str> = .None,
+    pub r#search: Option<str> = .None,
+}
+
+pub fn prepare_read_compose_logs(input: ReadComposeLogsRequest) -> Request {
+    let path = "/compose.readLogs"
+    append_query_param(mut path, "composeId", input.r#compose_id)
+    append_query_param(mut path, "containerId", input.r#container_id)
+    if input.r#tail is .Some(v) { append_query_param(mut path, "tail", std.json.encode(v)) }
+    if input.r#since is .Some(v) { append_query_param(mut path, "since", v) }
+    if input.r#search is .Some(v) { append_query_param(mut path, "search", v) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum ReadComposeLogsError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.readComposeLogs (GET /compose.readLogs)
+pub fn r#read_compose_logs(client: Client, input: ReadComposeLogsRequest) -> std.json.Value
+    needs { Transport } fails { ReadComposeLogsError } {
+    let req = prepare_read_compose_logs(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /compose.redeploy
+pub struct RedeployComposeRequest {
+    pub r#compose_id: str,
+    pub r#title: Option<str> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#fresh_volumes: Option<bool> = .None,
+}
+
+pub fn prepare_redeploy_compose(input: RedeployComposeRequest) -> Request {
+    let path = "/compose.redeploy"
+    let body = "{"
+    add_member(mut body, "composeId", std.json.encode(input.r#compose_id))
+    if input.r#title is .Some(v) { add_member(mut body, "title", std.json.encode(v)) }
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    if input.r#fresh_volumes is .Some(v) { add_member(mut body, "freshVolumes", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum RedeployComposeError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.redeployCompose (POST /compose.redeploy)
+pub fn r#redeploy_compose(client: Client, input: RedeployComposeRequest) -> std.json.Value
+    needs { Transport } fails { RedeployComposeError } {
+    let req = prepare_redeploy_compose(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /compose.refreshToken
+pub struct RefreshComposeTokenRequest {
+    pub r#compose_id: str,
+}
+
+pub fn prepare_refresh_compose_token(input: RefreshComposeTokenRequest) -> Request {
+    let path = "/compose.refreshToken"
+    let body = "{"
+    add_member(mut body, "composeId", std.json.encode(input.r#compose_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum RefreshComposeTokenError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.refreshComposeToken (POST /compose.refreshToken)
+pub fn r#refresh_compose_token(client: Client, input: RefreshComposeTokenRequest) -> std.json.Value
+    needs { Transport } fails { RefreshComposeTokenError } {
+    let req = prepare_refresh_compose_token(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /compose.saveEnvironment
+pub struct SaveComposeEnvironmentRequest {
+    pub r#compose_id: str,
+    pub r#env: Option<str>,
+    pub r#create_env_file: Option<bool> = .None,
+}
+
+pub fn prepare_save_compose_environment(input: SaveComposeEnvironmentRequest) -> Request {
+    let path = "/compose.saveEnvironment"
+    let body = "{"
+    add_member(mut body, "composeId", std.json.encode(input.r#compose_id))
+    add_member(mut body, "env", std.json.encode(input.r#env))
+    if input.r#create_env_file is .Some(v) { add_member(mut body, "createEnvFile", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum SaveComposeEnvironmentError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.saveComposeEnvironment (POST /compose.saveEnvironment)
+pub fn r#save_compose_environment(client: Client, input: SaveComposeEnvironmentRequest) -> std.json.Value
+    needs { Transport } fails { SaveComposeEnvironmentError } {
+    let req = prepare_save_compose_environment(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /compose.search
+pub struct SearchComposeRequest {
+    pub r#q: Option<str> = .None,
+    pub r#name: Option<str> = .None,
+    pub r#app_name: Option<str> = .None,
+    pub r#description: Option<str> = .None,
+    pub r#project_id: Option<str> = .None,
+    pub r#environment_id: Option<str> = .None,
+    pub r#limit: Option<f64> = .None,
+    pub r#offset: Option<f64> = .None,
+}
+
+pub fn prepare_search_compose(input: SearchComposeRequest) -> Request {
+    let path = "/compose.search"
+    if input.r#q is .Some(v) { append_query_param(mut path, "q", v) }
+    if input.r#name is .Some(v) { append_query_param(mut path, "name", v) }
+    if input.r#app_name is .Some(v) { append_query_param(mut path, "appName", v) }
+    if input.r#description is .Some(v) { append_query_param(mut path, "description", v) }
+    if input.r#project_id is .Some(v) { append_query_param(mut path, "projectId", v) }
+    if input.r#environment_id is .Some(v) { append_query_param(mut path, "environmentId", v) }
+    if input.r#limit is .Some(v) { append_query_param(mut path, "limit", url_number(std.json.encode(v))) }
+    if input.r#offset is .Some(v) { append_query_param(mut path, "offset", url_number(std.json.encode(v))) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum SearchComposeError { BadRequest, Forbidden, NotFound, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.searchCompose (GET /compose.search)
+pub fn r#search_compose(client: Client, input: SearchComposeRequest) -> std.json.Value
+    needs { Transport } fails { SearchComposeError } {
+    let req = prepare_search_compose(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if res.status == 404 { fail .NotFound }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /compose.start
+pub struct StartComposeRequest {
+    pub r#compose_id: str,
+}
+
+pub fn prepare_start_compose(input: StartComposeRequest) -> Request {
+    let path = "/compose.start"
+    let body = "{"
+    add_member(mut body, "composeId", std.json.encode(input.r#compose_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum StartComposeError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.startCompose (POST /compose.start)
+pub fn r#start_compose(client: Client, input: StartComposeRequest) -> std.json.Value
+    needs { Transport } fails { StartComposeError } {
+    let req = prepare_start_compose(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /compose.stop
+pub struct StopComposeRequest {
+    pub r#compose_id: str,
+}
+
+pub fn prepare_stop_compose(input: StopComposeRequest) -> Request {
+    let path = "/compose.stop"
+    let body = "{"
+    add_member(mut body, "composeId", std.json.encode(input.r#compose_id))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum StopComposeError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.stopCompose (POST /compose.stop)
+pub fn r#stop_compose(client: Client, input: StopComposeRequest) -> std.json.Value
+    needs { Transport } fails { StopComposeError } {
+    let req = prepare_stop_compose(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /compose.update
+pub struct UpdateComposeRequest {
+    pub r#compose_id: str,
+    pub r#name: Option<str> = .None,
+    pub r#app_name: Option<str> = .None,
+    pub r#description: Option<Option<str>> = .None,
+    pub r#env: Option<Option<str>> = .None,
+    pub r#compose_file: Option<str> = .None,
+    pub r#refresh_token: Option<Option<str>> = .None,
+    pub r#source_type: Option<ModelUpdateComposeRequestSourceType> = .None,
+    pub r#compose_type: Option<ModelUpdateComposeRequestComposeType> = .None,
+    pub r#repository: Option<Option<str>> = .None,
+    pub r#owner: Option<Option<str>> = .None,
+    pub r#branch: Option<Option<str>> = .None,
+    pub r#auto_deploy: Option<Option<bool>> = .None,
+    pub r#gitlab_project_id: Option<Option<f64>> = .None,
+    pub r#gitlab_repository: Option<Option<str>> = .None,
+    pub r#gitlab_owner: Option<Option<str>> = .None,
+    pub r#gitlab_branch: Option<Option<str>> = .None,
+    pub r#gitlab_path_namespace: Option<Option<str>> = .None,
+    pub r#bitbucket_repository: Option<Option<str>> = .None,
+    pub r#bitbucket_repository_slug: Option<Option<str>> = .None,
+    pub r#bitbucket_owner: Option<Option<str>> = .None,
+    pub r#bitbucket_branch: Option<Option<str>> = .None,
+    pub r#gitea_repository: Option<Option<str>> = .None,
+    pub r#gitea_owner: Option<Option<str>> = .None,
+    pub r#gitea_branch: Option<Option<str>> = .None,
+    pub r#azure_devops_project: Option<Option<str>> = .None,
+    pub r#azure_devops_repository: Option<Option<str>> = .None,
+    pub r#azure_devops_branch: Option<Option<str>> = .None,
+    pub r#custom_git_url: Option<Option<str>> = .None,
+    pub r#custom_git_branch: Option<Option<str>> = .None,
+    pub r#custom_git_ssh_key_id: Option<Option<str>> = .None,
+    pub r#command: Option<str> = .None,
+    pub r#create_env_file: Option<bool> = .None,
+    pub r#enable_submodules: Option<bool> = .None,
+    pub r#compose_path: Option<str> = .None,
+    pub r#suffix: Option<str> = .None,
+    pub r#randomize: Option<bool> = .None,
+    pub r#isolated_deployment: Option<bool> = .None,
+    pub r#isolated_deployments_volume: Option<bool> = .None,
+    pub r#pull_images: Option<bool> = .None,
+    pub r#trigger_type: Option<Option<ModelUpdateComposeRequestTriggerType>> = .None,
+    pub r#compose_status: Option<ModelUpdateComposeRequestComposeStatus> = .None,
+    pub r#icon: Option<Option<str>> = .None,
+    pub r#created_at: Option<str> = .None,
+    pub r#watch_paths: Option<Option<Vec<str>>> = .None,
+    pub r#github_id: Option<Option<str>> = .None,
+    pub r#gitlab_id: Option<Option<str>> = .None,
+    pub r#bitbucket_id: Option<Option<str>> = .None,
+    pub r#gitea_id: Option<Option<str>> = .None,
+    pub r#azure_devops_id: Option<Option<str>> = .None,
+    pub r#service_networks: Option<Option<Vec<ModelUpdateComposeRequestServiceNetworksItem>>> = .None,
+}
+
+pub fn prepare_update_compose(input: UpdateComposeRequest) -> Request {
+    let path = "/compose.update"
+    let body = "{"
+    add_member(mut body, "composeId", std.json.encode(input.r#compose_id))
+    if input.r#name is .Some(v) { add_member(mut body, "name", std.json.encode(v)) }
+    if input.r#app_name is .Some(v) { add_member(mut body, "appName", std.json.encode(v)) }
+    if input.r#description is .Some(v) { add_member(mut body, "description", std.json.encode(v)) }
+    if input.r#env is .Some(v) { add_member(mut body, "env", std.json.encode(v)) }
+    if input.r#compose_file is .Some(v) { add_member(mut body, "composeFile", std.json.encode(v)) }
+    if input.r#refresh_token is .Some(v) { add_member(mut body, "refreshToken", std.json.encode(v)) }
+    if input.r#source_type is .Some(v) { add_member(mut body, "sourceType", std.json.encode(v)) }
+    if input.r#compose_type is .Some(v) { add_member(mut body, "composeType", std.json.encode(v)) }
+    if input.r#repository is .Some(v) { add_member(mut body, "repository", std.json.encode(v)) }
+    if input.r#owner is .Some(v) { add_member(mut body, "owner", std.json.encode(v)) }
+    if input.r#branch is .Some(v) { add_member(mut body, "branch", std.json.encode(v)) }
+    if input.r#auto_deploy is .Some(v) { add_member(mut body, "autoDeploy", std.json.encode(v)) }
+    if input.r#gitlab_project_id is .Some(v) { add_member(mut body, "gitlabProjectId", std.json.encode(v)) }
+    if input.r#gitlab_repository is .Some(v) { add_member(mut body, "gitlabRepository", std.json.encode(v)) }
+    if input.r#gitlab_owner is .Some(v) { add_member(mut body, "gitlabOwner", std.json.encode(v)) }
+    if input.r#gitlab_branch is .Some(v) { add_member(mut body, "gitlabBranch", std.json.encode(v)) }
+    if input.r#gitlab_path_namespace is .Some(v) { add_member(mut body, "gitlabPathNamespace", std.json.encode(v)) }
+    if input.r#bitbucket_repository is .Some(v) { add_member(mut body, "bitbucketRepository", std.json.encode(v)) }
+    if input.r#bitbucket_repository_slug is .Some(v) { add_member(mut body, "bitbucketRepositorySlug", std.json.encode(v)) }
+    if input.r#bitbucket_owner is .Some(v) { add_member(mut body, "bitbucketOwner", std.json.encode(v)) }
+    if input.r#bitbucket_branch is .Some(v) { add_member(mut body, "bitbucketBranch", std.json.encode(v)) }
+    if input.r#gitea_repository is .Some(v) { add_member(mut body, "giteaRepository", std.json.encode(v)) }
+    if input.r#gitea_owner is .Some(v) { add_member(mut body, "giteaOwner", std.json.encode(v)) }
+    if input.r#gitea_branch is .Some(v) { add_member(mut body, "giteaBranch", std.json.encode(v)) }
+    if input.r#azure_devops_project is .Some(v) { add_member(mut body, "azureDevopsProject", std.json.encode(v)) }
+    if input.r#azure_devops_repository is .Some(v) { add_member(mut body, "azureDevopsRepository", std.json.encode(v)) }
+    if input.r#azure_devops_branch is .Some(v) { add_member(mut body, "azureDevopsBranch", std.json.encode(v)) }
+    if input.r#custom_git_url is .Some(v) { add_member(mut body, "customGitUrl", std.json.encode(v)) }
+    if input.r#custom_git_branch is .Some(v) { add_member(mut body, "customGitBranch", std.json.encode(v)) }
+    if input.r#custom_git_ssh_key_id is .Some(v) { add_member(mut body, "customGitSSHKeyId", std.json.encode(v)) }
+    if input.r#command is .Some(v) { add_member(mut body, "command", std.json.encode(v)) }
+    if input.r#create_env_file is .Some(v) { add_member(mut body, "createEnvFile", std.json.encode(v)) }
+    if input.r#enable_submodules is .Some(v) { add_member(mut body, "enableSubmodules", std.json.encode(v)) }
+    if input.r#compose_path is .Some(v) { add_member(mut body, "composePath", std.json.encode(v)) }
+    if input.r#suffix is .Some(v) { add_member(mut body, "suffix", std.json.encode(v)) }
+    if input.r#randomize is .Some(v) { add_member(mut body, "randomize", std.json.encode(v)) }
+    if input.r#isolated_deployment is .Some(v) { add_member(mut body, "isolatedDeployment", std.json.encode(v)) }
+    if input.r#isolated_deployments_volume is .Some(v) { add_member(mut body, "isolatedDeploymentsVolume", std.json.encode(v)) }
+    if input.r#pull_images is .Some(v) { add_member(mut body, "pullImages", std.json.encode(v)) }
+    if input.r#trigger_type is .Some(v) { add_member(mut body, "triggerType", std.json.encode(v)) }
+    if input.r#compose_status is .Some(v) { add_member(mut body, "composeStatus", std.json.encode(v)) }
+    if input.r#icon is .Some(v) { add_member(mut body, "icon", std.json.encode(v)) }
+    if input.r#created_at is .Some(v) { add_member(mut body, "createdAt", std.json.encode(v)) }
+    if input.r#watch_paths is .Some(v) { add_member(mut body, "watchPaths", std.json.encode(v)) }
+    if input.r#github_id is .Some(v) { add_member(mut body, "githubId", std.json.encode(v)) }
+    if input.r#gitlab_id is .Some(v) { add_member(mut body, "gitlabId", std.json.encode(v)) }
+    if input.r#bitbucket_id is .Some(v) { add_member(mut body, "bitbucketId", std.json.encode(v)) }
+    if input.r#gitea_id is .Some(v) { add_member(mut body, "giteaId", std.json.encode(v)) }
+    if input.r#azure_devops_id is .Some(v) { add_member(mut body, "azureDevopsId", std.json.encode(v)) }
+    if input.r#service_networks is .Some(v) { add_member(mut body, "serviceNetworks", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum UpdateComposeError { BadRequest, Forbidden, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// dokploy compose.updateCompose (POST /compose.update)
+pub fn r#update_compose(client: Client, input: UpdateComposeRequest) -> std.json.Value
+    needs { Transport } fails { UpdateComposeError } {
+    let req = prepare_update_compose(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if res.status == 400 { fail .BadRequest }
+            if res.status == 403 { fail .Forbidden }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<std.json.Value>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

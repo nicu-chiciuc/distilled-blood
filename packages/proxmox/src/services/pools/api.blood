@@ -1,0 +1,733 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace proxmox.pools
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelGetPoolsRequestType {
+    Value0,
+    Value1,
+    Value2,
+    Value3,
+    Unknown(str),
+}
+
+pub fn ModelGetPoolsRequestType.wire(value: ModelGetPoolsRequestType) -> str {
+    match value {
+        .Value0 => "qemu",
+        .Value1 => "lxc",
+        .Value2 => "storage",
+        .Value3 => "network",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelGetPoolsRequestType {
+    fn to_json(value: ModelGetPoolsRequestType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetPoolsRequestType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelGetPoolsRequestType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetPoolsRequestType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetPoolsRequestType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "qemu" => .Value0,
+            "lxc" => .Value1,
+            "storage" => .Value2,
+            "network" => .Value3,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelGetPoolsResultItem {
+    pub r#comment: Option<str> = .None,
+    pub r#members: Option<Vec<ModelGetPoolsResultItemMembersItem>> = .None,
+    pub r#poolid: str,
+}
+
+impl std.Json for ModelGetPoolsResultItem {
+    fn absent() -> ModelGetPoolsResultItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetPoolsResultItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetPoolsResultItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetPoolsResultItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetPoolsResultItem {
+            r#comment: json_optional<str>(bytes, offsets, depth, "comment")?,
+            r#members: json_optional<Vec<ModelGetPoolsResultItemMembersItem>>(bytes, offsets, depth, "members")?,
+            r#poolid: json_required<str>(bytes, offsets, depth, "poolid", start)?,
+        }
+    }
+    fn to_json(v: ModelGetPoolsResultItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#comment, "comment", mut out, mut at, mut comma)
+        json_write_some(v.r#members, "members", mut out, mut at, mut comma)
+        json_write(v.r#poolid, "poolid", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetPoolsResultItemMembersItem {
+    pub r#id: str,
+    pub r#network: Option<str> = .None,
+    pub r#network_type: Option<ModelGetPoolsResultItemMembersItemNetworkType> = .None,
+    pub r#node: Option<str> = .None,
+    pub r#storage: Option<str> = .None,
+    pub r#text: Option<str> = .None,
+    pub r#type: ModelGetPoolsResultItemMembersItemType,
+    pub r#vmid: Option<i32> = .None,
+}
+
+impl std.Json for ModelGetPoolsResultItemMembersItem {
+    fn absent() -> ModelGetPoolsResultItemMembersItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetPoolsResultItemMembersItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetPoolsResultItemMembersItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetPoolsResultItemMembersItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetPoolsResultItemMembersItem {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#network: json_optional<str>(bytes, offsets, depth, "network")?,
+            r#network_type: json_optional<ModelGetPoolsResultItemMembersItemNetworkType>(bytes, offsets, depth, "network-type")?,
+            r#node: json_optional<str>(bytes, offsets, depth, "node")?,
+            r#storage: json_optional<str>(bytes, offsets, depth, "storage")?,
+            r#text: json_optional<str>(bytes, offsets, depth, "text")?,
+            r#type: json_required<ModelGetPoolsResultItemMembersItemType>(bytes, offsets, depth, "type", start)?,
+            r#vmid: json_optional<i32>(bytes, offsets, depth, "vmid")?,
+        }
+    }
+    fn to_json(v: ModelGetPoolsResultItemMembersItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#network, "network", mut out, mut at, mut comma)
+        json_write_some(v.r#network_type, "network-type", mut out, mut at, mut comma)
+        json_write_some(v.r#node, "node", mut out, mut at, mut comma)
+        json_write_some(v.r#storage, "storage", mut out, mut at, mut comma)
+        json_write_some(v.r#text, "text", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write_some(v.r#vmid, "vmid", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelGetPoolsResultItemMembersItemNetworkType {
+    Value0,
+    Unknown(str),
+}
+
+pub fn ModelGetPoolsResultItemMembersItemNetworkType.wire(value: ModelGetPoolsResultItemMembersItemNetworkType) -> str {
+    match value {
+        .Value0 => "vnet",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelGetPoolsResultItemMembersItemNetworkType {
+    fn to_json(value: ModelGetPoolsResultItemMembersItemNetworkType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetPoolsResultItemMembersItemNetworkType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelGetPoolsResultItemMembersItemNetworkType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetPoolsResultItemMembersItemNetworkType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetPoolsResultItemMembersItemNetworkType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "vnet" => .Value0,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelGetPoolsResultItemMembersItemType {
+    Value0,
+    Value1,
+    Value2,
+    Value3,
+    Value4,
+    Unknown(str),
+}
+
+pub fn ModelGetPoolsResultItemMembersItemType.wire(value: ModelGetPoolsResultItemMembersItemType) -> str {
+    match value {
+        .Value0 => "qemu",
+        .Value1 => "lxc",
+        .Value2 => "openvz",
+        .Value3 => "storage",
+        .Value4 => "network",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelGetPoolsResultItemMembersItemType {
+    fn to_json(value: ModelGetPoolsResultItemMembersItemType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetPoolsResultItemMembersItemType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelGetPoolsResultItemMembersItemType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetPoolsResultItemMembersItemType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetPoolsResultItemMembersItemType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "qemu" => .Value0,
+            "lxc" => .Value1,
+            "openvz" => .Value2,
+            "storage" => .Value3,
+            "network" => .Value4,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelGetPoolsByPoolidRequestType {
+    Value0,
+    Value1,
+    Value2,
+    Value3,
+    Unknown(str),
+}
+
+pub fn ModelGetPoolsByPoolidRequestType.wire(value: ModelGetPoolsByPoolidRequestType) -> str {
+    match value {
+        .Value0 => "qemu",
+        .Value1 => "lxc",
+        .Value2 => "storage",
+        .Value3 => "network",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelGetPoolsByPoolidRequestType {
+    fn to_json(value: ModelGetPoolsByPoolidRequestType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetPoolsByPoolidRequestType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelGetPoolsByPoolidRequestType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetPoolsByPoolidRequestType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetPoolsByPoolidRequestType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "qemu" => .Value0,
+            "lxc" => .Value1,
+            "storage" => .Value2,
+            "network" => .Value3,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelGetPoolsByPoolidResult {
+    pub r#comment: Option<str> = .None,
+    pub r#members: Vec<ModelGetPoolsByPoolidResultMembersItem>,
+}
+
+impl std.Json for ModelGetPoolsByPoolidResult {
+    fn absent() -> ModelGetPoolsByPoolidResult fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetPoolsByPoolidResult", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetPoolsByPoolidResult fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetPoolsByPoolidResult fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetPoolsByPoolidResult {
+            r#comment: json_optional<str>(bytes, offsets, depth, "comment")?,
+            r#members: json_required<Vec<ModelGetPoolsByPoolidResultMembersItem>>(bytes, offsets, depth, "members", start)?,
+        }
+    }
+    fn to_json(v: ModelGetPoolsByPoolidResult, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#comment, "comment", mut out, mut at, mut comma)
+        json_write(v.r#members, "members", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetPoolsByPoolidResultMembersItem {
+    pub r#id: str,
+    pub r#network: Option<str> = .None,
+    pub r#network_type: Option<ModelGetPoolsByPoolidResultMembersItemNetworkType> = .None,
+    pub r#node: Option<str> = .None,
+    pub r#storage: Option<str> = .None,
+    pub r#text: Option<str> = .None,
+    pub r#type: ModelGetPoolsByPoolidResultMembersItemType,
+    pub r#vmid: Option<i32> = .None,
+}
+
+impl std.Json for ModelGetPoolsByPoolidResultMembersItem {
+    fn absent() -> ModelGetPoolsByPoolidResultMembersItem fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetPoolsByPoolidResultMembersItem", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetPoolsByPoolidResultMembersItem fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetPoolsByPoolidResultMembersItem fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetPoolsByPoolidResultMembersItem {
+            r#id: json_required<str>(bytes, offsets, depth, "id", start)?,
+            r#network: json_optional<str>(bytes, offsets, depth, "network")?,
+            r#network_type: json_optional<ModelGetPoolsByPoolidResultMembersItemNetworkType>(bytes, offsets, depth, "network-type")?,
+            r#node: json_optional<str>(bytes, offsets, depth, "node")?,
+            r#storage: json_optional<str>(bytes, offsets, depth, "storage")?,
+            r#text: json_optional<str>(bytes, offsets, depth, "text")?,
+            r#type: json_required<ModelGetPoolsByPoolidResultMembersItemType>(bytes, offsets, depth, "type", start)?,
+            r#vmid: json_optional<i32>(bytes, offsets, depth, "vmid")?,
+        }
+    }
+    fn to_json(v: ModelGetPoolsByPoolidResultMembersItem, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#id, "id", mut out, mut at, mut comma)
+        json_write_some(v.r#network, "network", mut out, mut at, mut comma)
+        json_write_some(v.r#network_type, "network-type", mut out, mut at, mut comma)
+        json_write_some(v.r#node, "node", mut out, mut at, mut comma)
+        json_write_some(v.r#storage, "storage", mut out, mut at, mut comma)
+        json_write_some(v.r#text, "text", mut out, mut at, mut comma)
+        json_write(v.r#type, "type", mut out, mut at, mut comma)
+        json_write_some(v.r#vmid, "vmid", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelGetPoolsByPoolidResultMembersItemNetworkType {
+    Value0,
+    Unknown(str),
+}
+
+pub fn ModelGetPoolsByPoolidResultMembersItemNetworkType.wire(value: ModelGetPoolsByPoolidResultMembersItemNetworkType) -> str {
+    match value {
+        .Value0 => "vnet",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelGetPoolsByPoolidResultMembersItemNetworkType {
+    fn to_json(value: ModelGetPoolsByPoolidResultMembersItemNetworkType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetPoolsByPoolidResultMembersItemNetworkType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelGetPoolsByPoolidResultMembersItemNetworkType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetPoolsByPoolidResultMembersItemNetworkType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetPoolsByPoolidResultMembersItemNetworkType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "vnet" => .Value0,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelGetPoolsByPoolidResultMembersItemType {
+    Value0,
+    Value1,
+    Value2,
+    Value3,
+    Value4,
+    Unknown(str),
+}
+
+pub fn ModelGetPoolsByPoolidResultMembersItemType.wire(value: ModelGetPoolsByPoolidResultMembersItemType) -> str {
+    match value {
+        .Value0 => "qemu",
+        .Value1 => "lxc",
+        .Value2 => "openvz",
+        .Value3 => "storage",
+        .Value4 => "network",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelGetPoolsByPoolidResultMembersItemType {
+    fn to_json(value: ModelGetPoolsByPoolidResultMembersItemType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetPoolsByPoolidResultMembersItemType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelGetPoolsByPoolidResultMembersItemType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetPoolsByPoolidResultMembersItemType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetPoolsByPoolidResultMembersItemType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "qemu" => .Value0,
+            "lxc" => .Value1,
+            "openvz" => .Value2,
+            "storage" => .Value3,
+            "network" => .Value4,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+/// DELETE /pools
+pub struct DeletePoolsRequest {
+    pub r#poolid: str,
+}
+
+pub fn prepare_delete_pools(input: DeletePoolsRequest) -> Request {
+    let path = "/pools"
+    append_query_param(mut path, "poolid", input.r#poolid)
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeletePoolsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// proxmox pools.deletePools (DELETE /pools)
+pub fn r#delete_pools(client: Client, input: DeletePoolsRequest) -> UnitObject
+    needs { Transport } fails { DeletePoolsError } {
+    let req = prepare_delete_pools(input)
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<UnitObject>("{}")? } else { std.json.decode<UnitObject>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// DELETE /pools/{poolid}
+pub struct DeletePoolsByPoolidRequest {
+    pub r#poolid: str,
+}
+
+pub fn prepare_delete_pools_by_poolid(input: DeletePoolsByPoolidRequest) -> Request fails { TransportError } {
+    let path = "/pools/{poolid}"
+    if input.r#poolid.is_empty() { fail .InvalidRequest }
+    path = path.replace("{poolid}", escape(input.r#poolid))
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum DeletePoolsByPoolidError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// proxmox pools.deletePoolsByPoolid (DELETE /pools/{poolid})
+pub fn r#delete_pools_by_poolid(client: Client, input: DeletePoolsByPoolidRequest) -> UnitObject
+    needs { Transport } fails { DeletePoolsByPoolidError } {
+    let req = match (try prepare_delete_pools_by_poolid(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "DELETE", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<UnitObject>("{}")? } else { std.json.decode<UnitObject>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /pools
+pub struct GetPoolsRequest {
+    pub r#poolid: Option<str> = .None,
+    pub r#type: Option<ModelGetPoolsRequestType> = .None,
+}
+
+pub fn prepare_get_pools(input: GetPoolsRequest) -> Request {
+    let path = "/pools"
+    if input.r#poolid is .Some(v) { append_query_param(mut path, "poolid", v) }
+    if input.r#type is .Some(v) { append_query_param(mut path, "type", ModelGetPoolsRequestType.wire(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetPoolsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// proxmox pools.getPools (GET /pools)
+pub fn r#get_pools(client: Client, input: GetPoolsRequest) -> Vec<ModelGetPoolsResultItem>
+    needs { Transport } fails { GetPoolsError } {
+    let req = prepare_get_pools(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<Vec<ModelGetPoolsResultItem>>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /pools/{poolid}
+pub struct GetPoolsByPoolidRequest {
+    pub r#poolid: str,
+    pub r#type: Option<ModelGetPoolsByPoolidRequestType> = .None,
+}
+
+pub fn prepare_get_pools_by_poolid(input: GetPoolsByPoolidRequest) -> Request fails { TransportError } {
+    let path = "/pools/{poolid}"
+    if input.r#poolid.is_empty() { fail .InvalidRequest }
+    path = path.replace("{poolid}", escape(input.r#poolid))
+    if input.r#type is .Some(v) { append_query_param(mut path, "type", ModelGetPoolsByPoolidRequestType.wire(v)) }
+    let body = ""
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum GetPoolsByPoolidError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// proxmox pools.getPoolsByPoolid (GET /pools/{poolid})
+pub fn r#get_pools_by_poolid(client: Client, input: GetPoolsByPoolidRequest) -> ModelGetPoolsByPoolidResult
+    needs { Transport } fails { GetPoolsByPoolidError } {
+    let req = match (try prepare_get_pools_by_poolid(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetPoolsByPoolidResult>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// POST /pools
+pub struct PostPoolsRequest {
+    pub r#comment: Option<str> = .None,
+    pub r#poolid: str,
+}
+
+pub fn prepare_post_pools(input: PostPoolsRequest) -> Request {
+    let path = "/pools"
+    let body = "{"
+    if input.r#comment is .Some(v) { add_member(mut body, "comment", std.json.encode(v)) }
+    add_member(mut body, "poolid", std.json.encode(input.r#poolid))
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PostPoolsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// proxmox pools.postPools (POST /pools)
+pub fn r#post_pools(client: Client, input: PostPoolsRequest) -> UnitObject
+    needs { Transport } fails { PostPoolsError } {
+    let req = prepare_post_pools(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<UnitObject>("{}")? } else { std.json.decode<UnitObject>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /pools
+pub struct PutPoolsRequest {
+    pub r#allow_move: Option<bool> = .None,
+    pub r#comment: Option<str> = .None,
+    pub r#delete: Option<bool> = .None,
+    pub r#network: Option<str> = .None,
+    pub r#poolid: str,
+    pub r#storage: Option<str> = .None,
+    pub r#vms: Option<str> = .None,
+}
+
+pub fn prepare_put_pools(input: PutPoolsRequest) -> Request {
+    let path = "/pools"
+    let body = "{"
+    if input.r#allow_move is .Some(v) { add_member(mut body, "allow-move", std.json.encode(v)) }
+    if input.r#comment is .Some(v) { add_member(mut body, "comment", std.json.encode(v)) }
+    if input.r#delete is .Some(v) { add_member(mut body, "delete", std.json.encode(v)) }
+    if input.r#network is .Some(v) { add_member(mut body, "network", std.json.encode(v)) }
+    add_member(mut body, "poolid", std.json.encode(input.r#poolid))
+    if input.r#storage is .Some(v) { add_member(mut body, "storage", std.json.encode(v)) }
+    if input.r#vms is .Some(v) { add_member(mut body, "vms", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PutPoolsError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// proxmox pools.putPools (PUT /pools)
+pub fn r#put_pools(client: Client, input: PutPoolsRequest) -> UnitObject
+    needs { Transport } fails { PutPoolsError } {
+    let req = prepare_put_pools(input)
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<UnitObject>("{}")? } else { std.json.decode<UnitObject>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// PUT /pools/{poolid}
+pub struct PutPoolsByPoolidRequest {
+    pub r#allow_move: Option<bool> = .None,
+    pub r#comment: Option<str> = .None,
+    pub r#delete: Option<bool> = .None,
+    pub r#network: Option<str> = .None,
+    pub r#poolid: str,
+    pub r#storage: Option<str> = .None,
+    pub r#vms: Option<str> = .None,
+}
+
+pub fn prepare_put_pools_by_poolid(input: PutPoolsByPoolidRequest) -> Request fails { TransportError } {
+    let path = "/pools/{poolid}"
+    if input.r#poolid.is_empty() { fail .InvalidRequest }
+    path = path.replace("{poolid}", escape(input.r#poolid))
+    let body = "{"
+    if input.r#allow_move is .Some(v) { add_member(mut body, "allow-move", std.json.encode(v)) }
+    if input.r#comment is .Some(v) { add_member(mut body, "comment", std.json.encode(v)) }
+    if input.r#delete is .Some(v) { add_member(mut body, "delete", std.json.encode(v)) }
+    if input.r#network is .Some(v) { add_member(mut body, "network", std.json.encode(v)) }
+    if input.r#storage is .Some(v) { add_member(mut body, "storage", std.json.encode(v)) }
+    if input.r#vms is .Some(v) { add_member(mut body, "vms", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body }
+}
+
+@derive(Copy)
+pub enum PutPoolsByPoolidError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// proxmox pools.putPoolsByPoolid (PUT /pools/{poolid})
+pub fn r#put_pools_by_poolid(client: Client, input: PutPoolsByPoolidRequest) -> UnitObject
+    needs { Transport } fails { PutPoolsByPoolidError } {
+    let req = match (try prepare_put_pools_by_poolid(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    let res = match (try send_headers(client, "PUT", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        if payload.is_empty() { std.json.decode<UnitObject>("{}")? } else { std.json.decode<UnitObject>(payload)? }
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

@@ -4,10 +4,10 @@ import { once } from "node:events";
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders, type ServerHttp2Stream } from "node:http2";
 import { join, resolve } from "node:path";
-import { blood, load } from "../src/generate.ts";
-import { grpcClient, modalOperations, modalWorkspace } from "../src/grpc.ts";
-import { fetchHttp } from "../src/native-http.ts";
-import { cache, revision } from "../src/upstream.ts";
+import { blood, load } from "../generator/generate.ts";
+import { grpcClient, modalOperations, modalWorkspace } from "../generator/grpc.ts";
+import { fetchHttp } from "../generator/native-http.ts";
+import { cache, revision } from "../generator/upstream.ts";
 
 const root = resolve(import.meta.dir, "..");
 const sdk = join(root, "generated/native", revision, "sdk/modal");

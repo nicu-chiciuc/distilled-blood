@@ -1,0 +1,1078 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace aws.dynamodb_streams
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelDescribeStreamInput {
+    pub r#stream_arn: str,
+    pub r#limit: Option<i32> = .None,
+    pub r#exclusive_start_shard_id: Option<str> = .None,
+    pub r#shard_filter: Option<ModelShardFilter> = .None,
+}
+
+impl std.Json for ModelDescribeStreamInput {
+    fn absent() -> ModelDescribeStreamInput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDescribeStreamInput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDescribeStreamInput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDescribeStreamInput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDescribeStreamInput {
+            r#stream_arn: json_required<str>(bytes, offsets, depth, "StreamArn", start)?,
+            r#limit: json_optional<i32>(bytes, offsets, depth, "Limit")?,
+            r#exclusive_start_shard_id: json_optional<str>(bytes, offsets, depth, "ExclusiveStartShardId")?,
+            r#shard_filter: json_optional<ModelShardFilter>(bytes, offsets, depth, "ShardFilter")?,
+        }
+    }
+    fn to_json(v: ModelDescribeStreamInput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#stream_arn, "StreamArn", mut out, mut at, mut comma)
+        json_write_some(v.r#limit, "Limit", mut out, mut at, mut comma)
+        json_write_some(v.r#exclusive_start_shard_id, "ExclusiveStartShardId", mut out, mut at, mut comma)
+        json_write_some(v.r#shard_filter, "ShardFilter", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelShardFilter {
+    pub r#type: Option<ModelShardFilterType> = .None,
+    pub r#shard_id: Option<str> = .None,
+}
+
+impl std.Json for ModelShardFilter {
+    fn absent() -> ModelShardFilter fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelShardFilter", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelShardFilter fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelShardFilter fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelShardFilter {
+            r#type: json_optional<ModelShardFilterType>(bytes, offsets, depth, "Type")?,
+            r#shard_id: json_optional<str>(bytes, offsets, depth, "ShardId")?,
+        }
+    }
+    fn to_json(v: ModelShardFilter, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#type, "Type", mut out, mut at, mut comma)
+        json_write_some(v.r#shard_id, "ShardId", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelShardFilterType {
+    ChildShards,
+    Unknown(str),
+}
+
+pub fn ModelShardFilterType.wire(value: ModelShardFilterType) -> str {
+    match value {
+        .ChildShards => "CHILD_SHARDS",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelShardFilterType {
+    fn to_json(value: ModelShardFilterType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelShardFilterType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelShardFilterType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelShardFilterType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelShardFilterType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "CHILD_SHARDS" => .ChildShards,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelDescribeStreamOutput {
+    pub r#stream_description: Option<ModelStreamDescription> = .None,
+}
+
+impl std.Json for ModelDescribeStreamOutput {
+    fn absent() -> ModelDescribeStreamOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelDescribeStreamOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelDescribeStreamOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelDescribeStreamOutput fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelDescribeStreamOutput {
+            r#stream_description: json_optional<ModelStreamDescription>(bytes, offsets, depth, "StreamDescription")?,
+        }
+    }
+    fn to_json(v: ModelDescribeStreamOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#stream_description, "StreamDescription", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelStreamDescription {
+    pub r#stream_arn: Option<str> = .None,
+    pub r#stream_label: Option<str> = .None,
+    pub r#stream_status: Option<ModelStreamStatus> = .None,
+    pub r#stream_view_type: Option<ModelStreamViewType> = .None,
+    pub r#creation_request_date_time: Option<AwsTimestamp> = .None,
+    pub r#table_name: Option<str> = .None,
+    pub r#key_schema: Option<Vec<ModelKeySchemaElement>> = .None,
+    pub r#shards: Option<Vec<ModelShard>> = .None,
+    pub r#last_evaluated_shard_id: Option<str> = .None,
+}
+
+impl std.Json for ModelStreamDescription {
+    fn absent() -> ModelStreamDescription fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelStreamDescription", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelStreamDescription fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelStreamDescription fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelStreamDescription {
+            r#stream_arn: json_optional<str>(bytes, offsets, depth, "StreamArn")?,
+            r#stream_label: json_optional<str>(bytes, offsets, depth, "StreamLabel")?,
+            r#stream_status: json_optional<ModelStreamStatus>(bytes, offsets, depth, "StreamStatus")?,
+            r#stream_view_type: json_optional<ModelStreamViewType>(bytes, offsets, depth, "StreamViewType")?,
+            r#creation_request_date_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "CreationRequestDateTime")?,
+            r#table_name: json_optional<str>(bytes, offsets, depth, "TableName")?,
+            r#key_schema: json_optional<Vec<ModelKeySchemaElement>>(bytes, offsets, depth, "KeySchema")?,
+            r#shards: json_optional<Vec<ModelShard>>(bytes, offsets, depth, "Shards")?,
+            r#last_evaluated_shard_id: json_optional<str>(bytes, offsets, depth, "LastEvaluatedShardId")?,
+        }
+    }
+    fn to_json(v: ModelStreamDescription, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#stream_arn, "StreamArn", mut out, mut at, mut comma)
+        json_write_some(v.r#stream_label, "StreamLabel", mut out, mut at, mut comma)
+        json_write_some(v.r#stream_status, "StreamStatus", mut out, mut at, mut comma)
+        json_write_some(v.r#stream_view_type, "StreamViewType", mut out, mut at, mut comma)
+        json_write_some(v.r#creation_request_date_time, "CreationRequestDateTime", mut out, mut at, mut comma)
+        json_write_some(v.r#table_name, "TableName", mut out, mut at, mut comma)
+        json_write_some(v.r#key_schema, "KeySchema", mut out, mut at, mut comma)
+        json_write_some(v.r#shards, "Shards", mut out, mut at, mut comma)
+        json_write_some(v.r#last_evaluated_shard_id, "LastEvaluatedShardId", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelStreamStatus {
+    Enabling,
+    Enabled,
+    Disabling,
+    Disabled,
+    Unknown(str),
+}
+
+pub fn ModelStreamStatus.wire(value: ModelStreamStatus) -> str {
+    match value {
+        .Enabling => "ENABLING",
+        .Enabled => "ENABLED",
+        .Disabling => "DISABLING",
+        .Disabled => "DISABLED",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelStreamStatus {
+    fn to_json(value: ModelStreamStatus, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelStreamStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelStreamStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelStreamStatus", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelStreamStatus fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "ENABLING" => .Enabling,
+            "ENABLED" => .Enabled,
+            "DISABLING" => .Disabling,
+            "DISABLED" => .Disabled,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub enum ModelStreamViewType {
+    NewImage,
+    OldImage,
+    NewAndOldImages,
+    KeysOnly,
+    Unknown(str),
+}
+
+pub fn ModelStreamViewType.wire(value: ModelStreamViewType) -> str {
+    match value {
+        .NewImage => "NEW_IMAGE",
+        .OldImage => "OLD_IMAGE",
+        .NewAndOldImages => "NEW_AND_OLD_IMAGES",
+        .KeysOnly => "KEYS_ONLY",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelStreamViewType {
+    fn to_json(value: ModelStreamViewType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelStreamViewType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelStreamViewType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelStreamViewType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelStreamViewType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "NEW_IMAGE" => .NewImage,
+            "OLD_IMAGE" => .OldImage,
+            "NEW_AND_OLD_IMAGES" => .NewAndOldImages,
+            "KEYS_ONLY" => .KeysOnly,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelKeySchemaElement {
+    pub r#attribute_name: str,
+    pub r#key_type: ModelKeyType,
+}
+
+impl std.Json for ModelKeySchemaElement {
+    fn absent() -> ModelKeySchemaElement fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelKeySchemaElement", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelKeySchemaElement fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelKeySchemaElement fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelKeySchemaElement {
+            r#attribute_name: json_required<str>(bytes, offsets, depth, "AttributeName", start)?,
+            r#key_type: json_required<ModelKeyType>(bytes, offsets, depth, "KeyType", start)?,
+        }
+    }
+    fn to_json(v: ModelKeySchemaElement, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#attribute_name, "AttributeName", mut out, mut at, mut comma)
+        json_write(v.r#key_type, "KeyType", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelKeyType {
+    Hash,
+    Range,
+    Unknown(str),
+}
+
+pub fn ModelKeyType.wire(value: ModelKeyType) -> str {
+    match value {
+        .Hash => "HASH",
+        .Range => "RANGE",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelKeyType {
+    fn to_json(value: ModelKeyType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelKeyType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelKeyType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelKeyType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelKeyType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "HASH" => .Hash,
+            "RANGE" => .Range,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelShard {
+    pub r#shard_id: Option<str> = .None,
+    pub r#sequence_number_range: Option<ModelSequenceNumberRange> = .None,
+    pub r#parent_shard_id: Option<str> = .None,
+}
+
+impl std.Json for ModelShard {
+    fn absent() -> ModelShard fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelShard", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelShard fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelShard fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelShard {
+            r#shard_id: json_optional<str>(bytes, offsets, depth, "ShardId")?,
+            r#sequence_number_range: json_optional<ModelSequenceNumberRange>(bytes, offsets, depth, "SequenceNumberRange")?,
+            r#parent_shard_id: json_optional<str>(bytes, offsets, depth, "ParentShardId")?,
+        }
+    }
+    fn to_json(v: ModelShard, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#shard_id, "ShardId", mut out, mut at, mut comma)
+        json_write_some(v.r#sequence_number_range, "SequenceNumberRange", mut out, mut at, mut comma)
+        json_write_some(v.r#parent_shard_id, "ParentShardId", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelSequenceNumberRange {
+    pub r#starting_sequence_number: Option<str> = .None,
+    pub r#ending_sequence_number: Option<str> = .None,
+}
+
+impl std.Json for ModelSequenceNumberRange {
+    fn absent() -> ModelSequenceNumberRange fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelSequenceNumberRange", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelSequenceNumberRange fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelSequenceNumberRange fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelSequenceNumberRange {
+            r#starting_sequence_number: json_optional<str>(bytes, offsets, depth, "StartingSequenceNumber")?,
+            r#ending_sequence_number: json_optional<str>(bytes, offsets, depth, "EndingSequenceNumber")?,
+        }
+    }
+    fn to_json(v: ModelSequenceNumberRange, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#starting_sequence_number, "StartingSequenceNumber", mut out, mut at, mut comma)
+        json_write_some(v.r#ending_sequence_number, "EndingSequenceNumber", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetRecordsInput {
+    pub r#shard_iterator: str,
+    pub r#limit: Option<i32> = .None,
+}
+
+impl std.Json for ModelGetRecordsInput {
+    fn absent() -> ModelGetRecordsInput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetRecordsInput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetRecordsInput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetRecordsInput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetRecordsInput {
+            r#shard_iterator: json_required<str>(bytes, offsets, depth, "ShardIterator", start)?,
+            r#limit: json_optional<i32>(bytes, offsets, depth, "Limit")?,
+        }
+    }
+    fn to_json(v: ModelGetRecordsInput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#shard_iterator, "ShardIterator", mut out, mut at, mut comma)
+        json_write_some(v.r#limit, "Limit", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetRecordsOutput {
+    pub r#records: Option<Vec<ModelRecord>> = .None,
+    pub r#next_shard_iterator: Option<str> = .None,
+}
+
+impl std.Json for ModelGetRecordsOutput {
+    fn absent() -> ModelGetRecordsOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetRecordsOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetRecordsOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetRecordsOutput fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetRecordsOutput {
+            r#records: json_optional<Vec<ModelRecord>>(bytes, offsets, depth, "Records")?,
+            r#next_shard_iterator: json_optional<str>(bytes, offsets, depth, "NextShardIterator")?,
+        }
+    }
+    fn to_json(v: ModelGetRecordsOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#records, "Records", mut out, mut at, mut comma)
+        json_write_some(v.r#next_shard_iterator, "NextShardIterator", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelRecord {
+    pub r#event_id: Option<str> = .None,
+    pub r#event_name: Option<ModelOperationType> = .None,
+    pub r#event_version: Option<str> = .None,
+    pub r#event_source: Option<str> = .None,
+    pub r#aws_region: Option<str> = .None,
+    pub r#dynamodb: Option<ModelStreamRecord> = .None,
+    pub r#user_identity: Option<ModelIdentity> = .None,
+}
+
+impl std.Json for ModelRecord {
+    fn absent() -> ModelRecord fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelRecord", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelRecord fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelRecord fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelRecord {
+            r#event_id: json_optional<str>(bytes, offsets, depth, "eventID")?,
+            r#event_name: json_optional<ModelOperationType>(bytes, offsets, depth, "eventName")?,
+            r#event_version: json_optional<str>(bytes, offsets, depth, "eventVersion")?,
+            r#event_source: json_optional<str>(bytes, offsets, depth, "eventSource")?,
+            r#aws_region: json_optional<str>(bytes, offsets, depth, "awsRegion")?,
+            r#dynamodb: json_optional<ModelStreamRecord>(bytes, offsets, depth, "dynamodb")?,
+            r#user_identity: json_optional<ModelIdentity>(bytes, offsets, depth, "userIdentity")?,
+        }
+    }
+    fn to_json(v: ModelRecord, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#event_id, "eventID", mut out, mut at, mut comma)
+        json_write_some(v.r#event_name, "eventName", mut out, mut at, mut comma)
+        json_write_some(v.r#event_version, "eventVersion", mut out, mut at, mut comma)
+        json_write_some(v.r#event_source, "eventSource", mut out, mut at, mut comma)
+        json_write_some(v.r#aws_region, "awsRegion", mut out, mut at, mut comma)
+        json_write_some(v.r#dynamodb, "dynamodb", mut out, mut at, mut comma)
+        json_write_some(v.r#user_identity, "userIdentity", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelOperationType {
+    Insert,
+    Modify,
+    Remove,
+    Unknown(str),
+}
+
+pub fn ModelOperationType.wire(value: ModelOperationType) -> str {
+    match value {
+        .Insert => "INSERT",
+        .Modify => "MODIFY",
+        .Remove => "REMOVE",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelOperationType {
+    fn to_json(value: ModelOperationType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelOperationType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelOperationType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelOperationType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelOperationType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "INSERT" => .Insert,
+            "MODIFY" => .Modify,
+            "REMOVE" => .Remove,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelStreamRecord {
+    pub r#approximate_creation_date_time: Option<AwsTimestamp> = .None,
+    pub r#keys: Option<Map<str, ModelAttributeValue>> = .None,
+    pub r#new_image: Option<Map<str, ModelAttributeValue>> = .None,
+    pub r#old_image: Option<Map<str, ModelAttributeValue>> = .None,
+    pub r#sequence_number: Option<str> = .None,
+    pub r#size_bytes: Option<i64> = .None,
+    pub r#stream_view_type: Option<ModelStreamViewType> = .None,
+}
+
+impl std.Json for ModelStreamRecord {
+    fn absent() -> ModelStreamRecord fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelStreamRecord", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelStreamRecord fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelStreamRecord fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelStreamRecord {
+            r#approximate_creation_date_time: json_optional<AwsTimestamp>(bytes, offsets, depth, "ApproximateCreationDateTime")?,
+            r#keys: json_optional<Map<str, ModelAttributeValue>>(bytes, offsets, depth, "Keys")?,
+            r#new_image: json_optional<Map<str, ModelAttributeValue>>(bytes, offsets, depth, "NewImage")?,
+            r#old_image: json_optional<Map<str, ModelAttributeValue>>(bytes, offsets, depth, "OldImage")?,
+            r#sequence_number: json_optional<str>(bytes, offsets, depth, "SequenceNumber")?,
+            r#size_bytes: json_optional<i64>(bytes, offsets, depth, "SizeBytes")?,
+            r#stream_view_type: json_optional<ModelStreamViewType>(bytes, offsets, depth, "StreamViewType")?,
+        }
+    }
+    fn to_json(v: ModelStreamRecord, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#approximate_creation_date_time, "ApproximateCreationDateTime", mut out, mut at, mut comma)
+        json_write_some(v.r#keys, "Keys", mut out, mut at, mut comma)
+        json_write_some(v.r#new_image, "NewImage", mut out, mut at, mut comma)
+        json_write_some(v.r#old_image, "OldImage", mut out, mut at, mut comma)
+        json_write_some(v.r#sequence_number, "SequenceNumber", mut out, mut at, mut comma)
+        json_write_some(v.r#size_bytes, "SizeBytes", mut out, mut at, mut comma)
+        json_write_some(v.r#stream_view_type, "StreamViewType", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelAttributeValue {
+    S(str),
+    N(str),
+    B(AwsBlob),
+    SS(Vec<str>),
+    NS(Vec<str>),
+    BS(Vec<AwsBlob>),
+    M(Map<str, Nested<ModelAttributeValue>>),
+    L(Vec<Nested<ModelAttributeValue>>),
+    NULL(bool),
+    BOOL(bool),
+}
+
+impl std.Json for ModelAttributeValue {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelAttributeValue", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .S(v) => {
+                std.json.put(mut out, mut at, "{")
+                std.json.put_str(mut out, mut at, "S")
+                std.json.put(mut out, mut at, ":")
+                std.Json.to_json(v, mut out, mut at)
+                std.json.put(mut out, mut at, "}")
+            },
+            .N(v) => {
+                std.json.put(mut out, mut at, "{")
+                std.json.put_str(mut out, mut at, "N")
+                std.json.put(mut out, mut at, ":")
+                std.Json.to_json(v, mut out, mut at)
+                std.json.put(mut out, mut at, "}")
+            },
+            .B(v) => {
+                std.json.put(mut out, mut at, "{")
+                std.json.put_str(mut out, mut at, "B")
+                std.json.put(mut out, mut at, ":")
+                std.Json.to_json(v, mut out, mut at)
+                std.json.put(mut out, mut at, "}")
+            },
+            .SS(v) => {
+                std.json.put(mut out, mut at, "{")
+                std.json.put_str(mut out, mut at, "SS")
+                std.json.put(mut out, mut at, ":")
+                std.Json.to_json(v, mut out, mut at)
+                std.json.put(mut out, mut at, "}")
+            },
+            .NS(v) => {
+                std.json.put(mut out, mut at, "{")
+                std.json.put_str(mut out, mut at, "NS")
+                std.json.put(mut out, mut at, ":")
+                std.Json.to_json(v, mut out, mut at)
+                std.json.put(mut out, mut at, "}")
+            },
+            .BS(v) => {
+                std.json.put(mut out, mut at, "{")
+                std.json.put_str(mut out, mut at, "BS")
+                std.json.put(mut out, mut at, ":")
+                std.Json.to_json(v, mut out, mut at)
+                std.json.put(mut out, mut at, "}")
+            },
+            .M(v) => {
+                std.json.put(mut out, mut at, "{")
+                std.json.put_str(mut out, mut at, "M")
+                std.json.put(mut out, mut at, ":")
+                std.Json.to_json(v, mut out, mut at)
+                std.json.put(mut out, mut at, "}")
+            },
+            .L(v) => {
+                std.json.put(mut out, mut at, "{")
+                std.json.put_str(mut out, mut at, "L")
+                std.json.put(mut out, mut at, ":")
+                std.Json.to_json(v, mut out, mut at)
+                std.json.put(mut out, mut at, "}")
+            },
+            .NULL(v) => {
+                std.json.put(mut out, mut at, "{")
+                std.json.put_str(mut out, mut at, "NULL")
+                std.json.put(mut out, mut at, ":")
+                std.Json.to_json(v, mut out, mut at)
+                std.json.put(mut out, mut at, "}")
+            },
+            .BOOL(v) => {
+                std.json.put(mut out, mut at, "{")
+                std.json.put_str(mut out, mut at, "BOOL")
+                std.json.put(mut out, mut at, ":")
+                std.Json.to_json(v, mut out, mut at)
+                std.json.put(mut out, mut at, "}")
+            },
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelAttributeValue>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let .Some(field) = c.next_field()? else { fail std.json.Bad { at, expected: "ModelAttributeValue", found: .Other } }
+        let selected: ModelAttributeValue = if field.key_eq("S") { .S(field.value.decode<str>()?) } else if field.key_eq("N") { .N(field.value.decode<str>()?) } else if field.key_eq("B") { .B(field.value.decode<AwsBlob>()?) } else if field.key_eq("SS") { .SS(field.value.decode<Vec<str>>()?) } else if field.key_eq("NS") { .NS(field.value.decode<Vec<str>>()?) } else if field.key_eq("BS") { .BS(field.value.decode<Vec<AwsBlob>>()?) } else if field.key_eq("M") { .M(field.value.decode<Map<str, Nested<ModelAttributeValue>>>()?) } else if field.key_eq("L") { .L(field.value.decode<Vec<Nested<ModelAttributeValue>>>()?) } else if field.key_eq("NULL") { .NULL(field.value.decode<bool>()?) } else if field.key_eq("BOOL") { .BOOL(field.value.decode<bool>()?) } else { fail std.json.Bad { at, expected: "ModelAttributeValue", found: .Other } }
+        if c.next_field()? is .Some(_) { fail std.json.Bad { at, expected: "ModelAttributeValue", found: .Other } }
+        at = end
+        move selected
+        
+    }
+}
+
+pub struct ModelIdentity {
+    pub r#principal_id: Option<str> = .None,
+    pub r#type: Option<str> = .None,
+}
+
+impl std.Json for ModelIdentity {
+    fn absent() -> ModelIdentity fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelIdentity", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelIdentity fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelIdentity fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelIdentity {
+            r#principal_id: json_optional<str>(bytes, offsets, depth, "PrincipalId")?,
+            r#type: json_optional<str>(bytes, offsets, depth, "Type")?,
+        }
+    }
+    fn to_json(v: ModelIdentity, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#principal_id, "PrincipalId", mut out, mut at, mut comma)
+        json_write_some(v.r#type, "Type", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelGetShardIteratorInput {
+    pub r#stream_arn: str,
+    pub r#shard_id: str,
+    pub r#shard_iterator_type: ModelShardIteratorType,
+    pub r#sequence_number: Option<str> = .None,
+    pub r#timestamp: Option<AwsTimestamp> = .None,
+}
+
+impl std.Json for ModelGetShardIteratorInput {
+    fn absent() -> ModelGetShardIteratorInput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetShardIteratorInput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetShardIteratorInput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetShardIteratorInput fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetShardIteratorInput {
+            r#stream_arn: json_required<str>(bytes, offsets, depth, "StreamArn", start)?,
+            r#shard_id: json_required<str>(bytes, offsets, depth, "ShardId", start)?,
+            r#shard_iterator_type: json_required<ModelShardIteratorType>(bytes, offsets, depth, "ShardIteratorType", start)?,
+            r#sequence_number: json_optional<str>(bytes, offsets, depth, "SequenceNumber")?,
+            r#timestamp: json_optional<AwsTimestamp>(bytes, offsets, depth, "Timestamp")?,
+        }
+    }
+    fn to_json(v: ModelGetShardIteratorInput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#stream_arn, "StreamArn", mut out, mut at, mut comma)
+        json_write(v.r#shard_id, "ShardId", mut out, mut at, mut comma)
+        json_write(v.r#shard_iterator_type, "ShardIteratorType", mut out, mut at, mut comma)
+        json_write_some(v.r#sequence_number, "SequenceNumber", mut out, mut at, mut comma)
+        json_write_some(v.r#timestamp, "Timestamp", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelShardIteratorType {
+    TrimHorizon,
+    Latest,
+    AtSequenceNumber,
+    AfterSequenceNumber,
+    AtTimestamp,
+    Unknown(str),
+}
+
+pub fn ModelShardIteratorType.wire(value: ModelShardIteratorType) -> str {
+    match value {
+        .TrimHorizon => "TRIM_HORIZON",
+        .Latest => "LATEST",
+        .AtSequenceNumber => "AT_SEQUENCE_NUMBER",
+        .AfterSequenceNumber => "AFTER_SEQUENCE_NUMBER",
+        .AtTimestamp => "AT_TIMESTAMP",
+        .Unknown(v) => v.clone(),
+    }
+}
+
+impl std.Json for ModelShardIteratorType {
+    fn to_json(value: ModelShardIteratorType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelShardIteratorType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelShardIteratorType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelShardIteratorType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelShardIteratorType fails { std.json.Bad } {
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "TRIM_HORIZON" => .TrimHorizon,
+            "LATEST" => .Latest,
+            "AT_SEQUENCE_NUMBER" => .AtSequenceNumber,
+            "AFTER_SEQUENCE_NUMBER" => .AfterSequenceNumber,
+            "AT_TIMESTAMP" => .AtTimestamp,
+            _ => .Unknown(move value),
+        }
+    }
+}
+
+pub struct ModelGetShardIteratorOutput {
+    pub r#shard_iterator: Option<str> = .None,
+}
+
+impl std.Json for ModelGetShardIteratorOutput {
+    fn absent() -> ModelGetShardIteratorOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetShardIteratorOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetShardIteratorOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetShardIteratorOutput fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetShardIteratorOutput {
+            r#shard_iterator: json_optional<str>(bytes, offsets, depth, "ShardIterator")?,
+        }
+    }
+    fn to_json(v: ModelGetShardIteratorOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#shard_iterator, "ShardIterator", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListStreamsInput {
+    pub r#table_name: Option<str> = .None,
+    pub r#limit: Option<i32> = .None,
+    pub r#exclusive_start_stream_arn: Option<str> = .None,
+}
+
+impl std.Json for ModelListStreamsInput {
+    fn absent() -> ModelListStreamsInput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListStreamsInput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListStreamsInput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListStreamsInput fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListStreamsInput {
+            r#table_name: json_optional<str>(bytes, offsets, depth, "TableName")?,
+            r#limit: json_optional<i32>(bytes, offsets, depth, "Limit")?,
+            r#exclusive_start_stream_arn: json_optional<str>(bytes, offsets, depth, "ExclusiveStartStreamArn")?,
+        }
+    }
+    fn to_json(v: ModelListStreamsInput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#table_name, "TableName", mut out, mut at, mut comma)
+        json_write_some(v.r#limit, "Limit", mut out, mut at, mut comma)
+        json_write_some(v.r#exclusive_start_stream_arn, "ExclusiveStartStreamArn", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelListStreamsOutput {
+    pub r#streams: Option<Vec<ModelStream>> = .None,
+    pub r#last_evaluated_stream_arn: Option<str> = .None,
+}
+
+impl std.Json for ModelListStreamsOutput {
+    fn absent() -> ModelListStreamsOutput fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelListStreamsOutput", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelListStreamsOutput fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelListStreamsOutput fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelListStreamsOutput {
+            r#streams: json_optional<Vec<ModelStream>>(bytes, offsets, depth, "Streams")?,
+            r#last_evaluated_stream_arn: json_optional<str>(bytes, offsets, depth, "LastEvaluatedStreamArn")?,
+        }
+    }
+    fn to_json(v: ModelListStreamsOutput, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#streams, "Streams", mut out, mut at, mut comma)
+        json_write_some(v.r#last_evaluated_stream_arn, "LastEvaluatedStreamArn", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelStream {
+    pub r#stream_arn: Option<str> = .None,
+    pub r#table_name: Option<str> = .None,
+    pub r#stream_label: Option<str> = .None,
+}
+
+impl std.Json for ModelStream {
+    fn absent() -> ModelStream fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelStream", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelStream fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelStream fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelStream {
+            r#stream_arn: json_optional<str>(bytes, offsets, depth, "StreamArn")?,
+            r#table_name: json_optional<str>(bytes, offsets, depth, "TableName")?,
+            r#stream_label: json_optional<str>(bytes, offsets, depth, "StreamLabel")?,
+        }
+    }
+    fn to_json(v: ModelStream, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#stream_arn, "StreamArn", mut out, mut at, mut comma)
+        json_write_some(v.r#table_name, "TableName", mut out, mut at, mut comma)
+        json_write_some(v.r#stream_label, "StreamLabel", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+@derive(Copy)
+pub enum DescribeStreamError { InternalServerError, ResourceNotFoundException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws dynamodb-streams.describeStream (POST /)
+pub fn r#describe_stream(client: AwsClient, input: ModelDescribeStreamInput) -> ModelDescribeStreamOutput
+    needs { Transport, std.sys.Clock } fails { DescribeStreamError } {
+    let res = match (try aws_json_send(client, "dynamodb", "DynamoDBStreams_20120810.DescribeStream", "1.0", std.json.encode(input))) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServerError" { fail .InternalServerError }
+            if tag == "InternalServer" { fail .InternalServerError }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelDescribeStreamOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+@derive(Copy)
+pub enum GetRecordsError { ExpiredIteratorException, InternalServerError, LimitExceededException, ResourceNotFoundException, TrimmedDataAccessException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws dynamodb-streams.getRecords (POST /)
+pub fn r#get_records(client: AwsClient, input: ModelGetRecordsInput) -> ModelGetRecordsOutput
+    needs { Transport, std.sys.Clock } fails { GetRecordsError } {
+    let res = match (try aws_json_send(client, "dynamodb", "DynamoDBStreams_20120810.GetRecords", "1.0", std.json.encode(input))) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "ExpiredIteratorException" { fail .ExpiredIteratorException }
+            if tag == "ExpiredIterator" { fail .ExpiredIteratorException }
+            if tag == "InternalServerError" { fail .InternalServerError }
+            if tag == "InternalServer" { fail .InternalServerError }
+            if tag == "LimitExceededException" { fail .LimitExceededException }
+            if tag == "LimitExceeded" { fail .LimitExceededException }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "TrimmedDataAccessException" { fail .TrimmedDataAccessException }
+            if tag == "TrimmedDataAccess" { fail .TrimmedDataAccessException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetRecordsOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+@derive(Copy)
+pub enum GetShardIteratorError { InternalServerError, ResourceNotFoundException, TrimmedDataAccessException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws dynamodb-streams.getShardIterator (POST /)
+pub fn r#get_shard_iterator(client: AwsClient, input: ModelGetShardIteratorInput) -> ModelGetShardIteratorOutput
+    needs { Transport, std.sys.Clock } fails { GetShardIteratorError } {
+    let res = match (try aws_json_send(client, "dynamodb", "DynamoDBStreams_20120810.GetShardIterator", "1.0", std.json.encode(input))) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServerError" { fail .InternalServerError }
+            if tag == "InternalServer" { fail .InternalServerError }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if tag == "TrimmedDataAccessException" { fail .TrimmedDataAccessException }
+            if tag == "TrimmedDataAccess" { fail .TrimmedDataAccessException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetShardIteratorOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+@derive(Copy)
+pub enum ListStreamsError { InternalServerError, ResourceNotFoundException, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// aws dynamodb-streams.listStreams (POST /)
+pub fn r#list_streams(client: AwsClient, input: ModelListStreamsInput) -> ModelListStreamsOutput
+    needs { Transport, std.sys.Clock } fails { ListStreamsError } {
+    let res = match (try aws_json_send(client, "dynamodb", "DynamoDBStreams_20120810.ListStreams", "1.0", std.json.encode(input))) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            let tag = fault_aws_code(res)?
+            if tag == "InternalServerError" { fail .InternalServerError }
+            if tag == "InternalServer" { fail .InternalServerError }
+            if tag == "ResourceNotFoundException" { fail .ResourceNotFoundException }
+            if tag == "ResourceNotFound" { fail .ResourceNotFoundException }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelListStreamsOutput>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

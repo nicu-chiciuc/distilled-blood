@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { Shapes } from "../src/decode.ts";
-import { type Model, type Shape } from "../src/model.ts";
-import { structRuntime } from "../src/struct.ts";
-import { isDiscriminator, unionCode } from "../src/unions.ts";
+import { Shapes } from "../generator/decode.ts";
+import { type Model, type Shape } from "../generator/model.ts";
+import { structRuntime } from "../generator/struct.ts";
+import { isDiscriminator, unionCode } from "../generator/unions.ts";
 import { fixtures } from "./blood.ts";
 
 const str = "smithy.api#String";
@@ -238,7 +238,7 @@ const integration = test.skipIf(process.env.DISTILLED_REAL_MODELS !== "1");
 integration(
   "real Dropbox event and nested Workers export unions decode and re-encode",
   async () => {
-    const { load } = await import("../src/generate.ts");
+    const { load } = await import("../generator/generate.ts");
     const graph = new Shapes(new Set());
     const event = graph.resolve(
       load("dropbox", "team-log.stable"),
@@ -288,7 +288,7 @@ test "nested Cloudflare Workers export states" {
 integration(
   "real PostHog createQuery builds the request from a typed HogQL variant",
   async () => {
-    const { load, render, writePackage } = await import("../src/generate.ts");
+    const { load, render, writePackage } = await import("../generator/generate.ts");
     const model = load("posthog", "query.stable");
     const dir = mkdtempSync(join(root, "union-test-"));
     try {

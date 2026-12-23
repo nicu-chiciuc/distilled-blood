@@ -1,0 +1,864 @@
+// Generated from Distilled ebc61927b9e227464cc09bad4ed161171bae63ed.
+namespace bluesky.bsky_ageassurance
+
+priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+    let start = at
+    let token = std.json.lex(bytes, mut at)
+    if !(token is .Open) {
+        fail std.json.Bad { at: start, expected: "object", found: token }
+    }
+    if depth >= std.json.MAX_DEPTH {
+        fail std.json.Bad { at: start, expected: "shallower object", found: token }
+    }
+    let offsets: Map<str, u64> = Map.new()
+    let peek = at
+    if std.json.lex(bytes, mut peek) is .Close {
+        at = peek
+        return offsets
+    }
+    loop {
+        let key = std.json.get_str(bytes, mut at)?
+        if offsets.contains_str(key) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "unique field", found: .Str }
+        }
+        let colon = std.json.lex(bytes, mut at)
+        if !(colon is .Colon) {
+            fail std.json.Bad { at, field: .Some(move key), expected: "colon", found: colon }
+        }
+        offsets.insert(move key, at)
+        std.json.skip_value_at(bytes, mut at, depth + 1)?
+        let sep = std.json.lex(bytes, mut at)
+        if sep is .Close { return offsets }
+        if !(sep is .Comma) {
+            fail std.json.Bad { at, expected: "comma or closing brace", found: sep }
+        }
+    }
+}
+
+priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+    let at = offset
+    try {
+        std.Json.from_json_at(bytes, mut at, depth + 1)?
+    } catch {
+        e => {
+            if e.field is .Some(_) { fail e }
+            fail std.json.Bad { at: e.at, field: .Some(key.clone()), expected: move e.expected, found: e.found }
+        }
+    }
+}
+
+priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else {
+        fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
+    }
+    json_property<T>(bytes, pos, depth, key)?
+}
+
+priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    json_property<Option<T>>(bytes, pos, depth, key)?
+}
+
+priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+    let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
+    .Some(json_property<T>(bytes, pos, depth, key)?)
+}
+
+priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if comma { std.json.put(mut out, mut at, ",") }
+    std.Json.to_json(key, mut out, mut at)
+    std.json.put(mut out, mut at, ":")
+    std.Json.to_json(v, mut out, mut at)
+    comma = true
+}
+
+priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+    if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
+}
+pub struct UnitObject {
+}
+
+impl std.Json for UnitObject {
+    fn absent() -> UnitObject fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "UnitObject", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> UnitObject fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> UnitObject fails { std.json.Bad } {
+        let _ = json_object_offsets(bytes, mut at, depth)?
+        UnitObject {
+        }
+    }
+    fn to_json(v: UnitObject, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelState {
+    pub r#last_initiated_at: Option<str> = .None,
+    pub r#status: str,
+    pub r#access: str,
+}
+
+impl std.Json for ModelState {
+    fn absent() -> ModelState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelState", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelState fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelState {
+            r#last_initiated_at: json_optional<str>(bytes, offsets, depth, "lastInitiatedAt")?,
+            r#status: json_required<str>(bytes, offsets, depth, "status", start)?,
+            r#access: json_required<str>(bytes, offsets, depth, "access", start)?,
+        }
+    }
+    fn to_json(v: ModelState, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#last_initiated_at, "lastInitiatedAt", mut out, mut at, mut comma)
+        json_write(v.r#status, "status", mut out, mut at, mut comma)
+        json_write(v.r#access, "access", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelConfig {
+    pub r#regions: Vec<ModelConfigRegion>,
+}
+
+impl std.Json for ModelConfig {
+    fn absent() -> ModelConfig fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelConfig", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelConfig fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelConfig fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelConfig {
+            r#regions: json_required<Vec<ModelConfigRegion>>(bytes, offsets, depth, "regions", start)?,
+        }
+    }
+    fn to_json(v: ModelConfig, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#regions, "regions", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelConfigRegion {
+    pub r#platforms: Option<Vec<str>> = .None,
+    pub r#country_code: str,
+    pub r#region_code: Option<str> = .None,
+    pub r#min_access_age: i32,
+    pub r#additional_verification_methods: Option<Vec<str>> = .None,
+    pub r#rules: Vec<ModelConfigRegionRulesItem>,
+}
+
+impl std.Json for ModelConfigRegion {
+    fn absent() -> ModelConfigRegion fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelConfigRegion", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelConfigRegion fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelConfigRegion fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelConfigRegion {
+            r#platforms: json_optional<Vec<str>>(bytes, offsets, depth, "platforms")?,
+            r#country_code: json_required<str>(bytes, offsets, depth, "countryCode", start)?,
+            r#region_code: json_optional<str>(bytes, offsets, depth, "regionCode")?,
+            r#min_access_age: json_required<i32>(bytes, offsets, depth, "minAccessAge", start)?,
+            r#additional_verification_methods: json_optional<Vec<str>>(bytes, offsets, depth, "additionalVerificationMethods")?,
+            r#rules: json_required<Vec<ModelConfigRegionRulesItem>>(bytes, offsets, depth, "rules", start)?,
+        }
+    }
+    fn to_json(v: ModelConfigRegion, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#platforms, "platforms", mut out, mut at, mut comma)
+        json_write(v.r#country_code, "countryCode", mut out, mut at, mut comma)
+        json_write_some(v.r#region_code, "regionCode", mut out, mut at, mut comma)
+        json_write(v.r#min_access_age, "minAccessAge", mut out, mut at, mut comma)
+        json_write_some(v.r#additional_verification_methods, "additionalVerificationMethods", mut out, mut at, mut comma)
+        json_write(v.r#rules, "rules", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelConfigRegionRulesItem {
+    ConfigRegionRuleDefault(ModelConfigRegionRuleDefault),
+    ConfigRegionRuleIfDeclaredOverAge(ModelConfigRegionRuleIfDeclaredOverAge),
+    ConfigRegionRuleIfDeclaredUnderAge(ModelConfigRegionRuleIfDeclaredUnderAge),
+    ConfigRegionRuleIfAssuredOverAge(ModelConfigRegionRuleIfAssuredOverAge),
+    ConfigRegionRuleIfAssuredUnderAge(ModelConfigRegionRuleIfAssuredUnderAge),
+    ConfigRegionRuleIfAccountNewerThan(ModelConfigRegionRuleIfAccountNewerThan),
+    ConfigRegionRuleIfAccountOlderThan(ModelConfigRegionRuleIfAccountOlderThan),
+}
+
+impl std.Json for ModelConfigRegionRulesItem {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelConfigRegionRulesItem", found: .Missing }
+    }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .ConfigRegionRuleDefault(v) => std.Json.to_json(v, mut out, mut at),
+            .ConfigRegionRuleIfDeclaredOverAge(v) => std.Json.to_json(v, mut out, mut at),
+            .ConfigRegionRuleIfDeclaredUnderAge(v) => std.Json.to_json(v, mut out, mut at),
+            .ConfigRegionRuleIfAssuredOverAge(v) => std.Json.to_json(v, mut out, mut at),
+            .ConfigRegionRuleIfAssuredUnderAge(v) => std.Json.to_json(v, mut out, mut at),
+            .ConfigRegionRuleIfAccountNewerThan(v) => std.Json.to_json(v, mut out, mut at),
+            .ConfigRegionRuleIfAccountOlderThan(v) => std.Json.to_json(v, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<ModelConfigRegionRulesItem>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let end = at
+        std.json.skip_value_at(bytes, mut end, depth)?
+        let c = std.json.Cursor.new(bytes[at..end])
+        let kind = c.kind()?
+        if kind is .Object {
+            let chosen_0: Option<ModelConfigRegionRulesItem> = .None
+            if (try c.decode<ModelConfigRegionRuleDefault>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelConfigRegionRulesItem", found: .Other } }
+                chosen_0 = .Some(.ConfigRegionRuleDefault(move v))
+            }
+            if (try c.decode<ModelConfigRegionRuleIfDeclaredOverAge>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelConfigRegionRulesItem", found: .Other } }
+                chosen_0 = .Some(.ConfigRegionRuleIfDeclaredOverAge(move v))
+            }
+            if (try c.decode<ModelConfigRegionRuleIfDeclaredUnderAge>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelConfigRegionRulesItem", found: .Other } }
+                chosen_0 = .Some(.ConfigRegionRuleIfDeclaredUnderAge(move v))
+            }
+            if (try c.decode<ModelConfigRegionRuleIfAssuredOverAge>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelConfigRegionRulesItem", found: .Other } }
+                chosen_0 = .Some(.ConfigRegionRuleIfAssuredOverAge(move v))
+            }
+            if (try c.decode<ModelConfigRegionRuleIfAssuredUnderAge>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelConfigRegionRulesItem", found: .Other } }
+                chosen_0 = .Some(.ConfigRegionRuleIfAssuredUnderAge(move v))
+            }
+            if (try c.decode<ModelConfigRegionRuleIfAccountNewerThan>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelConfigRegionRulesItem", found: .Other } }
+                chosen_0 = .Some(.ConfigRegionRuleIfAccountNewerThan(move v))
+            }
+            if (try c.decode<ModelConfigRegionRuleIfAccountOlderThan>()) is .Ok(v) {
+                if chosen_0 is .Some(_) { fail std.json.Bad { at, expected: "ModelConfigRegionRulesItem", found: .Other } }
+                chosen_0 = .Some(.ConfigRegionRuleIfAccountOlderThan(move v))
+            }
+            if move chosen_0 is .Some(v) { at = end; return move v }
+        }
+        fail std.json.Bad { at, expected: "ModelConfigRegionRulesItem", found: .Other }
+    }
+}
+
+pub struct ModelConfigRegionRuleDefault {
+    pub r#type: Option<ModelConfigRegionRuleDefaultType> = .None,
+    pub r#access: str,
+}
+
+impl std.Json for ModelConfigRegionRuleDefault {
+    fn absent() -> ModelConfigRegionRuleDefault fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelConfigRegionRuleDefault", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelConfigRegionRuleDefault fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelConfigRegionRuleDefault fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelConfigRegionRuleDefault {
+            r#type: json_optional<ModelConfigRegionRuleDefaultType>(bytes, offsets, depth, "$$type")?,
+            r#access: json_required<str>(bytes, offsets, depth, "access", start)?,
+        }
+    }
+    fn to_json(v: ModelConfigRegionRuleDefault, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#type, "$$type", mut out, mut at, mut comma)
+        json_write(v.r#access, "access", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelConfigRegionRuleDefaultType {
+    AppBskyAgeassuranceDefsConfigregionruledefault,
+}
+
+pub fn ModelConfigRegionRuleDefaultType.wire(value: ModelConfigRegionRuleDefaultType) -> str {
+    match value {
+        .AppBskyAgeassuranceDefsConfigregionruledefault => "app.bsky.ageassurance.defs#configRegionRuleDefault",
+    }
+}
+
+impl std.Json for ModelConfigRegionRuleDefaultType {
+    fn to_json(value: ModelConfigRegionRuleDefaultType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelConfigRegionRuleDefaultType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelConfigRegionRuleDefaultType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelConfigRegionRuleDefaultType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelConfigRegionRuleDefaultType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "app.bsky.ageassurance.defs#configRegionRuleDefault" => .AppBskyAgeassuranceDefsConfigregionruledefault,
+            _ => fail std.json.Bad { at: start, expected: "ModelConfigRegionRuleDefaultType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelConfigRegionRuleIfDeclaredOverAge {
+    pub r#type: Option<ModelConfigRegionRuleIfDeclaredOverAgeType> = .None,
+    pub r#age: i32,
+    pub r#access: str,
+}
+
+impl std.Json for ModelConfigRegionRuleIfDeclaredOverAge {
+    fn absent() -> ModelConfigRegionRuleIfDeclaredOverAge fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelConfigRegionRuleIfDeclaredOverAge", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelConfigRegionRuleIfDeclaredOverAge fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelConfigRegionRuleIfDeclaredOverAge fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelConfigRegionRuleIfDeclaredOverAge {
+            r#type: json_optional<ModelConfigRegionRuleIfDeclaredOverAgeType>(bytes, offsets, depth, "$$type")?,
+            r#age: json_required<i32>(bytes, offsets, depth, "age", start)?,
+            r#access: json_required<str>(bytes, offsets, depth, "access", start)?,
+        }
+    }
+    fn to_json(v: ModelConfigRegionRuleIfDeclaredOverAge, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#type, "$$type", mut out, mut at, mut comma)
+        json_write(v.r#age, "age", mut out, mut at, mut comma)
+        json_write(v.r#access, "access", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelConfigRegionRuleIfDeclaredOverAgeType {
+    AppBskyAgeassuranceDefsConfigregionruleifdeclaredoverage,
+}
+
+pub fn ModelConfigRegionRuleIfDeclaredOverAgeType.wire(value: ModelConfigRegionRuleIfDeclaredOverAgeType) -> str {
+    match value {
+        .AppBskyAgeassuranceDefsConfigregionruleifdeclaredoverage => "app.bsky.ageassurance.defs#configRegionRuleIfDeclaredOverAge",
+    }
+}
+
+impl std.Json for ModelConfigRegionRuleIfDeclaredOverAgeType {
+    fn to_json(value: ModelConfigRegionRuleIfDeclaredOverAgeType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelConfigRegionRuleIfDeclaredOverAgeType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelConfigRegionRuleIfDeclaredOverAgeType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelConfigRegionRuleIfDeclaredOverAgeType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelConfigRegionRuleIfDeclaredOverAgeType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "app.bsky.ageassurance.defs#configRegionRuleIfDeclaredOverAge" => .AppBskyAgeassuranceDefsConfigregionruleifdeclaredoverage,
+            _ => fail std.json.Bad { at: start, expected: "ModelConfigRegionRuleIfDeclaredOverAgeType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelConfigRegionRuleIfDeclaredUnderAge {
+    pub r#type: Option<ModelConfigRegionRuleIfDeclaredUnderAgeType> = .None,
+    pub r#age: i32,
+    pub r#access: str,
+}
+
+impl std.Json for ModelConfigRegionRuleIfDeclaredUnderAge {
+    fn absent() -> ModelConfigRegionRuleIfDeclaredUnderAge fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelConfigRegionRuleIfDeclaredUnderAge", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelConfigRegionRuleIfDeclaredUnderAge fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelConfigRegionRuleIfDeclaredUnderAge fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelConfigRegionRuleIfDeclaredUnderAge {
+            r#type: json_optional<ModelConfigRegionRuleIfDeclaredUnderAgeType>(bytes, offsets, depth, "$$type")?,
+            r#age: json_required<i32>(bytes, offsets, depth, "age", start)?,
+            r#access: json_required<str>(bytes, offsets, depth, "access", start)?,
+        }
+    }
+    fn to_json(v: ModelConfigRegionRuleIfDeclaredUnderAge, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#type, "$$type", mut out, mut at, mut comma)
+        json_write(v.r#age, "age", mut out, mut at, mut comma)
+        json_write(v.r#access, "access", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelConfigRegionRuleIfDeclaredUnderAgeType {
+    AppBskyAgeassuranceDefsConfigregionruleifdeclaredunderage,
+}
+
+pub fn ModelConfigRegionRuleIfDeclaredUnderAgeType.wire(value: ModelConfigRegionRuleIfDeclaredUnderAgeType) -> str {
+    match value {
+        .AppBskyAgeassuranceDefsConfigregionruleifdeclaredunderage => "app.bsky.ageassurance.defs#configRegionRuleIfDeclaredUnderAge",
+    }
+}
+
+impl std.Json for ModelConfigRegionRuleIfDeclaredUnderAgeType {
+    fn to_json(value: ModelConfigRegionRuleIfDeclaredUnderAgeType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelConfigRegionRuleIfDeclaredUnderAgeType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelConfigRegionRuleIfDeclaredUnderAgeType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelConfigRegionRuleIfDeclaredUnderAgeType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelConfigRegionRuleIfDeclaredUnderAgeType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "app.bsky.ageassurance.defs#configRegionRuleIfDeclaredUnderAge" => .AppBskyAgeassuranceDefsConfigregionruleifdeclaredunderage,
+            _ => fail std.json.Bad { at: start, expected: "ModelConfigRegionRuleIfDeclaredUnderAgeType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelConfigRegionRuleIfAssuredOverAge {
+    pub r#type: Option<ModelConfigRegionRuleIfAssuredOverAgeType> = .None,
+    pub r#age: i32,
+    pub r#access: str,
+}
+
+impl std.Json for ModelConfigRegionRuleIfAssuredOverAge {
+    fn absent() -> ModelConfigRegionRuleIfAssuredOverAge fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelConfigRegionRuleIfAssuredOverAge", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelConfigRegionRuleIfAssuredOverAge fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelConfigRegionRuleIfAssuredOverAge fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelConfigRegionRuleIfAssuredOverAge {
+            r#type: json_optional<ModelConfigRegionRuleIfAssuredOverAgeType>(bytes, offsets, depth, "$$type")?,
+            r#age: json_required<i32>(bytes, offsets, depth, "age", start)?,
+            r#access: json_required<str>(bytes, offsets, depth, "access", start)?,
+        }
+    }
+    fn to_json(v: ModelConfigRegionRuleIfAssuredOverAge, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#type, "$$type", mut out, mut at, mut comma)
+        json_write(v.r#age, "age", mut out, mut at, mut comma)
+        json_write(v.r#access, "access", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelConfigRegionRuleIfAssuredOverAgeType {
+    AppBskyAgeassuranceDefsConfigregionruleifassuredoverage,
+}
+
+pub fn ModelConfigRegionRuleIfAssuredOverAgeType.wire(value: ModelConfigRegionRuleIfAssuredOverAgeType) -> str {
+    match value {
+        .AppBskyAgeassuranceDefsConfigregionruleifassuredoverage => "app.bsky.ageassurance.defs#configRegionRuleIfAssuredOverAge",
+    }
+}
+
+impl std.Json for ModelConfigRegionRuleIfAssuredOverAgeType {
+    fn to_json(value: ModelConfigRegionRuleIfAssuredOverAgeType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelConfigRegionRuleIfAssuredOverAgeType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelConfigRegionRuleIfAssuredOverAgeType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelConfigRegionRuleIfAssuredOverAgeType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelConfigRegionRuleIfAssuredOverAgeType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "app.bsky.ageassurance.defs#configRegionRuleIfAssuredOverAge" => .AppBskyAgeassuranceDefsConfigregionruleifassuredoverage,
+            _ => fail std.json.Bad { at: start, expected: "ModelConfigRegionRuleIfAssuredOverAgeType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelConfigRegionRuleIfAssuredUnderAge {
+    pub r#type: Option<ModelConfigRegionRuleIfAssuredUnderAgeType> = .None,
+    pub r#age: i32,
+    pub r#access: str,
+}
+
+impl std.Json for ModelConfigRegionRuleIfAssuredUnderAge {
+    fn absent() -> ModelConfigRegionRuleIfAssuredUnderAge fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelConfigRegionRuleIfAssuredUnderAge", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelConfigRegionRuleIfAssuredUnderAge fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelConfigRegionRuleIfAssuredUnderAge fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelConfigRegionRuleIfAssuredUnderAge {
+            r#type: json_optional<ModelConfigRegionRuleIfAssuredUnderAgeType>(bytes, offsets, depth, "$$type")?,
+            r#age: json_required<i32>(bytes, offsets, depth, "age", start)?,
+            r#access: json_required<str>(bytes, offsets, depth, "access", start)?,
+        }
+    }
+    fn to_json(v: ModelConfigRegionRuleIfAssuredUnderAge, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#type, "$$type", mut out, mut at, mut comma)
+        json_write(v.r#age, "age", mut out, mut at, mut comma)
+        json_write(v.r#access, "access", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelConfigRegionRuleIfAssuredUnderAgeType {
+    AppBskyAgeassuranceDefsConfigregionruleifassuredunderage,
+}
+
+pub fn ModelConfigRegionRuleIfAssuredUnderAgeType.wire(value: ModelConfigRegionRuleIfAssuredUnderAgeType) -> str {
+    match value {
+        .AppBskyAgeassuranceDefsConfigregionruleifassuredunderage => "app.bsky.ageassurance.defs#configRegionRuleIfAssuredUnderAge",
+    }
+}
+
+impl std.Json for ModelConfigRegionRuleIfAssuredUnderAgeType {
+    fn to_json(value: ModelConfigRegionRuleIfAssuredUnderAgeType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelConfigRegionRuleIfAssuredUnderAgeType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelConfigRegionRuleIfAssuredUnderAgeType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelConfigRegionRuleIfAssuredUnderAgeType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelConfigRegionRuleIfAssuredUnderAgeType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "app.bsky.ageassurance.defs#configRegionRuleIfAssuredUnderAge" => .AppBskyAgeassuranceDefsConfigregionruleifassuredunderage,
+            _ => fail std.json.Bad { at: start, expected: "ModelConfigRegionRuleIfAssuredUnderAgeType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelConfigRegionRuleIfAccountNewerThan {
+    pub r#type: Option<ModelConfigRegionRuleIfAccountNewerThanType> = .None,
+    pub r#date: str,
+    pub r#access: str,
+}
+
+impl std.Json for ModelConfigRegionRuleIfAccountNewerThan {
+    fn absent() -> ModelConfigRegionRuleIfAccountNewerThan fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelConfigRegionRuleIfAccountNewerThan", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelConfigRegionRuleIfAccountNewerThan fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelConfigRegionRuleIfAccountNewerThan fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelConfigRegionRuleIfAccountNewerThan {
+            r#type: json_optional<ModelConfigRegionRuleIfAccountNewerThanType>(bytes, offsets, depth, "$$type")?,
+            r#date: json_required<str>(bytes, offsets, depth, "date", start)?,
+            r#access: json_required<str>(bytes, offsets, depth, "access", start)?,
+        }
+    }
+    fn to_json(v: ModelConfigRegionRuleIfAccountNewerThan, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#type, "$$type", mut out, mut at, mut comma)
+        json_write(v.r#date, "date", mut out, mut at, mut comma)
+        json_write(v.r#access, "access", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelConfigRegionRuleIfAccountNewerThanType {
+    AppBskyAgeassuranceDefsConfigregionruleifaccountnewerthan,
+}
+
+pub fn ModelConfigRegionRuleIfAccountNewerThanType.wire(value: ModelConfigRegionRuleIfAccountNewerThanType) -> str {
+    match value {
+        .AppBskyAgeassuranceDefsConfigregionruleifaccountnewerthan => "app.bsky.ageassurance.defs#configRegionRuleIfAccountNewerThan",
+    }
+}
+
+impl std.Json for ModelConfigRegionRuleIfAccountNewerThanType {
+    fn to_json(value: ModelConfigRegionRuleIfAccountNewerThanType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelConfigRegionRuleIfAccountNewerThanType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelConfigRegionRuleIfAccountNewerThanType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelConfigRegionRuleIfAccountNewerThanType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelConfigRegionRuleIfAccountNewerThanType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "app.bsky.ageassurance.defs#configRegionRuleIfAccountNewerThan" => .AppBskyAgeassuranceDefsConfigregionruleifaccountnewerthan,
+            _ => fail std.json.Bad { at: start, expected: "ModelConfigRegionRuleIfAccountNewerThanType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelConfigRegionRuleIfAccountOlderThan {
+    pub r#type: Option<ModelConfigRegionRuleIfAccountOlderThanType> = .None,
+    pub r#date: str,
+    pub r#access: str,
+}
+
+impl std.Json for ModelConfigRegionRuleIfAccountOlderThan {
+    fn absent() -> ModelConfigRegionRuleIfAccountOlderThan fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelConfigRegionRuleIfAccountOlderThan", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelConfigRegionRuleIfAccountOlderThan fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelConfigRegionRuleIfAccountOlderThan fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelConfigRegionRuleIfAccountOlderThan {
+            r#type: json_optional<ModelConfigRegionRuleIfAccountOlderThanType>(bytes, offsets, depth, "$$type")?,
+            r#date: json_required<str>(bytes, offsets, depth, "date", start)?,
+            r#access: json_required<str>(bytes, offsets, depth, "access", start)?,
+        }
+    }
+    fn to_json(v: ModelConfigRegionRuleIfAccountOlderThan, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#type, "$$type", mut out, mut at, mut comma)
+        json_write(v.r#date, "date", mut out, mut at, mut comma)
+        json_write(v.r#access, "access", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub enum ModelConfigRegionRuleIfAccountOlderThanType {
+    AppBskyAgeassuranceDefsConfigregionruleifaccountolderthan,
+}
+
+pub fn ModelConfigRegionRuleIfAccountOlderThanType.wire(value: ModelConfigRegionRuleIfAccountOlderThanType) -> str {
+    match value {
+        .AppBskyAgeassuranceDefsConfigregionruleifaccountolderthan => "app.bsky.ageassurance.defs#configRegionRuleIfAccountOlderThan",
+    }
+}
+
+impl std.Json for ModelConfigRegionRuleIfAccountOlderThanType {
+    fn to_json(value: ModelConfigRegionRuleIfAccountOlderThanType, mut out: [u8], mut at: u64) {
+        std.Json.to_json(value.wire(), mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelConfigRegionRuleIfAccountOlderThanType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn absent() -> ModelConfigRegionRuleIfAccountOlderThanType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelConfigRegionRuleIfAccountOlderThanType", found: .Missing }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelConfigRegionRuleIfAccountOlderThanType fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        match value {
+            "app.bsky.ageassurance.defs#configRegionRuleIfAccountOlderThan" => .AppBskyAgeassuranceDefsConfigregionruleifaccountolderthan,
+            _ => fail std.json.Bad { at: start, expected: "ModelConfigRegionRuleIfAccountOlderThanType", found: .Str },
+        }
+    }
+}
+
+pub struct ModelGetStateResponse {
+    pub r#state: ModelState,
+    pub r#metadata: ModelStateMetadata,
+}
+
+impl std.Json for ModelGetStateResponse {
+    fn absent() -> ModelGetStateResponse fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelGetStateResponse", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelGetStateResponse fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelGetStateResponse fails { std.json.Bad } {
+        let start = at
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelGetStateResponse {
+            r#state: json_required<ModelState>(bytes, offsets, depth, "state", start)?,
+            r#metadata: json_required<ModelStateMetadata>(bytes, offsets, depth, "metadata", start)?,
+        }
+    }
+    fn to_json(v: ModelGetStateResponse, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write(v.r#state, "state", mut out, mut at, mut comma)
+        json_write(v.r#metadata, "metadata", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+pub struct ModelStateMetadata {
+    pub r#account_created_at: Option<str> = .None,
+}
+
+impl std.Json for ModelStateMetadata {
+    fn absent() -> ModelStateMetadata fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "ModelStateMetadata", found: .Missing }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> ModelStateMetadata fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ModelStateMetadata fails { std.json.Bad } {
+        let offsets = json_object_offsets(bytes, mut at, depth)?
+        ModelStateMetadata {
+            r#account_created_at: json_optional<str>(bytes, offsets, depth, "accountCreatedAt")?,
+        }
+    }
+    fn to_json(v: ModelStateMetadata, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let comma = false
+        json_write_some(v.r#account_created_at, "accountCreatedAt", mut out, mut at, mut comma)
+        std.json.put(mut out, mut at, "}")
+    }
+}
+
+/// POST /xrpc/app.bsky.ageassurance.begin
+pub struct BeginRequest {
+    pub r#atproto_proxy: Option<str> = .None,
+    pub r#email: str,
+    pub r#language: str,
+    pub r#country_code: str,
+    pub r#region_code: Option<str> = .None,
+}
+
+pub fn prepare_begin(input: BeginRequest) -> Request {
+    let path = "/xrpc/app.bsky.ageassurance.begin"
+    let headers: Vec<Header> = []
+    if input.r#atproto_proxy is .Some(v) { headers.push(Header { name: "atproto-proxy", value: v.clone() }) }
+    let body = "{"
+    add_member(mut body, "email", std.json.encode(input.r#email))
+    add_member(mut body, "language", std.json.encode(input.r#language))
+    add_member(mut body, "countryCode", std.json.encode(input.r#country_code))
+    if input.r#region_code is .Some(v) { add_member(mut body, "regionCode", std.json.encode(v)) }
+    body.push("}")
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum BeginError { InvalidEmail, DidTooLong, InvalidInitiation, RegionNotSupported, Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// bluesky bsky-ageassurance.begin (POST /xrpc/app.bsky.ageassurance.begin)
+pub fn r#begin(client: Client, input: BeginRequest) -> ModelState
+    needs { Transport } fails { BeginError } {
+    let req = prepare_begin(input)
+    let res = match (try send_headers(client, "POST", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let details = std.json.Value.parse(res.body) ?? .Null
+            let code: i64 = 0
+            if fault_matches(fault_text(details, ["/error"]), "InvalidEmail", false) { fail .InvalidEmail }
+            if fault_matches(fault_text(details, ["/error"]), "DidTooLong", false) { fail .DidTooLong }
+            if fault_matches(fault_text(details, ["/error"]), "InvalidInitiation", false) { fail .InvalidInitiation }
+            if fault_matches(fault_text(details, ["/error"]), "RegionNotSupported", false) { fail .RegionNotSupported }
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelState>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /xrpc/app.bsky.ageassurance.getConfig
+pub struct GetConfigRequest {
+    pub r#atproto_proxy: Option<str> = .None,
+}
+
+pub fn prepare_get_config(input: GetConfigRequest) -> Request {
+    let path = "/xrpc/app.bsky.ageassurance.getConfig"
+    let headers: Vec<Header> = []
+    if input.r#atproto_proxy is .Some(v) { headers.push(Header { name: "atproto-proxy", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum GetConfigError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// bluesky bsky-ageassurance.getConfig (GET /xrpc/app.bsky.ageassurance.getConfig)
+pub fn r#get_config(client: Client, input: GetConfigRequest) -> ModelConfig
+    needs { Transport } fails { GetConfigError } {
+    let req = prepare_get_config(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelConfig>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}
+
+/// GET /xrpc/app.bsky.ageassurance.getState
+pub struct GetStateRequest {
+    pub r#country_code: str,
+    pub r#region_code: Option<str> = .None,
+    pub r#atproto_proxy: Option<str> = .None,
+}
+
+pub fn prepare_get_state(input: GetStateRequest) -> Request {
+    let path = "/xrpc/app.bsky.ageassurance.getState"
+    append_query_param(mut path, "countryCode", input.r#country_code)
+    if input.r#region_code is .Some(v) { append_query_param(mut path, "regionCode", v) }
+    let headers: Vec<Header> = []
+    if input.r#atproto_proxy is .Some(v) { headers.push(Header { name: "atproto-proxy", value: v.clone() }) }
+    let body = ""
+    Request { path: move path, body: move body, headers: move headers }
+}
+
+@derive(Copy)
+pub enum GetStateError { Service(ServiceError, u64, i64), Http(u64, i64), Transport(TransportError), Decode }
+
+/// bluesky bsky-ageassurance.getState (GET /xrpc/app.bsky.ageassurance.getState)
+pub fn r#get_state(client: Client, input: GetStateRequest) -> ModelGetStateResponse
+    needs { Transport } fails { GetStateError } {
+    let req = prepare_get_state(input)
+    let res = match (try send_headers(client, "GET", req.path, req.body, req.headers)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }
+    try {
+        if res.status < 200 || res.status >= 300 {
+            let code: i64 = 0
+            if fault_service(res.status, code, false, false) is .Some(kind) { fail .Service(kind, res.status, code) }
+            fail .Http(res.status, code)
+        }
+        let payload: view str = res.body
+        std.json.decode<ModelGetStateResponse>(payload)?
+    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }
+}

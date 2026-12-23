@@ -15,6 +15,48 @@ const lockPath = join(root, "sdk.lock.json");
 const json = (file: string, value: unknown) =>
   writeFileSync(file, JSON.stringify(value, null, 2) + "\n");
 
+// Replay runs against the staged revision. Keep its compiler evidence even
+// when the protocol runner throws and the staging directory is removed.
+export async function finishSnapshot(
+  tmp: string,
+  dest: string,
+  summary: {
+    check: boolean;
+    smithy?: { failedModules: number };
+    graphql: { provider: string; checked?: boolean }[];
+  },
+  replay?: () => Promise<unknown>,
+) {
+  const out = join(tmp, "out");
+  const failure = dest + "-failure.json";
+  const checks = () => JSON.parse(readFileSync(join(out, "all-checks.json"), "utf8"));
+  if (summary.smithy?.failedModules || summary.graphql.some((c) => c.checked === false)) {
+    json(failure, {
+      ...summary,
+      stage: "compiler",
+      failed: summary.smithy
+        ? checks().modules.filter((m: { checked?: boolean }) => m.checked === false)
+        : [],
+    });
+    throw Error("Compiler checks failed. See " + failure);
+  }
+  if (replay) {
+    try {
+      json(join(out, "protocol.json"), await replay());
+    } catch (error) {
+      json(failure, {
+        ...summary,
+        stage: "protocol",
+        error: error instanceof Error ? error.message : String(error),
+        checks: summary.smithy ? checks() : undefined,
+      });
+      throw Error("Protocol checks failed. See " + failure, { cause: error });
+    }
+  }
+  publish(tmp, dest);
+  if (summary.check) rmSync(failure, { force: true });
+}
+
 export async function sync(args: string[]) {
   const accept = args.includes("--accept"),
     locked = args.includes("--release");
@@ -61,23 +103,17 @@ export async function sync(args: string[]) {
       : undefined;
     const summary = { revision, version, selection, check, smithy: totals, graphql: graph };
     json(join(out, "summary.json"), summary);
-    if (totals?.failedModules || graph.some((c) => "checked" in c && c.checked === false)) {
-      const failure = join(base, name + "-failure.json");
-      json(failure, {
-        ...summary,
-        failed: totals
-          ? JSON.parse(readFileSync(join(out, "all-checks.json"), "utf8")).modules.filter(
-              (m: { checked?: boolean }) => m.checked === false,
-            )
-          : [],
-      });
-      throw Error("Compiler checks failed. See " + failure);
-    }
-    if (replay) {
-      const { protocol } = await import("./protocol.ts");
-      json(join(out, "protocol.json"), await protocol(revision));
-    }
-    publish(tmp, dest);
+    await finishSnapshot(
+      tmp,
+      dest,
+      summary,
+      replay
+        ? async () => {
+            const { protocol } = await import("./protocol.ts");
+            return protocol(revision);
+          }
+        : undefined,
+    );
     if (accept) json(lockPath, { version, revision });
     console.log(
       dest,

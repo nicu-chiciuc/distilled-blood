@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { deepStrictEqual, equal, ok } from "node:assert/strict";
-import { paginationSuite, trusted } from "./vitest/run.ts";
+import { upstreamSuites, trusted } from "./vitest/run.ts";
 import { drive } from "./vitest/transport.ts";
 import { Effect, Stream, Layer, Redacted } from "effect";
 import * as Http from "effect/http/HttpClient";
@@ -49,7 +49,7 @@ try {
 
   const baseline = process.argv.includes("--baseline") ? buildBaseline(dir) : undefined;
   await compareErrors(root, bin, baseline);
-  const traces = paginationSuite(ref);
+  const traces = upstreamSuites(ref);
   // The original tests sometimes only assert the total count. Also compare
   // the entire ordered request sequence and every decoded name to TypeScript.
   for (const { input, exchanges, names } of traces) {

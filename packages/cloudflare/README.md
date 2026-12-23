@@ -7,7 +7,7 @@ Start with the [Blood example](../../examples/zones/main.blood). It asks for one
 | A caller asks for the next item | [ListZonesItems.next](src/services/zones/api.blood#L670) | Return a buffered item if available. Ask for a page only when the buffer is empty. |
 | A page is needed | [ListZonesPages.next](src/services/zones/api.blood#L651) | Set the page number on the request and call the same single-page function available to callers. |
 | A request is built | [prepare_list_zones and list_zones](src/services/zones/api.blood#L614-L640) | Send GET to the zones endpoint with the supplied filters. Decode the result into typed zones. |
-| Cloudflare replies | [execute](src/runtime/protocol.blood#L116) | Resolve credentials for each attempt, unpack Cloudflare's success or error envelope and decide whether the request can be retried. |
+| Cloudflare replies | [execute](src/runtime/protocol.blood#L142) | Resolve credentials for each attempt, unpack Cloudflare's success or error envelope and decide whether the request can be retried. |
 | A page arrives | [Pages.accept](src/runtime/pagination.blood#L16) | Decide whether to return this page and whether there could be another. A repeated page must not duplicate results. |
 
 The last two files are handwritten Blood shared by Cloudflare services. Retry asks for **the same page again** after a failure. Pagination asks for **a different page** after a success.
@@ -19,6 +19,14 @@ The last two files are handwritten Blood shared by Cloudflare services. Retry as
 For example, request 20 zones and receive 10. If the response says there are 25 in total, stopping now loses 15. The [Zones comparison](../../tests/parity.ts) serves 10, 10 and 5 zones to both SDKs, then checks the URLs in order and every returned name.
 
 Distilled's [seven pagination tests](https://github.com/alchemy-run/distilled/blob/ebc61927b9e227464cc09bad4ed161171bae63ed/packages/cloudflare/test/pagination.test.ts) use Secrets Store, which shares this page logic. The [test runner](../../tests/vitest/run.ts) runs that file unchanged twice. On the second run a [test adapter](../../tests/vitest/secrets.ts) routes the service import to compiled Blood and feeds its requests into the original mock. This checks page traversal and returned items. The adapter collects items before returning them to Vitest, so the suite cannot establish streaming behavior or cancellation.
+
+## Running Distilled's tests against Blood
+
+At the pinned revision, verification runs 38 of 64 tests across two Cloudflare files. All seven pagination tests run. The other 31 come from the [57 protocol tests](https://github.com/alchemy-run/distilled/blob/ebc61927b9e227464cc09bad4ed161171bae63ed/packages/cloudflare/test/protocol.test.ts). Vitest runs the original files twice, first with Distilled and then with the service imports redirected to test adapters. A [guard](../../tests/vitest/check-native.ts) fails any selected test that never receives a native response.
+
+For example, the [rate-limit test](https://github.com/alchemy-run/distilled/blob/ebc61927b9e227464cc09bad4ed161171bae63ed/packages/cloudflare/test/protocol.test.ts#L418-L429) supplies a mock response and checks the error class and seven-second delay. The [adapter](../../tests/vitest/kv.ts) passes the request arguments and fake token to the [compiled Blood consumer](../../tests/replay/kv.blood). Its transport sends Blood's request to the original mock and returns the response, including the Retry-After header. Blood selects the error and parses the delay. The adapter translates the result to the JavaScript error class and duration that the original assertions expect. No TypeScript adapter runs in a Blood application.
+
+The [selector](../../tests/vitest/select.ts) finds tests that call getNamespace or the suite's globalCase helper. It excludes six known cases covering other credential modes, custom hosts, lenient decoding and strict unknown-field diagnostics. The other 20 skipped tests exercise different operations. A new operation still needs a binding to the test runner. Passing a test checks the observed behavior of that call. It does not establish identical Effect and Blood APIs, all validation modes or live service behavior.
 
 ## How to tell whether a change helps
 

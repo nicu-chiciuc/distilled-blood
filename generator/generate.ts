@@ -29,6 +29,7 @@ export const selection = {
   "stripe/stripe.stable": ["CreateEntitlementsFeature"],
   "aws/dynamodb.stable": ["getItem"],
   "cloudflare/zones.stable": ["listZones"],
+  "cloudflare/kv.stable": ["getNamespace"],
   "cloudflare/accounts.stable": ["listAccounts"],
   "cloudflare/secrets_store.unstable": ["listSecrets"],
   "cloudflare/r2.stable": ["getBucket", "createTemporaryCredentials"],
@@ -100,6 +101,7 @@ function outputs() {
     "sdk",
     "cloudflare",
     "cloudflare.zones",
+    "cloudflare.kv",
     "cloudflare.unstable.secrets_store",
   ]);
   files.set(

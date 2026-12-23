@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { Effect, Stream } from "effect";
 import * as Http from "effect/http/HttpClient";
 import { drive } from "./transport.ts";
+import { recordNativeExchange } from "./check-native.ts";
 
 interface Input {
   accountId: string;
@@ -41,6 +42,7 @@ export const listSecrets = {
         );
         // Prove the SDK import actually resolved to Blood and retain enough
         // information to compare all requests and names even on length-only tests.
+        recordNativeExchange();
         appendFileSync(
           "native.jsonl",
           JSON.stringify({

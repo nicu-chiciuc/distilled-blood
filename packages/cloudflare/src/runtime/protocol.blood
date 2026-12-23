@@ -30,7 +30,8 @@ pub enum Service { Api(Failure) }
 pub struct Failure {
     pub kind: Kind,
     pub status: u64,
-    pub code: i64,
+    pub code: Option<i64>,
+    pub retry_after_secs: Option<u64>,
     pub message: sdk.Redacted,
     pub retryable: bool,
 }
@@ -84,20 +85,42 @@ priv fn classify(status: u64, code: i64, text: str) -> Kind {
     }
 }
 
+// Distilled limits fallback details to 1000 JS string units. Stop at the
+// previous scalar if the cut would leave half a surrogate pair.
+priv fn bounded_detail(text: str) -> str {
+    if text.len() <= 1000 { return text.clone() }
+    let units = 0u64
+    for (at, scalar) in text.char_indices() {
+        let cp: u32 = scalar
+        units += if cp > 65535 { 2u64 } else { 1u64 }
+        if units > 1000 { return text[..at].clone() }
+    }
+    text.clone()
+}
+
+priv fn error_message(res: sdk.Response, body: std.json.Value, errors: std.json.Value, error: std.json.Value) -> str {
+    if (error.get("message") ?? .Null).as_str() is .Some(message) { return message.clone() }
+    if (body.get("message") ?? .Null).as_str() is .Some(top) && !top.is_empty() { return top.clone() }
+    if errors.is_array() && errors.len() > 0 { return bounded_detail(std.json.encode(errors)) }
+    if !errors.is_array() && !res.body.is_empty() {
+        if !error.is_null() { return bounded_detail(std.json.encode<Vec<std.json.Value>>([error.clone()])) }
+        if body.is_object() || body.is_array() { return bounded_detail(res.body) }
+        return res.body.clone()
+    }
+    "HTTP ${res.status}"
+}
+
 priv fn problem(res: sdk.Response, rules: Vec<Rule>) -> Failure {
     let body = std.json.Value.parse(res.body) ?? .Null
     let errors = body.get("errors") ?? .Null
     let error = if errors.is_array() { errors.at(0) ?? .Null } else { body.get("error") ?? .Null }
     let code = (error.get("code") ?? .Null).as_i64() ?? 0
-    // Never classify a JSON envelope by searching unrelated response fields.
-    let fallback = if body.is_object() || body.is_array() { "" } else { res.body.clone() }
-    let top = (body.get("message") ?? .Null).as_str() ?? fallback
-    let message = (error.get("message") ?? .Null).as_str() ?? top
+    let message = error_message(res, body, errors, error)
     let text = std.text.ascii_lower_str(message)
     let kind = classify(res.status, code, text)
     // A declared failure takes precedence over a generic status-based retry.
     for rule in rules {
-        if code != rule.code { continue }
+        if error.is_null() || code != rule.code { continue }
         if rule.includes is .Some(part) && !message.contains(part) { continue }
         kind = .Declared(rule.name.clone())
         break
@@ -108,7 +131,10 @@ priv fn problem(res: sdk.Response, rules: Vec<Rule>) -> Failure {
         .Locked | .TooManyRequests | .GatewayTimeout | .BadGateway | .ServiceUnavailable | .InternalServerError => true,
         _ => false,
     }
-    Failure { kind, status: res.status, code, message: sdk.Redacted.new(move message), retryable }
+    Failure {
+        kind, status: res.status, code: if error.is_null() { .None } else { .Some(code) },
+        retry_after_secs: sdk.retry_after_secs(res), message: sdk.Redacted.new(move message), retryable,
+    }
 }
 
 pub bundle Runtime = { Credentials, sdk.Transport, sdk.Policy, std.sys.Clock }
@@ -133,7 +159,7 @@ pub fn execute(operation: Operation, req: sdk.Request) -> sdk.Page<str>
         }
         let detail = problem(res, operation.errors)
         let retry = detail.retryable && sdk.Budget.wait(mut budget, res)
-        sdk.Policy.observe(.{ operation: operation.name.clone(), number, status, code: detail.code, retry })
+        sdk.Policy.observe(.{ operation: operation.name.clone(), number, status, code: detail.code ?? 0, retry })
         if !retry { fail .Api(move detail) }
     }
 }

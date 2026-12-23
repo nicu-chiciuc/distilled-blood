@@ -9,23 +9,49 @@ struct TestCall {
 }
 
 @derive(std.Json)
+struct Header {
+    name: str,
+    value: str,
+}
+
+@derive(std.Json)
 struct Request {
     method: str,
     url: str,
-    authorization: str,
+    headers: Vec<Header>,
 }
 
-// This transport only runs under the upstream test runner with synthetic credentials.
-layer UpstreamHttp: sdk.Transport needs { std.sys.Stdio } {
-    fn exchange(client: sdk.Client, method: str, path: str, data: Vec<u8>) -> sdk.WireResponse fails { sdk.TransportError } {
-        if !data.is_empty() || !client.headers.is_empty() { fail .InvalidRequest }
-        let request = Request { method: method.clone(), url: "${client.base_url}$path", authorization: client.authorization.clone() }
-        if (try std.sys.Stdio.write_out("REQUEST ${std.json.encode(request)}\n")) is .Err(_) { fail .InvalidRequest }
-        let reply = std.json.decode<Reply>(receive()?) ?? fail .InvalidResponse
-        let headers: Vec<sdk.Header> = []
-        if reply.retry_after is .Some(value) { headers.push(.{ name: "retry-after", value: value.clone() }) }
-        sdk.WireResponse { status: reply.status, body: std.bytes.of_str(reply.body), headers: move headers }
+@derive(std.Json)
+struct MockResponse {
+    status: u16,
+    headers: Vec<Header>,
+    body: str,
+}
+
+// Intercept the final http.Client request after the production SDK has built
+// its headers and URL. Blood's stub owns the response stream and handles.
+layer UpstreamHttp: http.Client needs { http.Client, http.ClientStubCtrl, std.sys.Stdio } {
+    fn open(req: http.ClientRequest) -> http.OpenedResponse fails { http.ClientError } {
+        let invalid = http.ClientError.Request {
+            method: req.method, url: req.url.clone(), kind: .Transport { detail: "invalid fixture exchange" }
+        }
+        if !(req.method is .Get) || !req.body.is_empty() { fail invalid }
+        let fields: Vec<Header> = []
+        for h in req.headers.entries() {
+            fields.push(.{ name: h.name.clone(), value: std.text.from_utf8(h.value) ?? fail invalid })
+        }
+        let request = Request { method: "GET", url: req.url.clone(), headers: move fields }
+        std.sys.Stdio.write_out("REQUEST ${std.json.encode(request)}\n") ?? fail invalid
+        let line = receive() ?? fail invalid
+        let reply = std.json.decode<MockResponse>(line) ?? fail invalid
+        let headers = http.ClientHeaders.new()
+        for h in reply.headers { headers.append(h.name, h.value) ?? fail invalid }
+        http.ClientStubCtrl.set_default_reply(.Some(.Ok {
+            status: reply.status, headers: move headers, body: std.bytes.of_str(reply.body),
+        }))
+        http.Client.open(req)?
     }
+    ..
 }
 
 @derive(std.Json)

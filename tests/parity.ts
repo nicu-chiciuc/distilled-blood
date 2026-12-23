@@ -1,5 +1,6 @@
 // Offline comparison. Only import the audited snapshot, never a candidate release.
 import { buildBaseline } from "./baseline.ts";
+import { buildConsumers } from "./consumer.ts";
 import { compareErrors } from "./errors.ts";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -35,10 +36,7 @@ try {
     }).trim(),
     "Offline zone count: 1",
   );
-  execFileSync(blood, ["build", "-o", bin, "replay.main"], {
-    cwd: join(workspace, "tests/replay"),
-    timeout: 120000,
-  });
+  buildConsumers(dir);
   const ref = join(dir, "reference");
   await unpack(repository, trusted, ref, ["core", "cloudflare", "s3"]);
   const root = join(ref, "packages/cloudflare/src");

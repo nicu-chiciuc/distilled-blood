@@ -1,8 +1,39 @@
 # Distilled Blood
 
-Native Blood clients for [Distilled](https://github.com/alchemy-run/distilled). This branch implements **ten operations across Cloudflare, Stripe and AWS**. The full catalog remains on [main](https://github.com/nicu-chiciuc/distilled-blood/tree/main). Its generation percentage measures a different implementation.
+Native Blood clients for [Distilled](https://github.com/alchemy-run/distilled). Start with **Cloudflare KV namespace reads**. Your app calls typed Blood functions. Blood handles the request, pagination and errors. Bun and Node are only needed to work on the generator and tests.
 
-## Try the Zones client
+## Run a standalone app
+
+With Blood 0.0.19, Git and a C toolchain, start in a directory outside this checkout. These commands download the [example](examples/kv/main.blood) and its [package manifest](examples/kv/package.blood). Blood fetches the SDK from Git and records the resolved commit in the app's lockfile.
+
+```sh
+mkdir kv-demo && cd kv-demo
+base=https://raw.githubusercontent.com/nicu-chiciuc/distilled-blood/redesign/native-sdk/examples/kv
+curl -fsSLO "$base/package.blood"
+curl -fsSLO "$base/main.blood"
+blood pkg lock
+blood run
+```
+
+You should see `events`. The default run uses a fixture and needs no credentials. Keep the lockfile to pin the SDK while the draft branch changes.
+
+```blood
+let ns = cloudflare.kv.get_namespace(.{ account_id: "account", namespace_id: "ns" })?
+std.sys.Stdio.write_out("${ns.title}\n")?
+```
+
+The example also handles `GetNamespaceError.NamespaceNotFound` and iterates over namespaces with `list_namespaces_items`. Inspect the installed signatures, error variants and pagination options with `blood show --docs cloudflare.kv.get_namespace cloudflare.kv.list_namespaces`.
+
+For an optional read from a test account, set `CLOUDFLARE_API_TOKEN` in the environment with read access to Workers KV. Blood 0.0.19 describes its TLS and cryptography as pre-alpha and unaudited. Use scoped test credentials only.
+
+```sh
+blood run -- --live ACCOUNT_ID
+blood run -- --live ACCOUNT_ID NAMESPACE_ID
+```
+
+**What CI checks.** A separate app installs KV from the proposed Git changes and runs the example. Distilled's original tests exercise the installed SDK with mocked HTTP. Of 39 passing Cloudflare cases, 27 call `get_namespace` and three call `list_namespaces`. The seven iterator tests run through Secrets Store, which shares pagination logic. [See the test coverage and exclusions](packages/cloudflare/README.md#running-distilleds-tests-against-blood).
+
+## Explore pagination with Zones
 
 The [example](examples/zones/main.blood) and [its dependencies](examples/zones/package.blood) are checked in. With Blood 0.0.19 and a C toolchain, start from the checkout root.
 
@@ -12,7 +43,7 @@ blood pkg fetch
 blood run app.main
 ```
 
-The default run prints `Offline zone count: 1` using a fixture. The optional `--live` argument reads zones with CLOUDFLARE_API_TOKEN. Blood 0.0.19 describes its TLS and cryptography as pre-alpha and unaudited. Use scoped test credentials only.
+The default run prints `Offline zone count: 1` using a fixture. The optional `--live` argument reads zones with `CLOUDFLARE_API_TOKEN`.
 
 ```blood
 let zones = cloudflare.zones.list_zones_items(.{ per_page: .Some(20) })
@@ -41,11 +72,13 @@ The [selection](generator/generate.ts) controls which operations become clients.
 
 Run `bun run smithy` to repeat the [AWS JSON conformance run](tests/smithy/README.md) on its own. It uses Distilled’s original runner, which builds temporary Smithy services for testing. Those services are separate from the ten SDK operations listed below.
 
-CI also runs `bun run mutations` to confirm the tests [catch ten deliberate regressions](packages/cloudflare/README.md#how-we-check-the-adapters) in a temporary copy of the Blood SDK.
+CI also runs `bun run mutations` to confirm the tests [catch eleven deliberate regressions](packages/cloudflare/README.md#how-we-check-the-adapters) in a temporary copy of the Blood SDK.
 
 The generator reads HTTP bindings and shapes from Distilled's converted Smithy models. The [declaration reader](generator/contract.ts) inspects the TypeScript syntax tree at the same revision to find the factory, protocol, retry policy, errors and pagination strategy selected for each operation. It rejects unknown strategies and conflicting pagination metadata. The [printer](generator/emit.ts) turns the checked descriptions into Blood types and functions. Each generated service includes a JSON record of its inputs and known differences, used for review only.
 
 ## Evidence and limits
+
+This draft implements **ten operations**. The full catalog on [main](https://github.com/nicu-chiciuc/distilled-blood/tree/main) uses the previous generator. Its generation percentage measures a different implementation.
 
 | Operation | What is exercised |
 | --- | --- |
@@ -64,7 +97,7 @@ The default policy permits three attempts for classified Cloudflare GET failures
 
 All POSTs currently execute once. DynamoDB GetItem uses POST despite being a read. Its upstream retry budget is visible in the contract but disabled until replay safety is established. AWS callers provide a resolved host and signing region. Stripe callers supply a nonempty idempotency key. Cloudflare jurisdiction is available per request. The event hook reports operation, status, code, attempt and retry decision. It does not implement full tracing. Redaction protects ordinary JSON and display output, not in-memory copies or the trusted transport.
 
-This branch uses local workspace dependencies. It has no release packaging, live conformance claim, automatic migration of the catalog, cursor pagination, general credential chain or complete provider error tables. Extend one behavior at a time. Require a failing example, a shared implementation, and a comparison with pinned Distilled before widening the selection.
+The KV example depends on the draft Git branch. There is no tagged release yet. The tests use mocked HTTP. Cursor pagination, a general credential chain and complete provider error tables remain open.
 
 ## License
 

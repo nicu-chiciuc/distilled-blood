@@ -34,6 +34,12 @@ const mutations: Mutation[] = [
     vitest: [authTest, "expected 'Basic cf-token' to be 'Bearer cf-token'"],
   },
   {
+    file: "packages/core/blood_http.blood",
+    from: 'req.headers.set("Authorization", client.authorization)',
+    to: 'req.headers.set("Authorization", "dropped token")',
+    vitest: [authTest, "expected 'dropped token' to be 'Bearer cf-token'"],
+  },
+  {
     file: kv,
     scope: "ModelGetNamespaceResponse",
     from: 'depth, "title", start',

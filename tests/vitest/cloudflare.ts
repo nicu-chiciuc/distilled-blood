@@ -75,12 +75,22 @@ export function constructors(
           async (line) => {
             if (output) throw Error("Unexpected output after result");
             if (line.startsWith("REQUEST ")) {
-              const { method, url, authorization } = JSON.parse(line.slice(8));
+              const {
+                method,
+                url,
+                headers,
+              }: {
+                method: string;
+                url: string;
+                headers: { name: string; value: string }[];
+              } = JSON.parse(line.slice(8));
               if (method !== "GET" || (!items && exchanges.length))
                 throw Error("Unexpected native request");
               return Effect.runPromise(
                 Effect.gen(function* () {
-                  const reply = yield* http.get(url, { headers: { authorization } });
+                  const reply = yield* http.get(url, {
+                    headers: headers.map(({ name, value }) => [name, value] as const),
+                  });
                   const body = yield* reply.text;
                   if (!url.startsWith(auth.apiBaseUrl + "/")) throw Error("Unexpected native host");
                   exchanges.push({
@@ -91,7 +101,10 @@ export function constructors(
                   return {
                     status: reply.status,
                     body,
-                    retry_after: reply.headers["retry-after"] ?? null,
+                    headers: Object.entries(reply.headers).map(([name, value]) => ({
+                      name,
+                      value,
+                    })),
                   };
                 }),
               );

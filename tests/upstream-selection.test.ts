@@ -1,20 +1,19 @@
 import { expect, test } from "bun:test";
-import { protocolTests } from "./vitest/select.ts";
+import { pattern, selectedNames } from "./vitest/select.ts";
 
-test("discover shifted, repeated and parameterized upstream calls without editing the suite", () => {
-  const suite = [
-    "// getNamespace(ns) in a comment",
-    'test("getNamespace(ns) in a title", () => unrelated());',
-    'test("new 🩸 case", () => { getNamespace(ns); getNamespace(ns) });',
-    "for (const code of codes) test(`code ${code}`, () => globalCase(code));",
-    'test("a global API key sends X-Auth-Key and X-Auth-Email instead", () => getNamespace(ns));',
-    "getNamespace(ns);",
-  ].join("\n");
-  expect(protocolTests(suite)).toEqual([3, 4]);
-  expect(protocolTests("\n\n" + suite)).toEqual([5, 6]);
+const example = { title: "get(1) [GET]?", ancestorTitles: ["suite"], status: "passed" };
+
+test("new upstream cases run by default and test names match literally", () => {
+  const names = selectedNames([example, { ...example, title: "other" }], ["other"]);
+  const match = new RegExp(pattern(names));
+  expect(match.test("suite > get(1) [GET]?")).toBe(true);
+  expect(match.test("suite > get(1) [GET]? extra")).toBe(false);
+  expect(match.test("suite > other")).toBe(false);
 });
 
-test("missing and malformed test sources fail discovery", () => {
-  expect(() => protocolTests("")).toThrow("No supported");
-  expect(() => protocolTests("test(")).toThrow();
+test("skips, missing exclusions and ambiguous upstream cases require review", () => {
+  expect(() => selectedNames([], [])).toThrow("Empty");
+  expect(() => selectedNames([{ ...example, status: "pending" }], [])).toThrow("did not pass");
+  expect(() => selectedNames([example], ["gone"])).toThrow("Missing");
+  expect(() => selectedNames([example, example], [])).toThrow("ambiguous");
 });

@@ -3,6 +3,15 @@ import { Shapes, responseType } from "./decode.ts";
 import { quote, Unsupported, type Model } from "./model.ts";
 import { plan, declarations, type Plan } from "./contract.ts";
 
+// Cloudflare models carry a title followed by a prose description. Keep the
+// latter on the callable symbol so it appears in Blood's own documentation.
+function description(value: unknown) {
+  if (typeof value !== "string") return "";
+  const [title, summary] = value.trim().split(/\r?\n\s*\r?\n/);
+  const text = (summary || title).replace(/\s+/g, " ").trim();
+  return text ? "/// " + text + "\n" : "";
+}
+
 function operation(model: Model, p: Plan, shapes: Shapes) {
   const output = responseType(model, p.op, shapes);
   const { prefix, fn } = p;
@@ -62,9 +71,16 @@ ${variants.map((name) => `                if tag == ${quote(name)} { fail ${err}
         _ => ?
     }`
     : call;
+  const summary = description(model.shapes[p.op.id]?.traits?.["smithy.api#documentation"]);
+  const paging = p.pagination
+    ? `/// Returns one page. Use ${fn}_items for individual results or ${fn}_pages for page metadata.\n`
+    : "";
+  const failures = variants.length
+    ? `/// Declared errors include ${variants.map((v) => err + "." + v).join(", ")}.\n`
+    : "";
   const main = `${request}
 
-${declared}/// ${p.op.method} ${p.op.uri}
+${declared}${summary}${paging}${failures}/// ${p.op.method} ${p.op.uri}
 pub fn ${fn}(input: ${prefix}Request) -> ${type}
     ${effect} {
     let page = ${dispatch}
@@ -82,6 +98,7 @@ pub struct ${prefix}Pages {
     priv state: cloudflare.Pages,
 }
 
+/// Iterate over pages of ${fn}. Each next() fetches a page until pagination ends.
 pub fn ${fn}_pages(move input: ${prefix}Request) -> ${prefix}Pages {
     let state = cloudflare.Pages.start(input.page, input.per_page)
     ${prefix}Pages { input: move input, state }
@@ -102,6 +119,7 @@ pub struct ${prefix}Items {
     priv index: u64 = 0,
 }
 
+/// Iterate over results of ${fn}. The first next() starts the request. Later pages load on demand.
 pub fn ${fn}_items(move input: ${prefix}Request) -> ${prefix}Items {
     ${prefix}Items { pages: ${fn}_pages(move input) }
 }

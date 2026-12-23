@@ -12,7 +12,7 @@ export class Replay {
   private inputs: string[] = [];
   private entries = new Map<string, object>();
 
-  add(model: Model, namespace: string, shapes: Shapes, plan: Plan) {
+  add(model: Model, namespace: string, folder: string, shapes: Shapes, plan: Plan) {
     if (
       plan.kind !== "cloudflare" ||
       plan.op.method !== "GET" ||
@@ -29,6 +29,8 @@ export class Replay {
     if (new Set(fields.map(camel)).size !== fields.length || new Set(inputs).size !== inputs.length)
       throw Error("Ambiguous test field in " + span);
     this.entries.set(span, {
+      namespace,
+      folder,
       name: op.name,
       inputs,
       fields: Object.fromEntries(fields.map((key) => [key, camel(key)])),
@@ -90,7 +92,8 @@ namespace replay
 ${this.inputs.join("\n\n")}
 
 fn dispatch(move input: TestCall) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
-    provide { UpstreamHttp, cloudflare.Bearer(sdk.Redacted.new(move input.token)), sdk.Once, std.sys.Clock.Fixed } {
+    provide { http.Client.Stub(.{}), UpstreamHttp, sdk.BloodHttp,
+        cloudflare.Bearer(sdk.Redacted.new(move input.token)), sdk.Once, std.sys.Clock.Fixed } {
         match input.operation {
 ${this.branches.join("\n")}
         _ => return 2,

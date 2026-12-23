@@ -1,13 +1,15 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync, copyFileSync } from "node:fs";
 import { join } from "node:path";
-import { protocolTests } from "./select.ts";
-import { ok } from "node:assert/strict";
+import { type Assertion, fullName, pattern, selectedNames } from "./select.ts";
+import { deepStrictEqual, ok } from "node:assert/strict";
 import { git } from "../../generator/upstream.ts";
 import { repository } from "../../generator/snapshot.ts";
 
 export const trusted = "ebc61927b9e227464cc09bad4ed161171bae63ed";
 export type Trace = {
+  test: string;
+  operation: string;
   input: { accountId: string; storeId: string; perPage?: number };
   exchanges: { path: string; status: number; body: string }[];
   names: string[];
@@ -16,15 +18,22 @@ export type Trace = {
 const test = "packages/cloudflare/test/pagination.test.ts";
 const protocol = "packages/cloudflare/test/protocol.test.ts";
 
+function results(root: string, config: "vitest" | "blood") {
+  const report: { testResults: { assertionResults: Assertion[] }[] } = JSON.parse(
+    readFileSync(join(root, config + ".json"), "utf8"),
+  );
+  return report.testResults.flatMap((r) => r.assertionResults);
+}
+
 export function vitestArgs(root: string, config: "vitest" | "blood") {
-  const protocolLines = protocolTests(readFileSync(join(root, protocol), "utf8"));
   return [
     join(import.meta.dir, "../../node_modules/vitest/vitest.mjs"),
     "run",
     "--config",
     config + ".config.ts",
     test,
-    ...protocolLines.map((n) => protocol + ":" + n),
+    protocol,
+    ...(config === "blood" ? ["-t", pattern(selectedNames(results(root, "vitest")))] : []),
   ];
 }
 
@@ -68,25 +77,48 @@ export function upstreamSuites(root: string): Trace[] {
   );
   for (const config of ["vitest", "blood"] as const) {
     console.log(config === "vitest" ? "Reference SDK" : "Native Blood SDK");
-    execFileSync("node", vitestArgs(root, config), { cwd: root, stdio: "inherit", timeout: 60000 });
+    execFileSync(
+      "node",
+      [
+        ...vitestArgs(root, config),
+        "--reporter=default",
+        "--reporter=json",
+        "--outputFile.json=" + config + ".json",
+      ],
+      { cwd: root, stdio: "inherit", timeout: 60000 },
+    );
   }
+  const reference = results(root, "vitest");
+  const required = selectedNames(reference);
+  const actual = results(root, "blood")
+    .filter((t) => t.status === "passed")
+    .map(fullName)
+    .sort();
+  deepStrictEqual(actual, required, "Blood did not pass the expected upstream cases");
   const hits = readFileSync(join(root, "calls.jsonl"), "utf8")
     .trim()
     .split("\n")
     .map((s) => JSON.parse(s) as { test: string; operation: string });
-  const tests = new Set(hits.map((h) => h.test));
-  ok(tests.size >= 32, "fewer distinct protocol tests reached Blood than at the audited pin");
-  console.log(
-    tests.size,
-    "distinct protocol tests made",
-    hits.length,
-    "native calls across",
-    [...new Set(hits.map((h) => h.operation))].join(", "),
-  );
   const traces = readFileSync(join(root, "native.jsonl"), "utf8")
     .trim()
     .split("\n")
     .map((line) => JSON.parse(line) as Trace);
-  ok(traces.length >= 7, "fewer pagination traces than at the audited pin");
+  const calls = [...hits, ...traces];
+  deepStrictEqual(
+    [...new Set(calls.map((c) => c.test))].sort(),
+    required,
+    "Missing native evidence",
+  );
+  ok(
+    required.length >= 39 && traces.length >= 7,
+    "Coverage fell below the audited Cloudflare baseline",
+  );
+  console.log(
+    `Cloudflare: ${required.length} of ${reference.length} cases passed against both SDKs`,
+  );
+  for (const op of new Set(calls.map((c) => c.operation))) {
+    const matching = calls.filter((c) => c.operation === op);
+    console.log(op, new Set(matching.map((c) => c.test)).size, "distinct upstream cases");
+  }
   return traces;
 }

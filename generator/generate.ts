@@ -37,7 +37,7 @@ export const selection = {
 };
 
 const caps = "[.Clock, .Fs, .Net, .Process, .Random, .Scheduler]";
-function manifest(name: string, deps: string[]) {
+export function manifest(name: string, deps: string[]) {
   const lines = deps.map((dep) => {
     const source = dep === "http" || dep === "schedule" ? "source: .Blood, " : "";
     return `        Dep { name: "${dep}", ${source}caps: ${dep === "schedule" ? "[.Clock]" : caps} }`;

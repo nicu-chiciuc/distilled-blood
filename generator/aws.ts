@@ -88,7 +88,12 @@ function checkWireTraits(shape: Pick<Shape, "traits">) {
   const traits = shape.traits ?? {};
   if ("smithy.api#streaming" in traits) throw new Unsupported("AWS event or byte stream");
   const format = traits["smithy.api#timestampFormat"];
-  if (format !== undefined && format !== "epoch-seconds" && format !== "date-time")
+  if (
+    format !== undefined &&
+    format !== "epoch-seconds" &&
+    format !== "date-time" &&
+    format !== "http-date"
+  )
     throw new Unsupported("AWS unsupported timestamp format");
   return format;
 }
@@ -183,7 +188,10 @@ export function awsProtocol(model: Model, op: Operation) {
         // Collection and union codecs resolve their target directly. Don't
         // silently ignore a member that changes that target's wire format.
         const inherited = target?.traits?.["smithy.api#timestampFormat"] ?? "epoch-seconds";
-        if (format !== inherited && !(shape.type === "structure" && format === "date-time"))
+        if (
+          format !== inherited &&
+          !(shape.type === "structure" && (format === "date-time" || format === "http-date"))
+        )
           throw new Unsupported("AWS unsupported timestamp member override");
       }
       visit(member.target);
@@ -208,4 +216,16 @@ export function usesXml(model: Model) {
     typeof info !== "string" &&
     (info.version === "ec2" || info.version === "query" || info.version === "xml")
   );
+}
+
+// AWS JSON 1.0 and 1.1 always use Smithy member names, including when a
+// model shared with REST-JSON carries a jsonName override.
+export function usesAwsJson(model: Model) {
+  if (model.provider !== "aws") return false;
+  let info = services.get(model);
+  if (!info) {
+    info = serviceFor(model);
+    services.set(model, info);
+  }
+  return typeof info !== "string" && (info.version === "1.0" || info.version === "1.1");
 }

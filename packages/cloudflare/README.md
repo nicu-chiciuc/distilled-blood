@@ -1,12 +1,12 @@
 # Follow a call to listZones
 
-Start with the [Blood example](../../examples/zones/main.blood). It asks for one zone at a time. The interesting part of the [generated client](src/services/zones/api.blood#L614-L680) starts at `prepare_list_zones`, below the generated types.
+Start with the [Blood example](../../examples/zones/main.blood). It asks for one zone at a time. The interesting part of the [generated client](src/services/zones/api.blood#L953-L1019) starts at `prepare_list_zones`, below the generated types.
 
 | When | Code to read | What to check |
 | --- | --- | --- |
-| A caller asks for the next item | [ListZonesItems.next](src/services/zones/api.blood#L670) | Return a buffered item if available. Ask for a page only when the buffer is empty. |
-| A page is needed | [ListZonesPages.next](src/services/zones/api.blood#L651) | Set the page number on the request and call the same single-page function available to callers. |
-| A request is built | [prepare_list_zones and list_zones](src/services/zones/api.blood#L614-L640) | Send GET to the zones endpoint with the supplied filters. Decode the result into typed zones. |
+| A caller asks for the next item | [ListZonesItems.next](src/services/zones/api.blood#L1009) | Return a buffered item if available. Ask for a page only when the buffer is empty. |
+| A page is needed | [ListZonesPages.next](src/services/zones/api.blood#L990) | Set the page number on the request and call the same single-page function available to callers. |
+| A request is built | [prepare_list_zones and list_zones](src/services/zones/api.blood#L953-L979) | Send GET to the zones endpoint with the supplied filters. Decode the result into typed zones. |
 | Cloudflare replies | [execute](src/runtime/protocol.blood#L142) | Resolve credentials for each attempt, unpack Cloudflare's success or error envelope and decide whether the request can be retried. |
 | A page arrives | [Pages.accept](src/runtime/pagination.blood#L16) | Decide whether to return this page and whether there could be another. A repeated page must not duplicate results. |
 

@@ -1,6 +1,6 @@
 // One type graph per generated package. A transaction may add many shared
 // shapes. Roll all of them back if a wire binding cannot be represented.
-import { usesXml } from "./aws.ts";
+import { usesXml, usesAwsJson } from "./aws.ts";
 import { linksFor, referenceCode } from "./recursive.ts";
 import { enumCode } from "./enum.ts";
 import { structCode } from "./struct.ts";
@@ -102,8 +102,9 @@ export class Shapes {
       const fmt =
         model.shapes[id]?.traits?.["smithy.api#timestampFormat"] ??
         (model.provider === "aws" && !usesXml(model) ? "epoch-seconds" : "date-time");
-      if (fmt === "date-time") return "JsonDateTime";
-      if (model.provider === "aws" && fmt === "epoch-seconds") return "AwsTimestamp";
+      if (model.provider === "aws" && fmt === "http-date") return this.runtime + "JsonHttpDate";
+      if (fmt === "date-time") return this.runtime + "JsonDateTime";
+      if (model.provider === "aws" && fmt === "epoch-seconds") return this.runtime + "AwsTimestamp";
       throw new Unsupported("timestamp format: " + fmt);
     }
     if (kind === "blob" && model.provider === "tencentcloud") return "str";
@@ -170,7 +171,7 @@ export class Shapes {
       else if (kind === "structure") {
         const used = new Set<string>();
         const fields = Object.entries(shape.members ?? {}).map(([key, m]) => {
-          const wire = m.traits?.["smithy.api#jsonName"] ?? key;
+          const wire = usesAwsJson(model) ? key : (m.traits?.["smithy.api#jsonName"] ?? key);
           if (typeof wire !== "string") throw new Unsupported("invalid wire key: " + id);
           if (
             model.provider !== "aws" &&
@@ -179,10 +180,11 @@ export class Shapes {
             )
           )
             throw new Unsupported("non-body member: " + id + "." + key);
+          const format = m.traits?.["smithy.api#timestampFormat"];
           let type =
-            m.traits?.["smithy.api#timestampFormat"] === "date-time" &&
-            kindOf(model, m.target) === "timestamp"
-              ? "JsonDateTime"
+            kindOf(model, m.target) === "timestamp" &&
+            (format === "date-time" || format === "http-date")
+              ? this.runtime + (format === "date-time" ? "JsonDateTime" : "JsonHttpDate")
               : this.resolve(model, m.target);
           if (this.runtime && m.traits?.["smithy.api#sensitive"] !== undefined) {
             if (type !== "str") throw new Unsupported("non-string sensitive field " + key);

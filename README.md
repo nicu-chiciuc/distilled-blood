@@ -8,7 +8,7 @@ The [example](examples/zones/main.blood) and [its dependencies](examples/zones/p
 
 ```sh
 cd examples/zones
-blood pkg fetch --frozen
+blood pkg fetch
 blood run app.main
 ```
 
@@ -38,6 +38,8 @@ bun run verify
 ```
 
 The [selection](generator/generate.ts) controls which operations become clients. Extraction counts all operations found in the selected providers. Only the ten below become callable here. Run `bun run generate` after changing the selection or generator. Verification checks that committed output matches a fresh render, runs the generator and [native tests](tests/native/tests.blood), exercises the example and [compares both SDKs](tests/parity.ts) using mocked HTTP. No provider credentials are required.
+
+Run `bun run smithy` to repeat the [AWS JSON conformance run](tests/smithy/README.md) on its own. It uses Distilled’s original runner, which builds temporary Smithy services for testing. Those services are separate from the ten SDK operations listed below.
 
 CI also runs `bun run mutations` to confirm the tests [catch ten deliberate regressions](packages/cloudflare/README.md#how-we-check-the-adapters) in a temporary copy of the Blood SDK.
 

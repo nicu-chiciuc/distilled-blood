@@ -136,8 +136,14 @@ function pageStrategy(model: Model, op: Operation) {
 }
 
 export function plan(model: Model, op: Operation, config: Descriptor) {
-  const span =
-    typeof config.span === "string" ? config.span : (config.span as { op?: unknown })?.op;
+  // Smithy protocol test services have operationName but no telemetry metadata.
+  const plainAws =
+    model.provider === "aws" && config.telemetry === undefined && config.span === undefined;
+  const span = plainAws
+    ? config.operationName
+    : typeof config.span === "string"
+      ? config.span
+      : (config.span as { op?: unknown })?.op;
   if (typeof span !== "string") throw new Unsupported("missing span");
   const traits = model.shapes[op.id].traits ?? {};
   if (Array.isArray(traits["smithy.api#auth"]) && !traits["smithy.api#auth"].length)
@@ -183,7 +189,7 @@ export function plan(model: Model, op: Operation, config: Descriptor) {
     op.kind === "OperationMethod" &&
     !config.strategy &&
     !op.pagination &&
-    config.telemetry === "TELEMETRY" &&
+    (plainAws || config.telemetry === "TELEMETRY") &&
     !config.extra.length;
   if (model.provider === "aws") {
     if (

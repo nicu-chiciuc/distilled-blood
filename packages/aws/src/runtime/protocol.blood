@@ -24,11 +24,17 @@ pub fn rpc(operation: str, service_name: str, target: str, version: str, body: s
     let response = sdk.aws_json_send(Credentials.resolve()?, service_name, target, version, body)?
     let status = response.status
     sdk.Policy.observe(.{ operation: operation.clone(), status, number: 1, code: 0, retry: false })
-    if status >= 200 && status < 300 { return move response.body }
+    if status >= 200 && status < 300 {
+        if response.body.is_empty() { return "{}" }
+        return move response.body
+    }
     let json = std.json.Value.parse(response.body) ?? .Null
-    let tag = sdk.response_header(response, "x-amzn-errortype") ?? ((json.get("__type") ?? .Null).as_str() ?? "")
+    let code = (json.get("code") ?? .Null).as_str() ?? ""
+    let kind = (json.get("__type") ?? .Null).as_str() ?? code
+    let coral = sdk.response_header(response, "x-amz-errortype") ?? kind
+    let tag = sdk.response_header(response, "x-amzn-errortype") ?? coral
     if (try tag.split_once("#")) is .Ok(pair) { tag = pair.after.clone() }
     if (try tag.split_once(":")) is .Ok(pair) { tag = pair.before.clone() }
-    let message = (json.get("message") ?? .Null).as_str() ?? ""
+    let message = (json.get("message") ?? .Null).as_str() ?? ((json.get("Message") ?? .Null).as_str() ?? "")
     fail .Api(Failure { status, tag: move tag, message: sdk.Redacted.new(move message) })
 }

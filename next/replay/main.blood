@@ -1,0 +1,48 @@
+namespace replay
+
+// The fixture driver has no network or environment authority. Report the actual
+// paths the SDK used so an extra request cannot pass a result-only assertion.
+@derive(std.Json)
+struct Scenario {
+    pub responses: Map<str, str>,
+    pub per_page: Option<u64>,
+    pub zones: bool,
+}
+
+layer Replay(move responses: Map<str, str>): sdk.Transport needs { std.sys.Stdio } {
+    fn exchange(client: sdk.Client, method: str, path: str, data: Vec<u8>) -> sdk.WireResponse fails { sdk.TransportError } {
+        assert method == "GET" && data.is_empty() && client.authorization == "Bearer fixture"
+        let body = responses.get_cloned_str(path) ?? fail .InvalidRequest
+        if (try std.sys.Stdio.write_out("$path\n")) is .Err(_) { fail .InvalidRequest }
+        sdk.WireResponse { status: 200, body: std.bytes.of_str(body) }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let bytes = std.sys.Stdio.read_all_bytes(1048576)?
+    let scenario = std.json.decode_bytes<Scenario>(bytes) ?? return 2
+    let names: Vec<str> = []
+    provide { Replay(move scenario.responses), cloudflare.Bearer(sdk.Redacted.new("fixture")), sdk.Default, std.sys.Clock.Fixed } {
+        if scenario.zones {
+            let zones = cloudflare.zones.list_zones_items(.{
+                account: .Some(.{ id: .Some("abc") }), per_page: scenario.per_page
+            })
+            loop {
+                let next = zones.next() ?? return 3
+                let .Some(zone) = move next else { break }
+                names.push(move zone.name)
+            }
+        } else {
+            let secrets = cloudflare.unstable.secrets_store.list_secrets_items(.{
+                account_id: "account", store_id: "store", per_page: scenario.per_page
+            })
+            loop {
+                let next = secrets.next() ?? return 4
+                let .Some(secret) = move next else { break }
+                names.push(move secret.name)
+            }
+        }
+    }
+    std.sys.Stdio.write_out("${std.json.encode(names)}\n")?
+    0
+}

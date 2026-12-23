@@ -55,7 +55,10 @@ export class Shapes {
   private inserted: string[] = [];
   private dynamic = new Map<string, Set<string>>();
   documents = new Set<string>();
-  constructor(private readonly names: Set<string>) {}
+  constructor(
+    private readonly names: Set<string>,
+    private readonly runtime = "",
+  ) {}
   begin() {
     this.inserted = [];
     this.documents = new Set();
@@ -105,12 +108,13 @@ export class Shapes {
     }
     if (kind === "blob" && model.provider === "tencentcloud") return "str";
     if (kind === "blob" && model.provider !== "aws") throw new Unsupported("binary data: " + id);
-    if (model.provider === "aws" && kind === "blob") return "AwsBlob";
+    if (model.provider === "aws" && kind === "blob") return this.runtime + "AwsBlob";
     if (kind === "unit") return "UnitObject";
     const key = model.provider + "/" + model.resource + "." + model.tier + ":" + id;
     const prev = this.types.get(key);
     if (prev) {
-      if (this.visiting.has(key)) return this.refs.get(key) ?? "Nested<" + prev + ">";
+      if (this.visiting.has(key))
+        return this.refs.get(key) ?? this.runtime + "Nested<" + prev + ">";
       for (const doc of this.dynamic.get(key) ?? []) this.documents.add(doc);
       return (this.visiting.size ? this.refs.get(key) : undefined) ?? prev;
     }
@@ -180,6 +184,10 @@ export class Shapes {
             kindOf(model, m.target) === "timestamp"
               ? "JsonDateTime"
               : this.resolve(model, m.target);
+          if (this.runtime && m.traits?.["smithy.api#sensitive"] !== undefined) {
+            if (type !== "str") throw new Unsupported("non-string sensitive field " + key);
+            type = this.runtime + "Redacted";
+          }
           if (nullable(m)) type = "Option<" + type + ">";
           if (model.provider === "aws") this.fields.set(m, type);
           return {
@@ -195,7 +203,7 @@ export class Shapes {
           throw new Unsupported("duplicate JSON key: " + id);
         const open = shape.traits?.["com.distilled.openapi#additionalProperties"] !== undefined;
         if (open) this.documents.add(id + ".*");
-        code = structCode(name, fields, open);
+        code = structCode(name, fields, open, this.runtime);
       } else throw new Unsupported("unsupported shape " + kind + ": " + id);
       this.blocks.set(key, ref ? code + "\n\n" + referenceCode(name, ref) : code);
       return this.visiting.size > 1 && ref ? ref : name;

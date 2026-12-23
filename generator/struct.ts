@@ -15,8 +15,10 @@ export interface StructField {
 // must reach T's decoder because PATCH uses null to clear a value. Some APIs,
 // including Cloudflare, return null for an absent optional scalar. Decode that
 // as None without allowing a caller to send null for the same field.
-export const structRuntime = `
-priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
+export const structRuntime = structHelpers("priv");
+export function structHelpers(visibility: "priv" | "pub") {
+  return `
+${visibility} fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u64> fails { std.json.Bad } {
     let start = at
     let token = std.json.lex(bytes, mut at)
     if !(token is .Open) {
@@ -50,7 +52,7 @@ priv fn json_object_offsets(bytes: [u8], mut at: u64, depth: u64) -> Map<str, u6
     }
 }
 
-priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
+${visibility} fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: str) -> T from {} fails { std.json.Bad } {
     let at = offset
     try {
         std.Json.from_json_at(bytes, mut at, depth + 1)?
@@ -62,24 +64,24 @@ priv fn json_property<T: std.Json>(bytes: [u8], offset: u64, depth: u64, key: st
     }
 }
 
-priv fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
+${visibility} fn json_required<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str, start: u64) -> T from {} fails { std.json.Bad } {
     let .Some(pos) = offsets.get_cloned_str(key) else {
         fail std.json.Bad { at: start, field: .Some(key.clone()), expected: "required field", found: .Missing }
     }
     json_property<T>(bytes, pos, depth, key)?
 }
 
-priv fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+${visibility} fn json_optional<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
     let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
     json_property<Option<T>>(bytes, pos, depth, key)?
 }
 
-priv fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
+${visibility} fn json_present<T: std.Json>(bytes: [u8], offsets: Map<str, u64>, depth: u64, key: str) -> Option<T> from {} fails { std.json.Bad } {
     let .Some(pos) = offsets.get_cloned_str(key) else { return .None }
     .Some(json_property<T>(bytes, pos, depth, key)?)
 }
 
-priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+${visibility} fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
     if comma { std.json.put(mut out, mut at, ",") }
     std.Json.to_json(key, mut out, mut at)
     std.json.put(mut out, mut at, ":")
@@ -87,11 +89,12 @@ priv fn json_write<T: std.Json>(v: T, key: str, mut out: [u8], mut at: u64, mut 
     comma = true
 }
 
-priv fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
+${visibility} fn json_write_some<T: std.Json>(v: Option<T>, key: str, mut out: [u8], mut at: u64, mut comma: bool) {
     if v is .Some(x) { json_write(x, key, mut out, mut at, mut comma) }
 }
 
 `.trim();
+}
 
 function wireKey(key: string) {
   // Blood uses $$ for literal dollars, including in wire keys such as $ref.
@@ -101,7 +104,12 @@ function wireKey(key: string) {
 // Emit the implementation directly. std.Json derive expansion in Blood
 // 0.0.19 runs out of compile-time steps on wide structs, and Option<Option<T>>
 // by itself cannot distinguish an omitted key from a key set to null.
-export function structCode(name: string, fields: StructField[], open = false): string {
+export function structCode(
+  name: string,
+  fields: StructField[],
+  open = false,
+  runtime = "",
+): string {
   const names = new Set<string>();
   const keys = new Set<string>();
   const members: string[] = [];
@@ -120,10 +128,10 @@ export function structCode(name: string, fields: StructField[], open = false): s
     const preserveNull = type.startsWith("Option<") || type === "std.json.Value";
     const reader = !optional ? "json_required" : preserveNull ? "json_present" : "json_optional";
     decode.push(
-      `            r#${field}: ${reader}<${type}>(bytes, offsets, depth, ${key}${optional ? "" : ", start"})?,`,
+      `            r#${field}: ${runtime}${reader}<${type}>(bytes, offsets, depth, ${key}${optional ? "" : ", start"})?,`,
     );
     const writer = optional ? "json_write_some" : "json_write";
-    encode.push(`        ${writer}(v.r#${field}, ${key}, mut out, mut at, mut comma)`);
+    encode.push(`        ${runtime}${writer}(v.r#${field}, ${key}, mut out, mut at, mut comma)`);
   }
   if (open) {
     let extra = "extra";
@@ -150,7 +158,7 @@ export function structCode(name: string, fields: StructField[], open = false): s
       "        for i in 0..offsets.len() {",
       `            if ${declared}(offsets.keys_view()[i]) { continue }`,
       "            let key = offsets.keys_view()[i].clone()",
-      "            let value = json_property<std.json.Value>(bytes, offsets.values_view()[i], depth, key)?",
+      `            let value = ${runtime}json_property<std.json.Value>(bytes, offsets.values_view()[i], depth, key)?`,
       "            extra.insert(move key, move value)",
       "        }",
     );
@@ -158,7 +166,7 @@ export function structCode(name: string, fields: StructField[], open = false): s
     encode.push(
       `        for i in 0..v.r#${extra}.len() {`,
       `            if ${declared}(v.r#${extra}.keys_view()[i]) { continue }`,
-      `            json_write(v.r#${extra}.values_view()[i], v.r#${extra}.keys_view()[i], mut out, mut at, mut comma)`,
+      `            ${runtime}json_write(v.r#${extra}.values_view()[i], v.r#${extra}.keys_view()[i], mut out, mut at, mut comma)`,
       "        }",
     );
   }
@@ -177,7 +185,7 @@ export function structCode(name: string, fields: StructField[], open = false): s
     "    }",
     `    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ${name} fails { std.json.Bad } {`,
     ...(required ? ["        let start = at"] : []),
-    `        let ${members.length ? "offsets" : "_"} = json_object_offsets(bytes, mut at, depth)?`,
+    `        let ${members.length ? "offsets" : "_"} = ${runtime}json_object_offsets(bytes, mut at, depth)?`,
     ...prepare,
     `        ${name} {`,
     ...decode,

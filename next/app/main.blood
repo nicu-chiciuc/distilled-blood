@@ -1,0 +1,38 @@
+namespace app
+
+/// Same operation and iterator for offline fixtures and a live account.
+fn count_zones() -> u64
+    needs { cloudflare.Runtime }
+    fails { sdk.TransportError, cloudflare.MissingCredentials, cloudflare.Service, cloudflare.Decode } {
+    let zones = cloudflare.zones.list_zones_items(.{ per_page: .Some(20) })
+    let count = 0u64
+    loop {
+        let .Some(_) = zones.next()? else { break }
+        count += 1
+    }
+    count
+}
+
+pub fn main() -> u8
+    needs { std.sys.Env, std.sys.Stdio, std.sys.Net, std.sys.Dns, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots }
+    fails { std.sys.IoError, sdk.TransportError, cloudflare.MissingCredentials, cloudflare.Service, cloudflare.Decode } {
+    let args = std.os.args()
+    if args.is_empty() {
+        let body = r#"{"success":true,"result":[{"name":"example.com","id":"zone","account":{},"activated_on":null,"created_on":"2026-01-01","modified_on":"2026-01-01","development_mode":0,"meta":{},"name_servers":[],"original_dnshost":null,"original_name_servers":null,"original_registrar":null,"owner":{},"plan":{}}],"result_info":{"page":1,"total_pages":1}}"#
+        provide { sdk.Fixture(200, move body), sdk.Default, cloudflare.Bearer(sdk.Redacted.new("fixture")) } {
+            let count = count_zones()?
+            std.sys.Stdio.write_out("Offline zone count: $count\n")?
+        }
+        return 0
+    }
+    if args.len() != 1 || args[0] != "--live" { return 2 }
+    let .Some(token) = std.sys.Env.var("CLOUDFLARE_API_TOKEN") else {
+        std.sys.Stdio.write_out("Set CLOUDFLARE_API_TOKEN for a read-only test.\n")?
+        return 2
+    }
+    provide { sdk.Live, sdk.Default, cloudflare.Bearer(sdk.Redacted.new(move token)) } {
+        let count = count_zones()?
+        std.sys.Stdio.write_out("Zone count: $count\n")?
+    }
+    0
+}

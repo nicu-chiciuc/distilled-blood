@@ -1,0 +1,109 @@
+namespace cloudflare
+
+pub service Credentials {
+    fn token() -> sdk.Redacted from {} fails { MissingCredentials };
+}
+pub struct MissingCredentials {}
+pub layer Bearer(move value: sdk.Redacted): Credentials {
+    fn token() -> sdk.Redacted { value.clone() }
+}
+
+pub struct Rule {
+    pub name: str,
+    pub code: i64,
+    pub includes: Option<str> = .None,
+}
+pub struct Operation {
+    pub name: str,
+    pub method: str,
+    pub errors: Vec<Rule> = [],
+}
+
+pub enum Kind {
+    Declared(str),
+    Forbidden, Unauthorized, TooManyRequests, InvalidRoute, InternalServerError,
+    BadGateway, ServiceUnavailable, GatewayTimeout, BadRequest, NotFound, Conflict,
+    UnprocessableEntity, Locked, Unknown,
+}
+pub enum Service { Api(Failure) }
+
+pub struct Failure {
+    pub kind: Kind,
+    pub status: u64,
+    pub code: i64,
+    pub message: sdk.Redacted,
+    pub retryable: bool,
+}
+
+priv fn classify(status: u64, code: i64, text: str) -> Kind {
+    match code {
+        971 => return .TooManyRequests,
+        6003 | 9103 | 9106 | 9109 | 10000 => return .Unauthorized,
+        10001 => return .Forbidden,
+        7003 => return .InvalidRoute,
+        1000 => {
+            if text.contains("timeout") { return .GatewayTimeout }
+            if text.contains("internal error") || text.contains("internal server error") { return .InternalServerError }
+            return .Unknown
+        },
+        _ => {},
+    }
+    match status {
+        400 => .BadRequest, 401 => .Unauthorized, 403 => .Forbidden, 404 => .NotFound,
+        409 => .Conflict, 422 => .UnprocessableEntity, 423 => .Locked,
+        429 => .TooManyRequests, 502 => .BadGateway, 503 => .ServiceUnavailable,
+        408 | 504 => .GatewayTimeout,
+        _ => if status >= 500 { .InternalServerError } else { .Unknown },
+    }
+}
+
+priv fn problem(res: sdk.Response, rules: Vec<Rule>) -> Failure {
+    let body = std.json.Value.parse(res.body) ?? .Null
+    let errors = body.get("errors") ?? .Null
+    let error = errors.at(0) ?? (body.get("error") ?? .Null)
+    let code = (error.get("code") ?? .Null).as_i64() ?? 0
+    let message = (error.get("message") ?? .Null).as_str() ?? ((body.get("message") ?? .Null).as_str() ?? "")
+    let text = std.text.ascii_lower_str(message)
+    let kind = classify(res.status, code, text)
+    // A declared failure takes precedence over a generic status-based retry.
+    for rule in rules {
+        if code != rule.code { continue }
+        if rule.includes is .Some(part) && !message.contains(part) { continue }
+        kind = .Declared(rule.name.clone())
+        break
+    }
+    let transient = text.contains("authentication error") || text.contains("unable to authenticate request") ||
+        (code == 10001 && text.contains("internal error"))
+    let retryable = transient || match kind {
+        .TooManyRequests | .GatewayTimeout | .BadGateway | .ServiceUnavailable | .InternalServerError => true,
+        _ => false,
+    }
+    Failure { kind, status: res.status, code, message: sdk.Redacted.new(move message), retryable }
+}
+
+pub bundle Runtime = { Credentials, sdk.Transport, sdk.Policy, std.sys.Clock }
+pub struct Decode {}
+pub fn execute(operation: Operation, req: sdk.Request) -> sdk.Page<str>
+    needs { Runtime } fails { sdk.TransportError, MissingCredentials, Service, Decode } {
+    let budget = sdk.Budget.start(operation.method)
+    let number = 0u64
+    loop {
+        number += 1
+        let token = sdk.Redacted.reveal(Credentials.token()?)
+        if token.is_empty() { fail MissingCredentials {} }
+        let client = sdk.Client { base_url: "https://api.cloudflare.com/client/v4", authorization: "Bearer $token" }
+        let res = sdk.send_headers(client, operation.method, req.path, req.body, req.headers)?
+        let status = res.status
+        if status >= 200 && status < 300 {
+            let ok = sdk.success(res.body) ?? fail Decode {}
+            if ok {
+                sdk.Policy.observe(.{ operation: operation.name.clone(), number, status, code: 0, retry: false })
+                return sdk.unwrap(res.body) ?? fail Decode {}
+            }
+        }
+        let detail = problem(res, operation.errors)
+        let retry = detail.retryable && sdk.Budget.wait(mut budget, res)
+        sdk.Policy.observe(.{ operation: operation.name.clone(), number, status, code: detail.code, retry })
+        if !retry { fail .Api(move detail) }
+    }
+}

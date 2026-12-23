@@ -1,0 +1,154 @@
+namespace sdk
+
+// One batch of synthetic responses on stdin. Each branch calls a generated
+// operation using the same typed input a normal Blood client would pass.
+@derive(std.Json)
+struct Scenario {
+    name: str,
+    status: u64,
+    body: str,
+}
+
+fn record<T: std.Json>(value: T) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("${std.json.encode(value)}\n")?
+}
+
+fn record_page<T: std.Json>(page: Page<T>) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    record(page.value)?
+    record(page.info)?
+}
+
+fn mismatch(name: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("Unexpected result for $name")
+    1
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let bytes = std.sys.Stdio.read_all_bytes(1048576)?
+    let cases = std.json.decode_bytes<Vec<Scenario>>(bytes) ?? return 2
+    let cloudflare = Client { base_url: "https://api.cloudflare.com/client/v4", authorization: "Bearer fixture" }
+    let resend = Client { base_url: "https://api.resend.com", authorization: "Bearer fixture" }
+    let stripe = Client {
+        base_url: "https://api.stripe.com", authorization: "Bearer fixture",
+        headers: [.{ name: "Stripe-Version", value: "2026-12-16.endive" }]
+    }
+    // The upstream GitHub provider pins these on its client.
+    let github = Client {
+        base_url: "https://api.github.com", authorization: "Bearer fixture",
+        headers: [
+            .{ name: "Accept", value: "application/vnd.github+json" },
+            .{ name: "X-GitHub-Api-Version", value: "2022-11-28" },
+            .{ name: "User-Agent", value: "distilled-blood" }
+        ]
+    }
+
+    for test_case in cases {
+        provide { Observe(test_case.status, test_case.body.clone()) } {
+            match test_case.name {
+                "cloudflare.listAccounts 200" => {
+                    let page = list_accounts(cloudflare, .{
+                        name: .Some("A & B"), per_page: .Some(2.0), direction: .Some(.Desc)
+                    }) ?? return mismatch(test_case.name)
+                    record_page(page)?
+                }
+                "cloudflare.listZones 200" => {
+                    let page = list_zones(cloudflare, .{
+                        account: .Some(.{ id: .Some("abc"), name: .Some("A & B") }),
+                        r#type: .Some([.Full, .Secondary])
+                    }) ?? return mismatch(test_case.name)
+                    record_page(page)?
+                }
+                "cloudflare.createAccount 200" => {
+                    let account = create_account(cloudflare, .{
+                        name: "A&B", unit: .Some(.{ id: .Some("parent") }),
+                        idempotency_key: .Some("test-key")
+                    }) ?? return mismatch(test_case.name)
+                    record(account)?
+                }
+                "cloudflare.getBucket 200" => {
+                    let bucket = get_bucket(cloudflare, .{
+                        account_id: "example", bucket_name: "a/b ?#é", jurisdiction: .Some(.Eu)
+                    }) ?? return mismatch(test_case.name)
+                    record(bucket)?
+                }
+                "cloudflare.listBuckets 200" => {
+                    let page = list_buckets(cloudflare, .{
+                        account_id: "example", cursor: .Some("a/b?x=y&z"),
+                        name_contains: .Some("hello world")
+                    }) ?? return mismatch(test_case.name)
+                    record_page(page)?
+                }
+                "cloudflare.getBucket 404" => {
+                    let result = try get_bucket(cloudflare, .{ account_id: "example", bucket_name: "missing" })
+                    let .Err(.NoSuchBucket) = result else { return mismatch(test_case.name) }
+                    record("NoSuchBucket")?
+                }
+                "resend.createContact 200" => {
+                    let contact = create_contact(resend, .{
+                        email: "test@example.org", unsubscribed: .Some(false),
+                        segments: .Some([.{ id: .Some("s1") }, .{ id: .Some("s2") }])
+                    }) ?? return mismatch(test_case.name)
+                    record(contact)?
+                }
+                "resend.createContact 409" => {
+                    let result = try create_contact(resend, .{ email: "existing@example.org" })
+                    let .Err(.AlreadyExists) = result else { return mismatch(test_case.name) }
+                    record("AlreadyExists")?
+                }
+                "resend.createEmail 200" => {
+                    let message = create_email(resend, .{
+                        to: .Case1(["first@example.org", "second@example.org"]),
+                        cc: .Some(.Case0("copy@example.org")), text: .Some("Offline"),
+                        idempotency_key: .Some("test-email")
+                    }) ?? return mismatch(test_case.name)
+                    record(message)?
+                }
+                "resend.listContacts 200" => {
+                    let contacts = list_contacts(resend, .{ after: .Some("abc?&+1"), limit: .Some(4) }) ?? return mismatch(test_case.name)
+                    record(contacts)?
+                }
+                "resend.listContactProperties 200" => {
+                    let properties = list_contact_properties(resend, .{}) ?? return mismatch(test_case.name)
+                    // These patterns also check the public types. A raw JSON
+                    // field could round-trip the values but would fail to build.
+                    if properties.data.len() != 5 { return mismatch(test_case.name) }
+                    if !(properties.data[0].fallback_value is .Some(.Some(.Case0(_)))) { return mismatch(test_case.name) }
+                    if !(properties.data[1].fallback_value is .Some(.Some(.Case1(_)))) { return mismatch(test_case.name) }
+                    if !(properties.data[2].fallback_value is .Some(.Some(.Case2(false)))) { return mismatch(test_case.name) }
+                    if !(properties.data[3].fallback_value is .Some(.None)) { return mismatch(test_case.name) }
+                    if !(properties.data[4].fallback_value is .None) { return mismatch(test_case.name) }
+                    record(properties)?
+                }
+                "resend.updateContactProperty 200" => {
+                    // Explicit null clears the value. An omitted key preserves it.
+                    let property = update_contact_property(resend, .{
+                        id: "key", fallback_value: .Some(.None)
+                    }) ?? return mismatch(test_case.name)
+                    record(property)?
+                }
+                "stripe.CreateEntitlementsFeature 200" => {
+                    let metadata: Map<str, str> = Map.new()
+                    metadata.insert("region", "A+B & C")
+                    let feature = create_entitlements_feature(stripe, .{
+                        expand: .Some(["customer", "subscription"]), lookup_key: "test",
+                        metadata: .Some(move metadata), name: "Café * ~",
+                        idempotency_key: .Some("offline")
+                    }) ?? return mismatch(test_case.name)
+                    record(feature)?
+                }
+                "stripe.GetApplePayDomains 200" => {
+                    let domains = get_apple_pay_domains(stripe, .{
+                        expand: .Some(["a.b", "c"]), limit: .Some(2)
+                    }) ?? return mismatch(test_case.name)
+                    record(domains)?
+                }
+                "github.getTemplate 200" => {
+                    let template = get_template(github, .{ name: "C++" }) ?? return mismatch(test_case.name)
+                    record(template)?
+                }
+                _ => return mismatch(test_case.name)
+            }
+        }
+    }
+    0
+}

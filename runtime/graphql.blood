@@ -20,6 +20,38 @@ impl GraphqlWire for f64 {
 impl GraphqlWire for std.json.Value {
     fn wire(x: std.json.Value, mut out: str) { out.push(x.encode()) }
 }
+
+/// A custom scalar that accepts either text or a second, known type.
+pub enum GraphqlStringOr<T> { Text(str), Value(T) }
+impl<T: GraphqlWire> GraphqlWire for GraphqlStringOr<T> {
+    fn wire(x: GraphqlStringOr<T>, mut out: str) {
+        match x { .Text(v) => GraphqlWire.wire(v, mut out), .Value(v) => GraphqlWire.wire(v, mut out) }
+    }
+}
+
+/// For a string setting where only the literal false disables it.
+pub enum GraphqlStringOrFalse { Text(str), False }
+impl GraphqlWire for GraphqlStringOrFalse {
+    fn wire(x: GraphqlStringOrFalse, mut out: str) {
+        match x { .Text(v) => GraphqlWire.wire(v, mut out), .False => out.push("false") }
+    }
+}
+
+pub struct GraphqlEmpty {}
+impl GraphqlWire for GraphqlEmpty {
+    fn wire(x: GraphqlEmpty, mut out: str) { out.push("{}") }
+}
+
+impl<T: GraphqlWire> GraphqlWire for Map<str, T> {
+    fn wire(x: Map<str, T>, mut out: str) {
+        out.push("{")
+        for i in 0..x.len() {
+            graphql_required(mut out, x.keys_view()[i], x.values_view()[i])
+        }
+        out.push("}")
+    }
+}
+
 /// An input object inside another one, encoded when it is created. Storing text
 /// rather than T keeps heavily recursive filters cheap for the compiler.
 pub struct GraphqlNested<T> { priv text: str }
@@ -59,6 +91,10 @@ priv fn graphql_key(mut out: str, key: str) {
 priv fn graphql_required<T: GraphqlWire>(mut out: str, key: str, value: T) {
     graphql_key(mut out, key)
     GraphqlWire.wire(value, mut out)
+}
+
+priv fn graphql_if_present<T: GraphqlWire>(mut out: str, key: str, value: Option<T>) {
+    if value is .Some(v) { graphql_required(mut out, key, v) }
 }
 
 priv fn graphql_optional<T: GraphqlWire>(mut out: str, key: str, value: GraphqlInput<T>) {

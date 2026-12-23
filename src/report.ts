@@ -1,73 +1,147 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { revision, cache } from "./upstream.ts";
+import { revision } from "./upstream.ts";
+import type { GraphqlStats } from "./graphql.ts";
 
-interface Row {
+type Row = {
   provider: string;
   key: string;
   count: number;
   emitted: number;
-  partial: number;
+  documents: number;
+  unmatched: number;
   checked?: boolean;
-}
-interface Provider {
+};
+type Client = GraphqlStats & { checked: boolean };
+type Operation = {
+  fn?: string;
   name: string;
-  status: string;
-  operations?: number;
-  reason?: string;
-}
+  skipped?: string;
+  documents?: string[];
+  unmatched?: string[];
+};
 const root = resolve(import.meta.dir, "..");
-function report<T>(path: string): T {
-  const value = JSON.parse(readFileSync(path, "utf8"));
-  if (value.revision !== revision) throw Error("Stale report at " + path);
-  return value;
-}
-const { providers } = report<{ providers: Provider[] }>(join(cache, "coverage.json"));
-const { modules } = report<{ modules: Row[] }>(join(root, "generated", "all.json"));
-const { modules: verified } = report<{ modules: Row[] }>(join(root, "generated", "checks.json"));
-const checked = new Map(
-  verified.filter((v) => v.checked).map((v) => [v.provider + "/" + v.key, v.emitted]),
-);
-const lines = [
-  "# Standalone Smithy generator coverage",
-  "",
-  "Distilled [" +
-    revision.slice(0, 10) +
-    "](https://github.com/alchemy-run/distilled/tree/" +
-    revision +
-    ") · Blood 0.0.19",
-  "",
-  "Each row covers a root generator. Matched counts compare operation names, modules, stability and method kinds. Generated counts include partial bindings. Partial means the generator reported an omitted optional member or a JSON fallback. This flag cannot detect every protocol difference. Checked counts include only emitted functions in modules that passed the selected Blood checks. A zero in Checked can mean the module was outside the verification run.",
-  "",
-  "These figures do not measure live API compatibility. For GraphQL, nested APIs and SDK-backed clients including AWS and Tencent Cloud, see the [compatibility report](COMPATIBILITY.md).",
-  "",
-  "| Provider | Matched | Generated | Partial | Checked |",
-  "| --- | ---: | ---: | ---: | ---: |",
-];
-const totals = [0, 0, 0, 0];
-for (const p of providers) {
-  if (p.status !== "matched") {
-    lines.push(
-      "| " +
-        p.name +
-        " | " +
-        (p.reason === "GraphQL only" ? "GraphQL only" : "unavailable") +
-        " | — | — | — |",
-    );
-    continue;
+const read = (file: string) => JSON.parse(readFileSync(file, "utf8"));
+const number = (n: number) => n.toLocaleString("en-US");
+const lock = read(join(root, "sdk.lock.json"));
+
+export function report(sha: string, release: boolean) {
+  const dir = join(root, "generated", "native", sha);
+  const summary = read(join(dir, "summary.json"));
+  const checks = read(join(dir, "all-checks.json"));
+  const graph: Client[] = summary.graphql;
+  if (
+    !summary.check ||
+    summary.selection.length ||
+    checks.revision !== sha ||
+    summary.revision !== sha ||
+    checks.totals.failedModules ||
+    graph.some((c) => !c.checked) ||
+    (release && summary.version !== lock.version)
+  )
+    throw Error("Expected a complete, checked snapshot at " + sha);
+  const groups = new Map<string, number[]>(),
+    reasons = new Map<string, number>();
+  const totals = [0, 0, 0, 0, 0, 0];
+  for (const r of checks.modules as Row[]) {
+    const manifest = read(join(dir, "sdk", r.provider, r.key, "operations.json"));
+    const ops: Operation[] = manifest.operations;
+    if (
+      manifest.revision !== sha ||
+      r.count !== ops.length ||
+      ops.filter((o) => o.fn).length !== r.emitted ||
+      (r.emitted && !r.checked)
+    )
+      throw Error("Inconsistent package " + r.provider + " " + r.key);
+    for (const o of ops) {
+      if (!!o.fn === !!o.skipped) throw Error("Ambiguous operation status for " + o.name);
+      if (o.skipped) {
+        const why = o.skipped.split(":")[0];
+        reasons.set(why, (reasons.get(why) ?? 0) + 1);
+      }
+    }
+    const counts = [
+      r.count,
+      r.emitted,
+      r.count - r.emitted,
+      r.documents,
+      r.unmatched,
+      r.checked ? r.emitted : 0,
+    ];
+    const group = groups.get(r.provider) ?? totals.map(() => 0);
+    counts.forEach((v, i) => {
+      group[i] += v;
+      totals[i] += v;
+    });
+    groups.set(r.provider, group);
   }
-  const rows = modules.filter((m) => m.provider === p.name);
-  const sum = (f: (r: Row) => number) => rows.reduce((a, r) => a + f(r), 0);
-  const row = [
-    sum((r) => r.count),
-    sum((r) => r.emitted),
-    sum((r) => r.partial),
-    sum((r) => checked.get(r.provider + "/" + r.key) ?? 0),
+  if (totals[0] !== summary.smithy.operations || totals[5] !== summary.smithy.checked)
+    throw Error("Snapshot totals disagree");
+  const roots = graph.reduce((sum, g) => sum + g.emitted, 0);
+  const lines = [
+    release ? "# Published Distilled release" : "# Distilled development snapshot",
+    "",
+    "Generated from [Distilled " +
+      (release ? "v" + summary.version : sha.slice(0, 10)) +
+      "](https://github.com/alchemy-run/distilled/tree/" +
+      sha +
+      ").",
+    "",
+    "Blood 0.0.19 checked " +
+      number(totals[5]) +
+      " of " +
+      number(totals[0]) +
+      " ordinary SDK operations (" +
+      ((totals[5] * 100) / totals[0]).toFixed(2) +
+      "%) plus " +
+      number(roots) +
+      " GraphQL roots. The source scan matched " +
+      number(checks.modules.length) +
+      " service modules from " +
+      groups.size +
+      " Smithy generators. A compiler check establishes that the generated code type-checks. It does not test the remote service, credentials or exact wire behavior.",
+    "",
+    "## Service operations",
+    "",
+    "Each SDK declaration appears once. Skipped operations have a reason in their manifest and no function. Open data counts operations referencing a Smithy Document or additional properties. Unmatched counts operations with at least one unhandled error rule. Both columns overlap the emitted total. A custom response decoder may still reject data outside its schema. See the project guide for protocol restrictions.",
+    "",
+    "| Generator | Matched | Emitted | Skipped | Open data | Unmatched | Checked |",
+    "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ...[["**All**", totals] as const, ...groups].map(
+      ([p, n]) => "| " + p + " | " + n.map(number).join(" | ") + " |",
+    ),
+    "",
+    "## First reason for each skipped operation",
+    "",
+    "| Reason | Operations |",
+    "| --- | ---: |",
+    ...[...reasons]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([r, n]) => "| " + r.replaceAll("|", "\\|") + " | " + number(n) + " |"),
+    "",
+    "## GraphQL",
+    "",
+    "Composite results require a caller-provided selection and result type. Unknown inputs count schema paths explicitly declared unknown upstream. Unknown outputs count scalar roots declared unknown. These figures are separate from service operations.",
+    "",
+    "| Client | Queries | Mutations | Selections | Unknown inputs | Unknown outputs | Checked |",
+    "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ...graph.map(
+      (g) =>
+        "| " +
+        g.package +
+        " | " +
+        [g.queries, g.mutations, g.dynamicSelections, g.dynamicInputs, g.dynamicOutputs, g.emitted]
+          .map(number)
+          .join(" | ") +
+        " |",
+    ),
+    "",
   ];
-  if (row[0] !== p.operations) throw Error("Generation incomplete for " + p.name);
-  row.forEach((n, i) => (totals[i] += n));
-  lines.push("| " + p.name + " | " + row.join(" | ") + " |");
+  writeFileSync(join(root, release ? "COMPATIBILITY.md" : "COVERAGE.md"), lines.join("\n"));
+  console.log(lines[4]);
 }
-lines.splice(10, 0, "| **Total** | " + totals.join(" | ") + " |");
-writeFileSync(join(root, "COVERAGE.md"), lines.join("\n") + "\n");
-console.log(lines[10]);
+if (import.meta.main) {
+  if (!process.argv.includes("--release")) report(revision, false);
+  if (process.argv.includes("--release") || process.argv.includes("--both"))
+    report(lock.revision, true);
+}

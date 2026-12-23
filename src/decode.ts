@@ -1,144 +1,213 @@
-// Decode the JSON body after transport-level unwrapping. Each operation owns its
-// output types so a consumer can generate just one operation without a registry.
-import type { Member, Shape } from "./model.ts";
+// One type graph per generated package. A transaction may add many shared
+// shapes. Roll all of them back if a wire binding cannot be represented.
+import { linksFor, referenceCode } from "./recursive.ts";
+import { enumCode } from "./enum.ts";
+import { structCode } from "./struct.ts";
+import { isDiscriminator, unionCode } from "./unions.ts";
+import { pascal, snake, Unsupported, type Model, type Member, type Operation } from "./model.ts";
 
-export interface Decoder {
-  code: string;
-  type: string;
-  expression: string;
-  fallbacks: string[];
+export const nullable = (m: Member) =>
+  Object.keys(m.traits ?? {}).some((t) => t.endsWith("#nullable"));
+export function kindOf(model: Model, id: string) {
+  const shape = model.shapes[id];
+  if (shape?.traits?.["smithy.api#enum"]) return "enum";
+  return (
+    shape?.type ??
+    (id.startsWith("smithy.api#")
+      ? id
+          .slice(11)
+          .replace(/^Primitive/, "")
+          .toLowerCase()
+      : "")
+  );
+}
+const scalars = new Map([
+  ["string", "str"],
+  ["byte", "i8"],
+  ["short", "i16"],
+  ["integer", "i32"],
+  ["long", "i64"],
+  ["boolean", "bool"],
+  ["float", "f32"],
+  ["double", "f64"],
+]);
+export function fieldName(key: string, used: Set<string>) {
+  const base = (snake(key) || "field").replace(/^([0-9])/, "field_$1").slice(0, 108);
+  let name = base;
+  for (let i = 2; used.has(name); i++) name = base + "_" + i;
+  used.add(name);
+  return name;
 }
 
-const primitive = new Map<string, string>([
-  ["string", "str"],
-  ["enum", "str"],
-  ["boolean", "bool"],
-  ["intEnum", "i64"],
-  ["byte", "i64"],
-  ["short", "i64"],
-  ["integer", "i64"],
-  ["long", "i64"],
-  ["double", "f64"],
-  ["float", "f64"],
-]);
-
-const rawBindings = [
-  "com.cloudflare.protocols#envelopePayload",
-  "com.distilled.openapi#rawResponse",
-  "smithy.api#httpPayload",
-];
-
-const nullable = (m: Member) => Object.keys(m.traits ?? {}).some((t) => t.endsWith("#nullable"));
-
-const valueType = "std.json.Value";
-
-export function decoder(
-  model: { shapes: Record<string, Shape> },
-  op: { output: string },
-  prefix: string,
-): Decoder {
-  if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(prefix)) throw new Error("Invalid type prefix " + prefix);
-  const { shapes } = model;
-  const definitions: string[] = [];
-  const fallbacks = new Set<string>();
-  const resolved = new Map<string, string>();
-  const visiting = new Set<string>();
-  const names = new Set<string>();
-  // Bound implicit copies to sixteen words, counting an extra word per optional tag.
-  const copyWords = new Map([
-    ["i64", 1],
-    ["bool", 1],
-    ["f64", 1],
-  ]);
-  let fields = 0;
-
-  function raw(id: string, reason: string) {
-    fallbacks.add(id + ": " + reason);
-    return valueType;
+export class Shapes {
+  private types = new Map<string, string>();
+  private blocks = new Map<string, string>();
+  private refs = new Map<string, string>();
+  private visiting = new Set<string>();
+  private inserted: string[] = [];
+  private dynamic = new Map<string, Set<string>>();
+  documents = new Set<string>();
+  constructor(private readonly names: Set<string>) {}
+  begin() {
+    this.inserted = [];
+    this.documents = new Set();
   }
-
-  function visit(id: string, suffix: string, depth: number): string {
-    const shape = shapes[id];
-    const kind = shape?.type ?? (id.startsWith("smithy.api#") ? id.slice(11).toLowerCase() : "");
-    const scalar = primitive.get(kind);
-    if (scalar) return scalar;
-    if (!shape) return raw(id, kind || "unknown shape");
-    if (visiting.has(id)) return raw(id, "recursive reference");
-    const existing = resolved.get(id);
-    if (existing) return existing;
-    if (depth > 7) return raw(id, "depth limit");
-
-    visiting.add(id);
-    const result = resolve(id, shape, suffix, depth);
-    visiting.delete(id);
-    resolved.set(id, result);
-    return result;
-  }
-
-  function resolve(id: string, shape: Shape, suffix: string, depth: number): string {
-    if (shape.type === "list" || shape.type === "map") {
-      const list = shape.type === "list";
-      const inner = list ? shape.member : shape.value;
-      if (!inner) return raw(id, "missing collection type");
-      const item = visit(inner.target, suffix + (list ? "Item" : "Value"), depth + 1);
-      const optional = nullable(inner) || shape.traits?.["smithy.api#sparse"] !== undefined;
-      const child = optional ? `Option<${item}>` : item;
-      return list ? `Vec<${child}>` : `Map<str, ${child}>`;
+  rollback() {
+    for (const key of this.inserted) {
+      if (this.blocks.has(key)) this.names.delete(this.types.get(key)!);
+      const ref = this.refs.get(key);
+      if (ref) {
+        this.names.delete(ref);
+        this.refs.delete(key);
+      }
+      this.types.delete(key);
+      this.blocks.delete(key);
+      this.dynamic.delete(key);
     }
-    if (shape.type !== "structure") return raw(id, shape.type);
-    const members = Object.entries(shape.members ?? {});
-    if (
-      !members.length ||
-      shape.traits?.["com.distilled.openapi#additionalProperties"] !== undefined
-    )
-      return raw(id, "open object");
-    // Fallbacks retain every JSON field. Renaming an unsupported key would
-    // silently decode a different object, especially when the key is optional.
-    if (
-      members.some(
-        ([key, m]) =>
-          !/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) ||
-          key === "_" ||
-          (m.traits?.["smithy.api#jsonName"] ?? key) !== key ||
-          m.traits?.["smithy.api#httpHeader"] !== undefined ||
-          m.traits?.["smithy.api#httpResponseCode"] !== undefined,
-      )
-    )
-      return raw(id, "wire key or non-body binding");
-    if (names.size >= 12 || fields + members.length > 120) return raw(id, "type budget");
-    fields += members.length;
-    const base =
-      prefix + (depth === 0 ? "Output" : depth === 1 && suffix === "Item" ? "Item" : "_" + suffix);
+    this.inserted = [];
+  }
+  code() {
+    return [...this.blocks.values()].join("\n\n");
+  }
+  private name(id: string) {
+    const base = ("Model" + pascal(id.split("#").at(-1)!)).slice(0, 108);
     let name = base;
-    for (let i = 2; names.has(name); i++) name = base + i;
-    names.add(name);
-    let words = 0;
-    const lines = members.map(([key, m]) => {
-      const label = key.replace(/(?:^|_)([a-z])/g, (_, c) => c.toUpperCase());
-      const child = visit(m.target, suffix + label, depth + 1);
-      const required = m.traits?.["smithy.api#required"] !== undefined && !nullable(m);
-      words += (copyWords.get(child) ?? Infinity) + (required ? 0 : 1);
-      // Raw identifiers preserve JSON spelling for Blood keywords, e.g. type.
-      return `    pub r#${key}: ${required ? child : `Option<${child}>`}`;
-    });
-    const copyable = words <= 16;
-    if (copyable) copyWords.set(name, words);
-    definitions.push(
-      `@derive(${copyable ? "Copy, " : ""}std.Json)\npub struct ${name} {\n${lines.join("\n")}\n}`,
-    );
+    for (let i = 2; this.names.has(name); i++) name = base + "_" + i;
+    this.names.add(name);
     return name;
   }
+  resolve(model: Model, id: string): string {
+    const kind = kindOf(model, id);
+    const scalar = scalars.get(kind);
+    if (scalar) return scalar;
+    if (kind === "document") {
+      this.documents.add(id);
+      return "std.json.Value";
+    }
+    if (kind === "timestamp") {
+      const fmt =
+        model.shapes[id]?.traits?.["smithy.api#timestampFormat"] ??
+        (model.provider === "aws" ? "epoch-seconds" : "date-time");
+      if (fmt === "date-time") return "JsonDateTime";
+      if (model.provider === "aws" && fmt === "epoch-seconds") return "AwsTimestamp";
+      throw new Unsupported("timestamp format: " + fmt);
+    }
+    if (kind === "blob" && model.provider === "tencentcloud") return "str";
+    if (kind === "blob" && model.provider !== "aws") throw new Unsupported("binary data: " + id);
+    if (model.provider === "aws" && kind === "blob") return "AwsBlob";
+    if (kind === "unit") return "UnitObject";
+    const key = model.provider + "/" + model.resource + "." + model.tier + ":" + id;
+    const prev = this.types.get(key);
+    if (prev) {
+      if (this.visiting.has(key)) return this.refs.get(key) ?? "Nested<" + prev + ">";
+      for (const doc of this.dynamic.get(key) ?? []) this.documents.add(doc);
+      return (this.visiting.size ? this.refs.get(key) : undefined) ?? prev;
+    }
+    const shape = model.shapes[id];
+    if (!shape) throw new Unsupported("unresolved shape: " + id);
+    if (this.visiting.has(key)) {
+      // A collection can reappear through a struct or a union before its
+      // element has finished rendering. Reuse the already named back edge.
+      const build = (target: string, seen: Set<string>): string => {
+        const tkey = model.provider + "/" + model.resource + "." + model.tier + ":" + target;
+        const t = model.shapes[target];
+        if (this.types.has(tkey)) return this.resolve(model, target);
+        if (seen.has(target) || !t || !["list", "map"].includes(t.type))
+          throw new Unsupported("recursive collection alias: " + id);
+        seen.add(target);
+        const child = t.type === "list" ? t.member : t.value;
+        if (!child) throw new Unsupported("missing collection member: " + id);
+        let inner = build(child.target, seen);
+        if (nullable(child) || t.traits?.["smithy.api#sparse"] !== undefined)
+          inner = "Option<" + inner + ">";
+        return t.type === "list" ? "Vec<" + inner + ">" : "Map<str, " + inner + ">";
+      };
+      return build(id, new Set());
+    }
+    this.visiting.add(key);
+    this.inserted.push(key);
+    const parent = this.documents;
+    this.documents = new Set();
+    try {
+      if (kind === "list" || kind === "map") {
+        const inner = kind === "list" ? shape.member : shape.value;
+        if (!inner) throw new Unsupported("missing collection member: " + id);
+        let item = this.resolve(model, inner.target);
+        if (nullable(inner) || shape.traits?.["smithy.api#sparse"] !== undefined)
+          item = "Option<" + item + ">";
+        const result = kind === "list" ? "Vec<" + item + ">" : "Map<str, " + item + ">";
+        this.types.set(key, result);
+        return result;
+      }
+      const name = this.name(id);
+      this.blocks.set(key, "");
+      this.types.set(key, name);
+      let ref: string | undefined;
+      if (linksFor(model).has(id)) {
+        ref = this.name(id + "Ref");
+        this.refs.set(key, ref);
+      }
+      let code: string;
+      if (kind === "enum" || kind === "intEnum")
+        code = enumCode(model, id, name, isDiscriminator(model, id));
+      else if (kind === "union")
+        code = unionCode(model, id, name, (target) => this.resolve(model, target));
+      else if (kind === "structure") {
+        const used = new Set<string>();
+        const fields = Object.entries(shape.members ?? {}).map(([key, m]) => {
+          const wire = m.traits?.["smithy.api#jsonName"] ?? key;
+          if (typeof wire !== "string") throw new Unsupported("invalid wire key: " + id);
+          if (
+            model.provider !== "aws" &&
+            Object.keys(m.traits ?? {}).some((k) =>
+              /^smithy\.api#http(?:Header|PrefixHeaders|ResponseCode|Payload)$/.test(k),
+            )
+          )
+            throw new Unsupported("non-body member: " + id + "." + key);
+          let type =
+            m.traits?.["smithy.api#timestampFormat"] === "date-time" &&
+            kindOf(model, m.target) === "timestamp"
+              ? "JsonDateTime"
+              : this.resolve(model, m.target);
+          if (nullable(m)) type = "Option<" + type + ">";
+          return {
+            field: fieldName(key, used),
+            wire,
+            type,
+            optional:
+              m.traits?.["smithy.api#required"] === undefined &&
+              m.traits?.["smithy.api#idempotencyToken"] === undefined,
+          };
+        });
+        if (new Set(fields.map((f) => f.wire)).size !== fields.length)
+          throw new Unsupported("duplicate JSON key: " + id);
+        const open = shape.traits?.["com.distilled.openapi#additionalProperties"] !== undefined;
+        if (open) this.documents.add(id + ".*");
+        code = structCode(name, fields, open);
+      } else throw new Unsupported("unsupported shape " + kind + ": " + id);
+      this.blocks.set(key, ref ? code + "\n\n" + referenceCode(name, ref) : code);
+      return this.visiting.size > 1 && ref ? ref : name;
+    } finally {
+      this.visiting.delete(key);
+      this.dynamic.set(key, this.documents);
+      for (const doc of this.documents) parent.add(doc);
+      this.documents = parent;
+    }
+  }
+}
 
-  const members = Object.values(shapes[op.output]?.members ?? {});
+export function responseType(model: Model, op: Operation, shapes: Shapes) {
+  const members = Object.values(model.shapes[op.output]?.members ?? {});
   const sole = members.length === 1 ? members[0] : undefined;
   const wrapper =
-    sole && rawBindings.some((t) => sole.traits?.[t] !== undefined) ? sole : undefined;
-  const body = visit(wrapper?.target ?? op.output, "", 0);
-  const type = wrapper && nullable(wrapper) ? `Option<${body}>` : body;
-  return {
-    code: definitions.join("\n\n"),
-    type,
-    expression: `std.json.decode<${type}>(payload)?`,
-    fallbacks: [...fallbacks],
-  };
+    sole &&
+    [
+      "com.cloudflare.protocols#envelopePayload",
+      "com.distilled.openapi#rawResponse",
+      "smithy.api#httpPayload",
+    ].some((t) => sole.traits?.[t] !== undefined)
+      ? sole
+      : undefined;
+  const body = shapes.resolve(model, wrapper?.target ?? op.output);
+  return wrapper && nullable(wrapper) ? "Option<" + body + ">" : body;
 }

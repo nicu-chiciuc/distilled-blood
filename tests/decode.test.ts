@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
-import { decoder } from "../src/decode.ts";
-import type { Shape } from "../src/model.ts";
+import { Shapes, responseType } from "../src/decode.ts";
+import type { Shape, Model, Operation } from "../src/model.ts";
 
 function decode(shapes: Record<string, Shape>) {
-  return decoder({ shapes }, { output: "Root" }, "Fetch");
+  const graph = new Shapes(new Set());
+  const type = responseType({ shapes } as Model, { output: "Root" } as Operation, graph);
+  return { type, code: graph.code(), documents: [...graph.documents] };
 }
 
 const required = { "smithy.api#required": {} };
@@ -30,15 +32,18 @@ test("the Cloudflare envelope is stripped once, preserving wire spelling and nul
         },
       },
     },
-    Kind: { type: "enum" },
+    Kind: {
+      type: "enum",
+      members: { ok: { target: "smithy.api#Unit", traits: { "smithy.api#enumValue": "ok" } } },
+    },
   });
-  expect(result.type).toBe("Vec<FetchItem>");
-  expect(result.expression).toBe("std.json.decode<Vec<FetchItem>>(payload)?");
+  expect(result.type).toBe("Vec<ModelRow>");
+
   expect(result.code).toContain("r#name: str");
-  expect(result.code).toContain("r#type: str");
+  expect(result.code).toContain("r#type: ModelKind");
   expect(result.code).toContain("r#created_on: Option<str>");
   expect(result.code).toContain("r#visible: Option<bool>");
-  expect(result.fallbacks).toHaveLength(0);
+  expect(result.documents).toHaveLength(0);
 });
 
 test("an ordinary result field remains part of the output, preserving sparse map values", () => {
@@ -46,7 +51,7 @@ test("an ordinary result field remains part of the output, preserving sparse map
     Root: { type: "structure", members: { result: { target: "Labels", traits: required } } },
     Labels: { type: "map", value: name, traits: { "smithy.api#sparse": {} } },
   });
-  expect(result.type).toBe("FetchOutput");
+  expect(result.type).toBe("ModelRoot");
   expect(result.code).toContain("r#result: Map<str, Option<str>>");
 });
 
@@ -60,31 +65,31 @@ test("nested request and error fields cannot shadow the generated operation type
     Issue: { type: "structure", members: { b: name } },
   });
   expect(result.code).not.toMatch(/struct Fetch(Request|Error) /);
-  expect(result.fallbacks).toHaveLength(0);
+  expect(result.documents).toHaveLength(0);
 });
 
-test("nested unsupported fields preserve the rest of the response and expose fallback reasons", () => {
+test("recursive and renamed fields keep their types", () => {
   const result = decode({
     Root: {
       type: "structure",
       members: {
         name,
         parent: { target: "Root" },
-        data: { target: "Data" },
         meta: { target: "Meta" },
       },
     },
-    Data: { type: "union" },
     Meta: {
       type: "structure",
       members: { tag: { ...name, traits: { "smithy.api#jsonName": "$tag" } } },
     },
   });
-  expect(result.fallbacks).toHaveLength(3);
-  expect(result.code).toContain("r#name: str");
-  for (const field of ["parent", "data", "meta"]) {
-    expect(result.code).toContain("r#" + field + ": Option<std.json.Value>");
-  }
+  expect(result.documents).toHaveLength(0);
+  expect(result.code).toContain("r#parent: Option<Nested<ModelRoot>>");
+  expect(result.code).toContain("r#meta: Option<ModelMeta>");
+  expect(result.code).toContain("$$tag");
+  expect(() =>
+    decode({ Root: { type: "structure", members: { invalid: { target: "Missing" } } } }),
+  ).toThrow("unresolved shape");
 });
 
 test("open JSON objects and excessively wide schemas are never truncated", () => {
@@ -95,9 +100,12 @@ test("open JSON objects and excessively wide schemas are never truncated", () =>
       members: { name },
     },
   });
-  expect(open.type).toBe("std.json.Value");
+  expect(open.type).toBe("ModelRoot");
+  expect(open.code).toContain("r#name: str");
+  expect(open.documents).toEqual(["Root.*"]);
   const members = Object.fromEntries(Array.from({ length: 200 }, (_, i) => ["k" + i, name]));
   const wide = decode({ Root: { type: "structure", members } });
-  expect(wide.type).toBe("std.json.Value");
-  expect(wide.fallbacks).toContain("Root: type budget");
+  expect(wide.type).toBe("ModelRoot");
+  expect(wide.code).toContain("r#k199: str");
+  expect(wide.documents).toHaveLength(0);
 });

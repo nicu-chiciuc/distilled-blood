@@ -9,11 +9,18 @@ import {
   rmSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
+import { publish } from "./extract.ts";
+import { checkPackage } from "./check.ts";
+import { Shapes } from "./decode.ts";
+import { structCode, structRuntime } from "./struct.ts";
+import { httpFiles, httpPackage } from "./native-http.ts";
+import { snake } from "./model.ts";
 import { emit } from "./emit.ts";
 import { Unsupported, type Model } from "./model.ts";
 import { cache, revision } from "./upstream.ts";
 
 const root = resolve(import.meta.dir, "..");
+const synced = join(cache, "native", revision, "models");
 const models = join(cache, "models");
 const out = join(root, "generated");
 const read = (file: string) => readFileSync(file, "utf8");
@@ -31,30 +38,44 @@ const sample: Record<string, string[]> = {
   "workers.stable": ["listLegacyScripts"],
 };
 
-export function render(modules: { model: Model; pick?: string[] }[]) {
-  const names = new Set<string>([
-      "send",
-      "escape",
-      "valid_target",
-      "valid_origin",
-      "validate_request",
-      "invoke",
-      "config_quote",
-      "config_text",
-      "response",
-      "append_query_param",
-      "add_member",
-      "error_code",
-      "succeeded",
-      "envelope",
-    ]),
+export function render(modules: { model: Model; pick?: string[] }[], sha = revision) {
+  const runtime = [
+    ...httpFiles,
+    "errors.blood",
+    ...(modules.some((m) => ["azure", "microsoft-graph"].includes(m.model.provider))
+      ? ["paging.blood"]
+      : []),
+    "datetime.blood",
+    ...(modules.some((m) => m.model.provider === "tencentcloud") ? ["tencent.blood"] : []),
+    ...(modules.some((m) => m.model.provider === "aws") ? ["aws-json.blood"] : []),
+  ];
+  const names = new Set([
+    "json_object_offsets",
+    "json_property",
+    "json_present",
+    "json_required",
+    "json_optional",
+    "json_write",
+    "json_write_some",
+    ...runtime
+      .filter((f) => f.endsWith(".blood"))
+      .flatMap((f) =>
+        Array.from(
+          read(join(root, "runtime", f)).matchAll(
+            /^(?:pub|priv) (?:extern )?(?:struct|enum|fn|service|layer) (?:r#)?(\w+)/gm,
+          ),
+          (m) => m[1],
+        ),
+      ),
+  ]);
+  const shapes = new Shapes(names),
     blocks: string[] = [];
   const operations = [] as {
     source: string;
     name: string;
     fn?: string;
-    omitted?: string[];
-    fallbacks?: string[];
+    documents?: string[];
+    unmatched?: string[];
     skipped?: string;
   }[];
   for (const { model, pick } of modules) {
@@ -68,10 +89,9 @@ export function render(modules: { model: Model; pick?: string[] }[]) {
         source: model.provider + "/" + model.resource + "." + model.tier,
         name: op.name,
       };
+      shapes.begin();
       try {
-        let generated = emit(model, op);
-        if (names.has(generated.fn)) generated = emit(model, op, true);
-        const { code, fn, omitted, fallbacks } = generated;
+        const { code, fn, unmatched } = emit(model, op, shapes, names.has(snake(op.name)));
         const declared = Array.from(
           code.matchAll(/^pub (?:struct|enum|fn) (?:r#)?(\w+)/gm),
           (m) => m[1],
@@ -83,40 +103,47 @@ export function render(modules: { model: Model; pick?: string[] }[]) {
         operations.push({
           ...ref,
           fn,
-          ...(omitted.length ? { omitted } : {}),
-          ...(fallbacks.length ? { fallbacks } : {}),
+          ...(shapes.documents.size ? { documents: [...shapes.documents] } : {}),
+          ...(unmatched.length ? { unmatched } : {}),
         });
       } catch (e) {
+        shapes.rollback();
         if (!(e instanceof Unsupported) || pick) throw e;
         operations.push({ ...ref, skipped: e.message });
       }
     }
   }
+  if (blocks.some((b) => /\b(?:form_body|form_query|dotted_query)\(/.test(b)))
+    runtime.push("form.blood");
   return {
     operations,
+    runtime,
+    revision: sha,
     source:
       "// Generated from Distilled " +
-      revision +
+      sha +
       ".\nnamespace sdk\n\n" +
+      structRuntime +
+      "\n" +
+      structCode("UnitObject", []) +
+      "\n\n" +
+      shapes.code() +
+      "\n\n" +
       blocks.join("\n\n") +
       "\n",
   };
 }
 
-function writePackage(
+export function writePackage(
   dir: string,
   result: ReturnType<typeof render>,
   mode: "demo" | "fixtures" | "sdk" = "sdk",
 ) {
   mkdirSync(dir, { recursive: true });
-  for (const f of ["json.blood", "runtime.blood"])
-    copyFileSync(join(root, "runtime", f), join(dir, f));
-  writeFileSync(
-    join(dir, "package.blood"),
-    mode === "demo" ? 'Package { name: "sdk", entry: "sdk.main" }\n' : 'Package { name: "sdk" }\n',
-  );
+  for (const f of result.runtime) copyFileSync(join(root, "runtime", f), join(dir, f));
+  writeFileSync(join(dir, "package.blood"), httpPackage(mode === "demo"));
   writeFileSync(join(dir, "api.blood"), result.source);
-  json(join(dir, "operations.json"), { revision, operations: result.operations });
+  json(join(dir, "operations.json"), { revision: result.revision, operations: result.operations });
   if (mode === "demo")
     copyFileSync(join(root, "examples/cloudflare/main.blood"), join(dir, "main.blood"));
   if (mode === "fixtures") {
@@ -125,9 +152,14 @@ function writePackage(
   }
 }
 
-function load(provider: string, key: string): Model {
-  const m = JSON.parse(read(join(models, provider, key + ".json")));
-  if (m.revision !== revision || m.provider !== provider || m.resource + "." + m.tier !== key)
+export function load(
+  provider: string,
+  key: string,
+  base = existsSync(join(synced, provider)) ? synced : models,
+  sha = revision,
+): Model {
+  const m = JSON.parse(read(join(base, provider, key + ".json")));
+  if (m.revision !== sha || m.provider !== provider || m.resource + "." + m.tier !== key)
     throw Error("Mismatched model " + key + "; run extraction again");
   return m;
 }
@@ -152,13 +184,47 @@ export function demo() {
   return dir;
 }
 
-export async function generate(args: string[]) {
+// Split large packages at operation boundaries only. Each part independently
+// contains all reachable types. An operation is never split or truncated.
+export function parts(
+  model: Model,
+  sha = revision,
+  bytes = 12 * 1024 * 1024,
+): ReturnType<typeof render>[] {
+  const result = render([{ model }], sha);
+  if (result.source.length <= bytes || model.operations.length <= 1) return [result];
+  const half = Math.ceil(model.operations.length / 2);
+  return [model.operations.slice(0, half), model.operations.slice(half)].flatMap((operations) =>
+    parts({ ...model, operations }, sha, bytes),
+  );
+}
+
+export async function generate(
+  args: string[],
+  options?: { models: string; revision: string; out: string; providers: string[] },
+) {
+  const base = options?.models ?? (existsSync(synced) ? synced : models),
+    sha = options?.revision ?? revision;
+  const target = options?.out ?? out;
   if (args[0] === "--demo") {
     console.log(demo());
     return;
   }
   if (args[0] === "--select") {
-    const [, provider, ...specs] = args;
+    const check = args.includes("--check");
+    const release = args.includes("--release");
+    const ref = args.indexOf("--ref");
+    if (ref >= 0 && (release || !/^[0-9a-f]{40}$/.test(args[ref + 1] ?? "")))
+      throw Error("Choose --release or --ref <synced commit SHA>");
+    const selectedSha = release
+      ? JSON.parse(read(join(root, "sdk.lock.json"))).revision
+      : ref >= 0
+        ? args[ref + 1]
+        : sha;
+    const [, provider, ...specs] = args.filter(
+      (a, index) =>
+        a !== "--check" && a !== "--release" && a !== "--ref" && (ref < 0 || index !== ref + 1),
+    );
     if (!/^[a-z0-9-]+$/.test(provider ?? "") || !specs.length)
       throw Error("Use --select provider resource.stable#operation ...");
     const picks = new Map<string, Set<string>>();
@@ -170,26 +236,51 @@ export async function generate(args: string[]) {
       picks.get(key)!.add(name);
     }
     const result = render(
-      [...picks].map(([key, names]) => ({ model: load(provider, key), pick: [...names] })),
+      [...picks].map(([key, names]) => ({
+        model: load(
+          provider,
+          key,
+          selectedSha === revision ? undefined : join(cache, "native", selectedSha, "models"),
+          selectedSha,
+        ),
+        pick: [...names],
+      })),
+      selectedSha,
     );
-    const dir = join(out, "selection", provider);
-    writePackage(dir, result);
+    const parent = join(out, "selection", selectedSha);
+    mkdirSync(parent, { recursive: true });
+    const dir = join(parent, provider);
+    const staging = mkdtempSync(join(parent, ".build-"));
+    try {
+      writePackage(join(staging, "out"), result);
+      if (check) {
+        const verdict = await checkPackage(join(staging, "out"), blood);
+        if (!verdict.checked) throw Error(verdict.error);
+      }
+      publish(staging, dir);
+    } finally {
+      rmSync(staging, { recursive: true, force: true });
+    }
     console.log(dir);
     return;
   }
   const check = args.includes("--check");
-  const known = readdirSync(models, { withFileTypes: true })
+  const known = readdirSync(base, { withFileTypes: true })
     .filter((d) => d.isDirectory())
     .map((d) => d.name)
     .sort();
   const all = args.includes("--all");
-  const selectors = all ? known : [...new Set(args.filter((a) => a !== "--check"))];
+  if (all && !options && !existsSync(join(cache, "native", revision, "coverage.json")))
+    throw Error("Run sync --all before generating the full catalog");
+  const selectors = all
+    ? (options?.providers ?? known)
+    : [...new Set(args.filter((a) => a !== "--check"))];
   if (!selectors.length)
     throw Error("Choose a provider, provider/resource.stable, --all or --demo");
   const jobs = selectors.flatMap((selector) => {
     const [provider, key, ...extra] = selector.split("/");
     if (!known.includes(provider) || extra.length) throw Error("Unknown target " + selector);
-    const files = readdirSync(join(models, provider))
+    const files = readdirSync(join(base, provider))
       .filter((f) => f.endsWith(".json") && (!key || key + ".json" === f))
       .sort();
     if (!files.length) throw Error("No models for " + selector);
@@ -202,59 +293,78 @@ export async function generate(args: string[]) {
     key: string;
     count: number;
     emitted: number;
-    partial: number;
+    documents: number;
+    unmatched: number;
     checked?: boolean;
+    packages?: { name: string; checked?: boolean; hash?: string; error?: string }[];
   }[] = [];
   let next = 0;
   async function worker() {
     while (next < jobs.length) {
       const { provider, key } = jobs[next++];
-      const result = render([{ model: load(provider, key) }]);
-      const dir = join(out, "sdk", provider, key);
-      writePackage(dir, result);
-      const row = {
+      const packages = parts(load(provider, key, base, sha), sha);
+      const dir = join(target, "sdk", provider, key);
+      const records = packages.map((pkg, i) => ({
+        name: packages.length === 1 ? "." : "part-" + String(i + 1).padStart(3, "0"),
+        pkg,
+      }));
+      const operations = records.flatMap(({ name, pkg }) =>
+        pkg.operations.map((op) => (name === "." ? op : { ...op, package: name })),
+      );
+      mkdirSync(join(target, "sdk", provider), { recursive: true });
+      const tmp = mkdtempSync(join(target, "sdk", provider, ".build-"));
+      try {
+        for (const { name, pkg } of records) writePackage(join(tmp, "out", name), pkg);
+        if (packages.length > 1)
+          json(join(tmp, "out", "operations.json"), { revision: sha, operations });
+        publish(tmp, dir);
+      } finally {
+        rmSync(tmp, { recursive: true, force: true });
+      }
+      const results = [];
+      for (const { name, pkg } of records) {
+        if (!pkg.operations.some((o) => o.fn)) continue;
+        const verdict = check ? await checkPackage(join(dir, name), blood) : undefined;
+        if (verdict && !verdict.checked)
+          console.error(provider, key, name, verdict.error?.slice(0, 440));
+        results.push({ name, ...verdict });
+      }
+      const emitted = operations.filter((o) => o.fn).length;
+      rows.push({
         provider,
         key,
-        count: result.operations.length,
-        emitted: result.operations.filter((o) => o.fn).length,
-        partial: result.operations.filter((o) => o.fallbacks || o.omitted).length,
-        checked: undefined as boolean | undefined,
-      };
-      rows.push(row);
-      if (check && row.emitted) {
-        const tmp = mkdtempSync(join(cache, "check-"));
-        try {
-          for (const f of ["json.blood", "runtime.blood", "api.blood", "package.blood"])
-            copyFileSync(join(dir, f), join(tmp, f));
-          const proc = Bun.spawn([blood, "check"], { cwd: tmp, stdout: "pipe", stderr: "pipe" });
-          const [exit, stdout, stderr] = await Promise.all([
-            proc.exited,
-            new Response(proc.stdout).text(),
-            new Response(proc.stderr).text(),
-          ]);
-          row.checked = exit === 0;
-          if (exit !== 0) console.error(provider, key, (stdout + stderr).slice(0, 500));
-        } finally {
-          rmSync(tmp, { recursive: true, force: true });
-        }
-      }
+        count: operations.length,
+        emitted,
+        documents: operations.filter((o) => o.documents).length,
+        unmatched: operations.filter((o) => o.unmatched).length,
+        packages: results,
+        checked: check && emitted ? results.every((r) => r.checked) : undefined,
+      });
+      if (check && rows.length % 200 === 0)
+        console.log("Checked through", rows.length, "of", jobs.length);
     }
   }
-  await Promise.all(Array.from({ length: check ? 3 : 1 }, worker));
+  const concurrency = Number(process.env.BLOOD_JOBS ?? 3);
+  if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 16)
+    throw Error("BLOOD_JOBS must be 1..16");
+  await Promise.all(Array.from({ length: check ? concurrency : 1 }, worker));
   const totals = {
     modules: rows.length,
     operations: rows.reduce((n, r) => n + r.count, 0),
     emitted: rows.reduce((n, r) => n + r.emitted, 0),
-    partial: rows.reduce((n, r) => n + r.partial, 0),
+    documents: rows.reduce((n, r) => n + r.documents, 0),
+    unmatched: rows.reduce((n, r) => n + r.unmatched, 0),
     checked: rows.reduce((n, r) => n + (r.checked ? r.emitted : 0), 0),
     failedModules: rows.filter((r) => r.checked === false).length,
   };
   const report = join(
-    out,
+    target,
     all && check ? "all-checks.json" : all ? "all.json" : check ? "checks.json" : "generation.json",
   );
-  json(report, { revision, totals, modules: rows });
+  rows.sort((a, b) => (a.provider + "/" + a.key).localeCompare(b.provider + "/" + b.key));
+  json(report, { revision: sha, totals, modules: rows });
   console.log(report, totals);
   if (totals.failedModules) process.exitCode = 1;
+  return totals;
 }
 if (import.meta.main) await generate(process.argv.slice(2));

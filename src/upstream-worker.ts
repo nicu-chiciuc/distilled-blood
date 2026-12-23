@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import type { Operation } from "./model";
-import { archivePath, git, revision, type Provider } from "./upstream";
+import { archivePath, git, revision as pinned, type Provider } from "./upstream";
 
 type Context = {
   op: {
@@ -28,9 +28,11 @@ type Context = {
   pagination?: Operation["pagination"];
 };
 
-function prepare(repo: string, tmp: string, p: Provider) {
-  const root = join(tmp, "packages", p.name);
-  const paths = [
+// Cache keys and extraction must cover exactly the same converter inputs.
+export function converterPaths(p: Provider) {
+  const pkg = p.nested?.package ?? p.name;
+  return [
+    ...(p.nested ? ["packages/core/src", "packages/core/package.json"] : []),
     ...(p.name === "aws"
       ? [
           "packages/core/src",
@@ -48,10 +50,15 @@ function prepare(repo: string, tmp: string, p: Provider) {
       "manual-specs",
       "src/api-version.ts",
       "src/protocol.ts",
+      ...(p.nested ? ["src/" + p.nested.path + "/errors.ts"] : []),
     ]
       .filter((dir) => p.files.some((f) => f === dir || f.startsWith(dir + "/")))
-      .map((dir) => "packages/" + p.name + "/" + dir),
+      .map((dir) => "packages/" + pkg + "/" + dir),
   ];
+}
+function prepare(repo: string, tmp: string, p: Provider, revision: string) {
+  const root = join(tmp, "packages", p.nested?.package ?? p.name);
+  const paths = converterPaths(p);
   const files = execFileSync("git", ["-C", repo, "archive", revision, ...paths], {
     maxBuffer: 128 * 1024 * 1024,
   });
@@ -75,7 +82,7 @@ function prepare(repo: string, tmp: string, p: Provider) {
   const dev = join(tmp, "packages/dev");
   mkdirSync(join(tmp, "node_modules/@distilled.cloud"), { recursive: true });
   symlinkSync(dev, join(tmp, "node_modules/@distilled.cloud/dev"));
-  if (p.name === "aws")
+  if (p.name === "aws" || p.nested)
     symlinkSync(join(tmp, "packages/core"), join(tmp, "node_modules/@distilled.cloud/core"));
   if (p.name === "aws")
     symlinkSync(join(tmp, "packages/s3"), join(tmp, "node_modules/@distilled.cloud/s3"));
@@ -119,10 +126,16 @@ export function checkOperations(actual: string[], expected: string[]) {
   }
 }
 
-export function reference(repo: string, p: Provider) {
-  const root = "packages/" + p.name + "/src/";
+export function servicePaths(p: Provider) {
+  const root =
+    "packages/" + (p.nested?.package ?? p.name) + "/src/" + (p.nested ? p.nested.path + "/" : "");
   const dirs = [root + "services", root + "unstable-services"];
   if (p.name === "aws") dirs.push("packages/s3/src/services");
+  return dirs;
+}
+
+export function reference(repo: string, p: Provider, revision: string = pinned) {
+  const dirs = servicePaths(p);
   const lines = git(
     repo,
     "grep",
@@ -137,7 +150,7 @@ export function reference(repo: string, p: Provider) {
     .split("\n")
     .map((line) => {
       const fields =
-        /\/src\/(unstable-)?services\/([^/]+)\.ts:export const ([\w$]+): API\.(\w*OperationMethod)</.exec(
+        /\/(unstable-)?services\/([^/]+)\.ts:export const ([\w$]+): API\.(\w*OperationMethod)</.exec(
           line,
         );
       assert.ok(fields, "Unexpected declaration: " + line);
@@ -146,14 +159,14 @@ export function reference(repo: string, p: Provider) {
     });
 }
 
-async function capture(repo: string, tmp: string, p: Provider) {
-  const { root, codegen } = prepare(repo, tmp, p);
+async function capture(repo: string, tmp: string, p: Provider, revision: string) {
+  const { root, codegen } = prepare(repo, tmp, p, revision);
   const { collectModels } = await import(join(codegen, "models.ts"));
   const { splitByStability } = await import(join(codegen, "stability.ts"));
   const { inheritServiceErrors } = await import(join(codegen, "operations.ts"));
   const { generateService } = await import(join(codegen, "generator.ts"));
   const { streamsOutput, STREAM_WHEN_TRAIT } = await import(join(codegen, "members.ts"));
-  await import(join(root, "scripts/generate.ts"));
+  await import(join(root, "scripts", p.nested?.path ?? "", "generate.ts"));
   const aws = p.name === "aws" ? await import(join(root, "scripts/spec.ts")) : undefined;
   const { mergePaginated } = await import(join(codegen, "pagination.ts"));
   const { config } = await import(join(codegen, "cli.ts"));
@@ -173,6 +186,7 @@ async function capture(repo: string, tmp: string, p: Provider) {
         converted.set(join(manual, file), readFileSync(join(manual, file), "utf8"));
       }
   }
+  const expected = reference(repo, p, revision);
   const captured: string[] = [];
   let modules = 0,
     unstable = 0;
@@ -206,7 +220,10 @@ async function capture(repo: string, tmp: string, p: Provider) {
           }
           const kind = pagination
             ? "PaginatedOperationMethod"
-            : def.traits?.[STREAM_WHEN_TRAIT]
+            : // Older releases use StreamingOperationMethod for both streaming
+              // modes. Only promote a conditional stream when the release does.
+              def.traits?.[STREAM_WHEN_TRAIT] &&
+                expected.includes(key + "#" + name + ":StreamableOperationMethod")
               ? "StreamableOperationMethod"
               : streamsOutput(def.traits)
                 ? "StreamingOperationMethod"
@@ -252,7 +269,7 @@ async function capture(repo: string, tmp: string, p: Provider) {
       if (tier === "unstable") unstable += operations.length;
     }
   }
-  checkOperations(captured, reference(repo, p));
+  checkOperations(captured, expected);
   writeFileSync(
     join(tmp, "result.json"),
     JSON.stringify({ modules, operations: captured.length, unstable }),
@@ -260,10 +277,16 @@ async function capture(repo: string, tmp: string, p: Provider) {
 }
 
 if (import.meta.main) {
-  const [repo, tmp] = process.argv.slice(2);
+  const [repo, tmp, revision = pinned] = process.argv.slice(2);
+  assert.match(revision, /^[a-f0-9]{40}$/);
   assert.ok(repo && tmp);
   try {
-    await capture(repo, tmp, JSON.parse(readFileSync(join(tmp, "provider.json"), "utf8")));
+    await capture(
+      repo,
+      tmp,
+      JSON.parse(readFileSync(join(tmp, "provider.json"), "utf8")),
+      revision,
+    );
   } catch (error) {
     console.error(error);
     process.exitCode = 1;

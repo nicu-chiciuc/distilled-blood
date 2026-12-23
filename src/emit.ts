@@ -1,95 +1,114 @@
-import { decoder } from "./decode.ts";
+import { createHash } from "node:crypto";
+import { type Shapes, responseType } from "./decode.ts";
 import { request } from "./request.ts";
+import { checks } from "./errors.ts";
+import { tencent } from "./tencent.ts";
+import { response } from "./response.ts";
+import { awsJson } from "./aws-json.ts";
 import { type Model, type Operation, snake, pascal, Unsupported, quote } from "./model.ts";
 
-function checks(model: Model, op: Operation, prefix: string) {
-  const cloudflare = model.provider === "cloudflare";
-  const variants = new Map<number, string>();
-  if (cloudflare)
-    for (const id of op.errors) {
-      const matchers = model.shapes[id]?.traits?.["com.cloudflare.protocols#errorMatchers"];
-      if (!Array.isArray(matchers)) continue;
-      for (const m of matchers) {
-        if (Object.keys(m).length === 1 && Number.isSafeInteger(m.code) && m.code > 0) {
-          const variant = pascal(id.split("#")[1]);
-          if (/^[A-Z]/.test(variant) && !["Http", "Decode", "Transport"].includes(variant))
-            variants.set(m.code, variant);
-        }
-      }
-    }
-  const tags = [...new Set(variants.values())];
-  const branches = Array.from(
-    variants,
-    ([code, name]) => "        if code == " + code + " { fail ." + name + " }",
-  );
-  const test = "res.status < 200 || res.status >= 300";
-  return {
-    error:
-      "@derive(Copy)\npub enum " +
-      prefix +
-      "Error { " +
-      [...tags, "Http(u64, i64)", "Transport(TransportError)", "Decode"].join(", ") +
-      " }",
-    lines: cloudflare
-      ? [
-          "    if " + test + " || !succeeded(res.body)? {",
-          "        let code = error_code(res.body)",
-          ...branches,
-          "        fail .Http(res.status, code)",
-          "    }",
-          "    let result = envelope(res.body)?",
-          "    let payload = move result.value",
-        ]
-      : ["    if " + test + " { fail .Http(res.status, 0) }", "    let payload = move res.body"],
-  };
-}
-export function emit(model: Model, op: Operation, qualified = false) {
-  if (["aws", "tencentcloud"].includes(model.provider))
-    throw new Unsupported("provider signing and protocol required");
+export function emit(model: Model, op: Operation, shapes: Shapes, qualified = false) {
+  if (model.provider === "modal") throw new Unsupported("gRPC");
+  if (model.provider === "acme") throw new Unsupported("ACME JWS");
+  const tc = model.provider === "tencentcloud" ? tencent(model, op) : undefined;
   if (!["OperationMethod", "PaginatedOperationMethod"].includes(op.kind))
     throw new Unsupported("streaming");
-  if (
-    Object.values(model.shapes[op.output]?.members ?? {}).some((v) =>
-      Object.keys(v.traits ?? {}).some((k) => /binaryResponseBody|httpHeader|httpPayload/.test(k)),
-    )
-  )
-    throw new Unsupported("non-JSON response binding");
+  const aws = model.provider === "aws" ? awsJson(model, op) : undefined;
+  const bindings = Object.values(model.shapes[op.output]?.members ?? {}).flatMap((m) =>
+    Object.keys(m.traits ?? {}),
+  );
+  if (bindings.some((k) => k.endsWith("#binaryResponseBody")))
+    throw new Unsupported("binary response");
   const base = (qualified ? model.resource + "_" : "") + op.name;
-  const prefix = pascal(base),
-    fn = snake(base);
+  const raw = snake(base);
+  const fn =
+    raw.length <= 118
+      ? raw
+      : raw.slice(0, 101) + "_" + createHash("sha256").update(base).digest("hex").slice(0, 12);
+  const prefix = pascal(fn);
   if (!/^[A-Z][A-Za-z0-9]*$/.test(prefix)) throw new Unsupported("invalid operation name");
-  const req = request(model, op, prefix, fn);
-  const decoded = decoder(model, op, prefix);
+  const req = aws ? undefined : request(model, op, prefix, fn, shapes);
+  const input = aws ? shapes.resolve(model, op.input) : prefix + "Request";
+  const special =
+    !aws && bindings.some((k) => /#http(?:Header|PrefixHeaders|ResponseCode)$/.test(k))
+      ? response(model, op, shapes, prefix)
+      : undefined;
+  const type =
+    special?.type ?? (aws ? shapes.resolve(model, op.output) : responseType(model, op, shapes));
   const paged = model.provider === "cloudflare" && !!op.pagination;
-  const ret = paged ? "Page<" + decoded.type + ">" : decoded.type;
-  const errors = checks(model, op, prefix);
+  const ret = paged ? "Page<" + type + ">" : type;
+  const errors = checks(model, op, prefix, !special);
+  const empty =
+    type === "UnitObject" ||
+    (model.shapes[op.output]?.type === "structure" &&
+      !Object.keys(model.shapes[op.output]?.members ?? {}).length);
+  const decodePayload = "std.json.decode<" + type + ">(payload)?";
+  const expression =
+    special?.expression ??
+    (empty
+      ? "if payload.is_empty() { std.json.decode<" +
+        type +
+        '>("{}")? } else { ' +
+        decodePayload +
+        " }"
+      : decodePayload);
   const decode = paged
-    ? [
-        "    let value = " + decoded.expression,
-        "    Page { value: move value, info: move result.info }",
-      ]
-    : ["    " + decoded.expression];
+    ? ["    let value = " + expression, "    Page { value: move value, info: move result.info }"]
+    : ["    " + expression];
+  const call = tc
+    ? "tencent_send(client, " +
+      [tc.service, tc.action, tc.version].map(quote).join(", ") +
+      ", req.body, req.headers)"
+    : aws
+      ? "aws_json_send(client, " +
+        [aws.service, aws.target, aws.version].map(quote).join(", ") +
+        ", std.json.encode(input))"
+      : "send_headers(client, " + quote(op.method) + ", req.path, req.body, req.headers)";
   const code = [
-    "/// " + op.method + " " + op.uri,
-    req.code,
-    "",
-    decoded.code,
+    ...(req ? ["/// " + op.method + " " + op.uri, req.code, ""] : []),
+    ...(special ? [special.code, ""] : []),
     errors.error,
     "",
-    "pub fn r#" + fn + "(client: Client, input: " + prefix + "Request) -> " + ret,
-    "    needs { Transport } fails { " + prefix + "Error } {",
-    !req.canFail
-      ? "    let req = prepare_" + fn + "(input)"
-      : "    let req = match (try prepare_" +
-        fn +
-        "(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }",
-    "    let res = match (try send(client, " +
-      quote(op.method) +
-      ", req.path, req.body)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }",
+    "pub fn r#" +
+      fn +
+      "(client: " +
+      (aws ? "AwsClient" : tc ? "TencentClient" : "Client") +
+      ", input: " +
+      input +
+      ") -> " +
+      ret,
+    "    needs { Transport" +
+      (aws || tc ? ", std.sys.Clock" : "") +
+      " } fails { " +
+      prefix +
+      "Error } {",
+    ...(req?.nextLink
+      ? [
+          "    let res = if input." + req.nextLink + " is .Some(link) {",
+          "        match (try page_request(client, link, " +
+            (req.apiVersion ? quote(req.apiVersion) : '""') +
+            ")) { .Ok(v) => v, .Err(e) => fail .Transport(e) }",
+          "    } else {",
+        ]
+      : []),
+    ...(req
+      ? [
+          !req.canFail
+            ? "    let req = prepare_" + fn + "(input)"
+            : "    let req = match (try prepare_" +
+              fn +
+              "(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }",
+        ]
+      : []),
+    (req?.nextLink ? "        " : "    let res = ") +
+      "match (try " +
+      call +
+      ") { .Ok(v) => v, .Err(e) => fail .Transport(e) }",
+    ...(req?.nextLink ? ["    }"] : []),
     "    try {",
     ...[...errors.lines, ...decode].map((line) => "    " + line),
     "    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }",
     "}",
   ].join("\n");
-  return { fn, code, omitted: req.omitted, fallbacks: [...req.fallbacks, ...decoded.fallbacks] };
+  return { fn, code, unmatched: errors.unmatched };
 }

@@ -2,9 +2,10 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { cache, revision } from "./upstream.ts";
+import { join } from "node:path";
+import { cache } from "./upstream.ts";
 import { blood } from "./generate.ts";
+import { nativeSync } from "./native-sync.ts";
 
 const version = "0.0.19";
 const hashes: Record<string, string> = {
@@ -53,20 +54,5 @@ function setupBlood() {
 mkdirSync(cache, { recursive: true });
 setupBlood();
 if (process.argv[2] === "--compiler-only") process.exit(0);
-const repo = resolve(process.env.DISTILLED_REPO ?? join(cache, "distilled.git"));
-const git = (...args: string[]) => execFileSync("git", ["-C", repo, ...args], { stdio: "inherit" });
-if (!process.env.DISTILLED_REPO && !existsSync(repo)) {
-  execFileSync("git", ["init", "--bare", repo]);
-}
-try {
-  execFileSync("git", ["-C", repo, "cat-file", "-e", revision + "^{commit}"], { stdio: "ignore" });
-} catch {
-  if (process.env.DISTILLED_REPO) throw Error("Existing checkout does not contain " + revision);
-  git("fetch", "--depth=1", "--no-tags", "https://github.com/alchemy-run/distilled.git", revision);
-}
 const providers = process.argv.slice(2);
-execFileSync(
-  process.execPath,
-  [join(import.meta.dir, "extract.ts"), repo, ...(providers.length ? providers : ["cloudflare"])],
-  { stdio: "inherit" },
-);
+await nativeSync(providers.length ? providers : ["cloudflare"]);

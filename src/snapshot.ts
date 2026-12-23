@@ -1,12 +1,5 @@
 import { execFileSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { cache, git } from "./upstream.ts";
 
@@ -25,40 +18,57 @@ export async function latest() {
   return version;
 }
 
-export function commit(ref: string) {
+export function commit(ref: string, repo = repository) {
   if (!/^(?:[a-f0-9]{40}|v\d+\.\d+\.\d+(?:-[\w.-]+)?)$/.test(ref))
     throw Error("Expected a release tag or full commit SHA");
-  if (!existsSync(repository) && !process.env.DISTILLED_REPO)
-    execFileSync("git", ["init", "--bare", repository]);
-  const resolveCommit = (id: string) =>
-    git(repository, "rev-parse", "--verify", "--quiet", id + "^{commit}").trim();
+  if (!existsSync(repo) && !process.env.DISTILLED_REPO && repo === repository)
+    execFileSync("git", ["init", "--bare", repo]);
+  const id = ref.startsWith("v") ? "refs/tags/" + ref : ref;
+  const resolveCommit = () => {
+    const sha = git(repo, "rev-parse", "--verify", "--quiet", id + "^{commit}").trim();
+    if (!/^[a-f0-9]{40}$/.test(sha)) throw Error("Invalid git revision " + ref);
+    return sha;
+  };
   try {
-    return resolveCommit(ref);
+    return resolveCommit();
   } catch {
-    if (process.env.DISTILLED_REPO) throw Error("Missing revision in DISTILLED_REPO: " + ref);
-    const target = ref.startsWith("v") ? "refs/tags/" + ref + ":refs/tags/" + ref : ref;
-    git(repository, "fetch", "--no-tags", "--depth=1", remote, target);
-    return resolveCommit(ref);
+    if (process.env.DISTILLED_REPO || repo !== repository)
+      throw Error("Missing revision in DISTILLED_REPO: " + ref);
+    const target = ref.startsWith("v") ? id + ":" + id : ref;
+    git(repo, "fetch", "--no-tags", "--depth=1", remote, target);
+    return resolveCommit();
   }
 }
 
 // Read the generated TS SDKs exactly as shipped in git. Never run upstream
 // installation hooks or converters to produce a compatibility snapshot.
-export async function unpack(repo: string, revision: string, root: string) {
-  const tree = git(repo, "ls-tree", "-r", revision, "packages");
+export async function unpack(
+  repo: string,
+  revision: string,
+  root: string,
+  packages?: readonly string[],
+) {
+  if (packages && (!packages.length || packages.some((name) => !/^[\w-]+$/.test(name))))
+    throw Error("Expected SDK package names");
+  const dirs = packages?.map((name) => "packages/" + name);
+  const tree = git(repo, "ls-tree", "-r", revision, "--", ...(dirs ?? ["packages"]));
   if (/^120000 .*\tpackages\/[^/]+\/(?:src\/|package\.json)/m.test(tree))
     throw Error("Symlink in upstream SDK sources");
   mkdirSync(root, { recursive: true });
-  const archive = Bun.spawn(
-    ["git", "-C", repo, "archive", revision, "packages/*/src/*", "packages/*/package.json"],
-    { stdout: "pipe", stderr: "inherit" },
-  );
-  const extract = Bun.spawn(["tar", "-xf", "-", "-C", root], {
-    stdin: archive.stdout,
-    stderr: "inherit",
-  });
-  if ((await Promise.all([archive.exited, extract.exited])).some(Boolean))
-    throw Error("SDK extraction failed");
+  const paths = (dirs ?? ["packages/*"]).flatMap((dir) => [dir + "/src/*", dir + "/package.json"]);
+  // Avoid piping two child descriptors through Bun. Its test runner can
+  // exhaust the descriptor range needed to forward the archive to tar.
+  const archive = resolve(root, ".sdk-" + crypto.randomUUID() + ".tar");
+  try {
+    const run = async (args: string[]) => {
+      const proc = Bun.spawn(args, { stderr: "inherit", stdout: "ignore" });
+      if (await proc.exited) throw Error("SDK extraction failed in " + args[0]);
+    };
+    await run(["git", "-C", repo, "archive", "--output=" + archive, revision, "--", ...paths]);
+    await run(["tar", "-xf", archive, "-C", root]);
+  } finally {
+    rmSync(archive, { force: true });
+  }
   const modules = join(root, "node_modules/@distilled.cloud");
   mkdirSync(modules, { recursive: true });
   for (const dir of readdirSync(join(root, "packages"))) {
@@ -68,8 +78,4 @@ export async function unpack(repo: string, revision: string, root: string) {
     const pkg = /^@distilled\.cloud\/([\w-]+)$/.exec(name)?.[1];
     if (pkg) symlinkSync("../../packages/" + dir, join(modules, pkg));
   }
-  writeFileSync(
-    join(root, "host.ts"),
-    'import { serve } from "../../../src/bridge.ts"\nawait serve(import.meta.dir)\n',
-  );
 }

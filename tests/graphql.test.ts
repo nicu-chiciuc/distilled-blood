@@ -1,10 +1,12 @@
 import { fixtures } from "./blood.ts";
 import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { blood } from "../src/generate.ts";
+import { join, resolve } from "node:path";
+import { httpPackage } from "../src/native-http.ts";
 import { readEndpoint, readSchema, renderGraphql, writeGraphql } from "../src/graphql.ts";
 import { cache } from "../src/upstream.ts";
+
+const blood = resolve(process.env.BLOOD_BIN ?? join(cache, "blood/blood"));
 
 // The same statement shapes that Distilled's generateGraphQLClient emits.
 const client = `
@@ -18,6 +20,16 @@ const BusySpec: ErrorSpec<Busy> = errorSpec(Busy, "Busy", [{ code: "DENIED", mes
 const globalErrors: ReadonlyArray<ErrorSpec> = [DeniedSpec, BusySpec];
 export type Order = "ASC" | "type";
 export type Color = "RED";
+export type Config = {
+  readonly services: { readonly [key: string]: {
+    readonly labels: Readonly<Record<string, string>>;
+    readonly command?: string | ReadonlyArray<string> | null | undefined;
+    readonly mode?: "fast" | "slow" | undefined;
+    readonly port: string | number;
+    readonly fallback: string | false;
+    readonly [key: string]: unknown;
+  } | null };
+};
 export interface Filter {
   readonly and?: ReadonlyArray<Filter> | null | undefined;
   readonly not?: Filter | null | undefined;
@@ -26,6 +38,7 @@ export interface Filter {
   readonly size?: number | null | undefined;
   readonly secret?: Redacted.Redacted<string> | null | undefined;
   readonly extra?: unknown;
+  readonly config?: Config | null | undefined;
 }
 export interface Response { readonly ok: boolean }
 export interface Widget { readonly id: string }
@@ -43,6 +56,7 @@ export const Api = {
     rootConnection("query", "widgets", Widget, undefined, undefined, globalErrors, { type: "WidgetConnection!" }),
   thing: (): Query<Thing, E> => rootLeaf("query", "thing", false, undefined, undefined, globalErrors, { type: "Thing!" }),
   names: (): Query<ReadonlyArray<string>, E> => rootLeaf("query", "names", true, undefined, undefined, globalErrors, { type: "[String!]" }),
+  color: (): Query<"RED", E> => rootLeaf("query", "color", false, undefined, undefined, globalErrors, { type: "Color!" }),
   send: (args: { readonly ids: ReadonlyArray<string | null> }): Query<boolean, E> =>
     rootLeaf("mutation", "send", false, args, { ids: "[ID]!" }, globalErrors, { type: "Boolean!" }),
   widgetMutation: (args: { readonly order: "ASC" | "type" }): Query<string, E> =>
@@ -94,6 +108,29 @@ test "list items keep nulls and fields without arguments have no parentheses" {
     assert req.document == "mutation Gql($$ids: [ID]!) { send(ids: $$ids) }"
     assert req.variables == "{\\"ids\\":[\\"a\\",null]}"
     assert prepare_widgets("{ edges { node { id } } }")?.document == "query Gql { widgets { edges { node { id } } } }"
+}
+
+test "custom scalars retain typed maps, unions, extensions and enum values" {
+    let labels: Map<str, str> = Map.new()
+    labels.insert("name", "api")
+    let extra: Map<str, std.json.Value> = Map.new()
+    extra.insert("port", .Null)
+    extra.insert("other", .Null)
+    let services: Map<str, Option<ConfigServices>> = Map.new()
+    services.insert("create", .Some(.{
+        labels: move labels, command: .Value(.Value(["start"])), mode: .Some(.fast),
+        port: .Value(80.0), fallback: .False, additional: move extra,
+    }))
+    services.insert("remove", .None)
+    let filter = Filter { r#type: "test", config: .Value(Config { services: move services }) }
+    let req = prepare_widget(.{ id: "x", filter: .Value(move filter) }, "{ id }")?
+    assert req.variables == r#"{"id":"x","filter":{"type":"test","config":{"services":{"create":{"labels":{"name":"api"},"command":["start"],"mode":"fast","port":80,"fallback":false,"other":null},"remove":null}}}}"#
+    provide { Fixture(200, r#"{"data":{"color":"RED"}}"#) } {
+        assert color(api())? is .RED
+    }
+    provide { Fixture(200, r#"{"data":{"color":"BLUE"}}"#) } {
+        assert (try color(api())) is .Err(.Decode)
+    }
 }
 
 test "typed scalars, objects and null results decode" {
@@ -162,10 +199,18 @@ test("reads every root and names around runtime symbols", () => {
     ["widgets", true],
     ["thing", true],
     ["names", false],
+    ["color", false],
     ["send_mutation", false],
     ["widget_mutation", false],
   ]);
-  expect(result.fallbacks).toEqual(["Filter.extra: raw JSON"]);
+  expect(result.fallbacks).toEqual([]);
+  expect(result.dynamicInputs).toEqual(["Filter.extra", "Config.services.*.*"]);
+  expect(result.dynamicOutputs).toEqual([]);
+  expect(result.operations.find((op) => op.name === "color")?.response).toBe("Color");
+  expect(result.operations.find((op) => op.name === "widget")?.response).toBe("T");
+  expect(() =>
+    renderGraphql(readSchema(client.replace("extra?: unknown", "extra?: NewType"))!, "/"),
+  ).toThrow("Filter.extra: unsupported GraphQL input NewType");
   expect(renderGraphql(schema, "/graphql/v2")).toEqual(result);
 });
 
@@ -215,7 +260,7 @@ test.skipIf(!existsSync(blood))(
     temporary.push(dir);
     writeGraphql(dir, renderGraphql(readSchema(client)!, "/graphql/v2"));
     writeFileSync(join(dir, "client_test.blood"), bloodTests);
-    await fixtures(blood, dir, 7);
+    await fixtures(blood, dir, 8);
   },
   120_000,
 );
@@ -229,4 +274,76 @@ test("older root calls without return metadata keep their selection requirements
     true,
   );
   expect(schema.roots.find((r) => r.field === "names")?.composite).toBe(false);
+  const oldResult = renderGraphql(schema, "/");
+  expect(oldResult.operations.find((op) => op.name === "names")?.type).toBeNull();
+  expect(oldResult.operations.find((op) => op.name === "names")?.response).toBe("Vec<str>");
+  const legacyUnion = client
+    .replace("Query<Thing, E>", "Query<Widget | null, E>")
+    .replace(', { type: "Thing!" })', ")");
+  expect(readSchema(legacyUnion)?.roots.find((r) => r.field === "thing")?.composite).toBe(true);
 });
+
+test.skipIf(!existsSync(blood))(
+  "a compiled GraphQL client sends the selected field over native HTTP with an empty PATH",
+  async () => {
+    mkdirSync(cache, { recursive: true });
+    const dir = mkdtempSync(join(cache, "graphql-test-"));
+    temporary.push(dir);
+    writeGraphql(dir, renderGraphql(readSchema(client)!, "/graphql/v2"));
+    expect(existsSync(join(dir, "native_http.c"))).toBe(true);
+    expect(existsSync(join(dir, "json.blood"))).toBe(false);
+    writeFileSync(join(dir, "package.blood"), httpPackage(true));
+    writeFileSync(
+      join(dir, "main.blood"),
+      `namespace sdk
+@derive(std.Json)
+struct Row { id: str }
+pub fn main() -> u8 needs { std.sys.Env } {
+    let .Some(origin) = std.sys.Env.var("TEST_ORIGIN") else { return 1 }
+    provide { LibHttp, NativeHttp } {
+        let client = Client { base_url: origin.clone(), headers: [Header { name: "Project-Access-Token", value: "fixture" }] }
+        let .Ok(row) = (try widget<Row>(client, .{ id: "w" }, "{ id }")) else { return 2 }
+        if row.id != "w" { return 3 }
+    }
+    0
+}
+`,
+    );
+    const build = Bun.spawnSync([blood, "build"], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+    expect(build.exitCode, build.stdout.toString() + build.stderr.toString()).toBe(0);
+    const received: unknown[] = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(req) {
+        received.push(
+          req.method,
+          new URL(req.url).pathname,
+          req.headers.get("project-access-token"),
+          await req.json(),
+        );
+        return Response.json({ data: { widget: { id: "w" } } });
+      },
+    });
+    try {
+      const child = Bun.spawn([join(dir, "sdk")], {
+        cwd: dir,
+        env: { PATH: "", TEST_ORIGIN: server.url.origin },
+      });
+      expect(await child.exited).toBe(0);
+      expect(received).toEqual([
+        "POST",
+        "/graphql/v2",
+        "fixture",
+        {
+          operationName: "Gql",
+          query: "query Gql($id: ID!) { widget(id: $id) { id } }",
+          variables: { id: "w" },
+        },
+      ]);
+    } finally {
+      server.stop(true);
+    }
+  },
+  120_000,
+);

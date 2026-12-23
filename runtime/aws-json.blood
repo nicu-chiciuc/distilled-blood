@@ -1,0 +1,125 @@
+namespace sdk
+
+// Supply the resolved endpoint and signing region for this service. The host
+// has no path or port. Both Host and the wire body are part of the signature.
+pub struct AwsClient {
+    pub host: str,
+    pub signing_region: str,
+    pub access_key_id: str,
+    pub secret_access_key: str,
+    pub session_token: str = "",
+}
+
+@derive(std.Json)
+@std.Json(transparent: true)
+pub struct AwsTimestamp {
+    pub epoch_seconds: f64,
+}
+
+pub struct AwsBlob {
+    pub bytes: Vec<u8>,
+}
+
+impl std.Json for AwsBlob {
+    fn to_json(value: AwsBlob, mut out: [u8], mut at: u64) {
+        std.Json.to_json(std.enc.base64_str(value.bytes, .Standard), mut out, mut at)
+    }
+
+    fn from_json(bytes: [u8], mut at: u64) -> AwsBlob fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+
+    fn absent() -> AwsBlob fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "base64", found: .Missing }
+    }
+
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> AwsBlob fails { std.json.Bad } {
+        let start = at
+        let value: str = std.Json.from_json_at(bytes, mut at, depth)?
+        let decoded = try { std.enc.base64_decode_vec(std.bytes.of_str(value), .Standard)? } catch {
+            std.Malformed { .. } => fail std.json.Bad { at: start, expected: "base64", found: .Str }
+        }
+        AwsBlob { bytes: move decoded }
+    }
+}
+
+priv fn aws_label(value: str) -> bool {
+    if value.is_empty() || value.len() > 63 || value.starts_with("-") || value.ends_with("-") { return false }
+    for b in std.bytes.of_str(value) {
+        if !((b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 45) { return false }
+    }
+    true
+}
+
+priv fn aws_host(value: str) -> bool {
+    if value.len() > 253 || !(value.ends_with(".amazonaws.com") || value.ends_with(".amazonaws.com.cn")
+        || value.ends_with(".api.aws")) { return false }
+    for label in value.split(".") {
+        if !aws_label(label) { return false }
+    }
+    true
+}
+
+priv fn aws_token(value: str, punctuation: str) -> bool {
+    let allowed = std.bytes.of_str(punctuation)
+    for b in std.bytes.of_str(value) {
+        if !((b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57)
+            || allowed.contains(b)) { return false }
+    }
+    true
+}
+
+priv fn aws_sha256(text: str) -> str {
+    std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(text)))
+}
+
+priv fn aws_json_signed(client: AwsClient, service_name: str, target: str, version: str, body: str, now: std.time.Timestamp)
+    -> Client fails { TransportError } {
+    if !aws_host(client.host) || !aws_label(client.signing_region) || !aws_label(service_name)
+        || client.access_key_id.is_empty() || !aws_token(client.access_key_id, "")
+        || client.secret_access_key.is_empty() || !aws_token(client.session_token, "+/=-_")
+        || target.is_empty() || !aws_token(target, "._") || (version != "1.0" && version != "1.1") {
+        fail .InvalidRequest
+    }
+
+    let utc = std.time.format_rfc3339(now)
+    let basic = utc[..19].clone().replace("-", "").replace(":", "")
+    let stamp = "${basic}Z"
+    let date = stamp[..8].clone()
+    let content = "application/x-amz-json-$version"
+    let headers: Vec<Header> = [
+        Header { name: "Content-Type", value: content.clone() },
+        Header { name: "X-Amz-Date", value: stamp.clone() },
+        Header { name: "X-Amz-Target", value: target.clone() },
+    ]
+
+    // Canonical headers are lowercased, sorted and terminated by a newline.
+    let canonical = "POST\n/\n\ncontent-type:$content\nhost:${client.host}\nx-amz-date:$stamp\n"
+    let signed = "content-type;host;x-amz-date;"
+    if !client.session_token.is_empty() {
+        headers.push(Header { name: "X-Amz-Security-Token", value: client.session_token.clone() })
+        canonical.push("x-amz-security-token:${client.session_token}\n")
+        signed.push("x-amz-security-token;")
+    }
+    signed.push("x-amz-target")
+    canonical.push("x-amz-target:$target\n\n$signed\n${aws_sha256(body)}")
+    let scope = "$date/${client.signing_region}/$service_name/aws4_request"
+    let signable = "AWS4-HMAC-SHA256\n$stamp\n$scope\n${aws_sha256(canonical)}"
+
+    let date_key = std.crypto.hmac_sha256(std.bytes.of_str("AWS4${client.secret_access_key}"), std.bytes.of_str(date))
+    let region_key = std.crypto.hmac_sha256(date_key, std.bytes.of_str(client.signing_region))
+    let service_key = std.crypto.hmac_sha256(region_key, std.bytes.of_str(service_name))
+    let signing_key = std.crypto.hmac_sha256(service_key, std.bytes.of_str("aws4_request"))
+    let signature = std.enc.hex_32(std.crypto.hmac_sha256(signing_key, std.bytes.of_str(signable)))
+    Client {
+        base_url: "https://${client.host}",
+        authorization: "AWS4-HMAC-SHA256 Credential=${client.access_key_id}/$scope, SignedHeaders=$signed, Signature=$signature",
+        headers: move headers,
+    }
+}
+
+pub fn aws_json_send(client: AwsClient, service_name: str, target: str, version: str, body: str) -> Response
+    needs { Transport, std.sys.Clock } fails { TransportError } {
+    let http = aws_json_signed(client, service_name, target, version, body, std.sys.Clock.wall())?
+    send(http, "POST", "/", body)?
+}

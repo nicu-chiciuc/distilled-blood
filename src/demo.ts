@@ -26,7 +26,7 @@ if (process.argv.includes("--live")) {
     throw Error("Provide CLOUDFLARE_API_TOKEN or use --wrangler with an existing Wrangler login");
   const res = Bun.spawnSync([join(cwd, "sdk")], {
     cwd,
-    env: { PATH: "/usr/bin:/bin", CLOUDFLARE_API_TOKEN: token },
+    env: { PATH: "/nonexistent", CLOUDFLARE_API_TOKEN: token },
     stdout: "inherit",
     stderr: "ignore",
   });

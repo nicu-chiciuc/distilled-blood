@@ -1,0 +1,206 @@
+namespace sdk
+
+/// Shared failures retain the wire status and numeric API code on the
+/// operation error. Do not attach raw headers, server messages or body data.
+@derive(Copy)
+pub enum ServiceError {
+    Unauthorized, Forbidden, TooManyRequests, InvalidRoute,
+    BadRequest, NotFound, Conflict, UnprocessableEntity, Locked,
+    InternalServerError, BadGateway, ServiceUnavailable, GatewayTimeout,
+}
+
+// Explicit operation matchers take priority. A Cloudflare error can arrive
+// with HTTP 200, so global code mappings precede the HTTP defaults.
+priv fn fault_service(status: u64, code: i64, cloudflare: bool, api_errors: bool) -> Option<ServiceError> {
+    if cloudflare {
+        if code == 971 { return .Some(.TooManyRequests) }
+        if code == 6003 || code == 9103 || code == 9106 || code == 9109 || code == 10000 {
+            return .Some(.Unauthorized)
+        }
+        if code == 10001 { return .Some(.Forbidden) }
+        if code == 7003 { return .Some(.InvalidRoute) }
+        // Code 1000 covers several unrelated API failures.
+        if code == 1000 { return .None }
+    }
+    if api_errors {
+        match status {
+            400 => return .Some(.BadRequest),
+            403 => return .Some(.Forbidden),
+            404 => return .Some(.NotFound),
+            409 => return .Some(.Conflict),
+            422 => return .Some(.UnprocessableEntity),
+            423 => return .Some(.Locked),
+            _ => {},
+        }
+    }
+    match status {
+        401 => .Some(.Unauthorized),
+        429 => .Some(.TooManyRequests),
+        502 => .Some(.BadGateway),
+        503 => .Some(.ServiceUnavailable),
+        408 => .Some(.GatewayTimeout),
+        504 => .Some(.GatewayTimeout),
+        _ => if status >= 500 { .Some(.InternalServerError) } else { .None },
+    }
+}
+
+// Distilled body matchers use JSON pointers. Decode escapes *after* splitting
+// the path. An array index "01" is invalid, an object key "01" is literal.
+priv fn fault_at(body: std.json.Value, pointer: str) -> Option<view std.json.Value> from { body } {
+    if pointer.is_empty() { return .Some(body) }
+    let here: view std.json.Value = body
+    for part in pointer[1..].clone().split("/") {
+        let key = part.replace("~1", "/").replace("~0", "~")
+        if here.is_array() {
+            let index = std.num.parse_u64(key) ?? return .None
+            if std.json.encode(index) != key { return .None }
+            here = here.at_view(index) ?? return .None
+        } else {
+            here = here.get_view(key) ?? return .None
+        }
+    }
+    .Some(here)
+}
+
+priv fn fault_code(body: std.json.Value, pointer: str) -> i64 {
+    let .Some(v) = fault_at(body, pointer) else { return 0 }
+    v.as_i64() ?? 0
+}
+
+priv fn fault_text(body: std.json.Value, paths: Vec<str>) -> Option<str> {
+    for path in paths {
+        if fault_at(body, path) is .Some(v) {
+            if v.as_str() is .Some(text) { return .Some(text) }
+        }
+    }
+    .None
+}
+
+priv fn fault_matches(value: Option<str>, expected: str, includes: bool) -> bool {
+    let .Some(text) = value else { return false }
+    if includes { text.contains(expected) } else { text == expected }
+}
+
+priv fn fault_bool(body: std.json.Value, pointer: str, expected: bool) -> bool {
+    let .Some(v) = fault_at(body, pointer) else { return false }
+    let .Some(b) = v.as_bool() else { return false }
+    b == expected
+}
+
+priv fn fault_envelope_list(body: std.json.Value) -> bool {
+    let .Some(errors) = body.get_view("errors") else { return false }
+    errors.is_array()
+}
+
+priv fn fault_reported(body: std.json.Value) -> bool {
+    let path = if fault_envelope_list(body) { "/errors/0" } else { "/error" }
+    let .Some(error) = fault_at(body, path) else { return false }
+    error.is_object()
+}
+
+// AWS JSON accepts both the full shape ID and its local name. Repeated
+// headers may have been joined by a proxy. Only the first error counts.
+priv fn fault_aws_code(res: Response) -> str fails { std.json.Bad } {
+    let body = if res.body.is_empty() { std.json.Value.Null } else { std.json.Value.parse(res.body)? }
+    let raw = response_header(res, "x-amzn-errortype")
+        ?? response_header(res, "x-amz-errortype")
+        ?? fault_text(body, ["/__type", "/code"])
+        ?? return ""
+    let first = raw[..(raw.find(",") ?? raw.len())].trim()
+    let code = first[..(first.find(":") ?? first.len())]
+    let hash = code.find("#") ?? return code.clone()
+    code[hash + 1..].clone()
+}
+
+// Tencent Cloud reports failures inside a 2xx envelope. Distilled classifies
+// the first component of the error code, never a substring of the message.
+@derive(Copy)
+pub enum TencentError {
+    ActionOffline, AuthFailure, DryRunOperation, FailedOperation,
+    InternalError, InvalidAction, InvalidParameter, InvalidParameterValue,
+    InvalidRequest, IpInBlacklist, IpNotInWhitelist, LimitExceeded,
+    MissingParameter, NoSuchProduct, NoSuchVersion, RequestLimitExceeded,
+    RequestSizeLimitExceeded, ResourceInUse, ResourceInsufficient, ResourceNotFound,
+    ResourceUnavailable, ResponseSizeLimitExceeded, UnauthorizedOperation, UnknownParameter,
+    UnsupportedOperation, UnsupportedProtocol, UnsupportedRegion, ServiceUnavailable,
+    Unknown,
+}
+
+priv fn fault_tencent_error(text: str) -> Option<TencentError> {
+    let response = std.json.Cursor.new(text).field("Response") ?? return .None
+    let problem = response.field("Error") ?? return .None
+    let kind = problem.kind() ?? return .None
+    if kind != .Object { return .None }
+    let code = problem.str_or("Code", "") ?? return .Some(.Unknown)
+    let name = code[..(code.find(".") ?? code.len())]
+    .Some(match name {
+        "ActionOffline" => .ActionOffline,
+        "AuthFailure" => .AuthFailure,
+        "DryRunOperation" => .DryRunOperation,
+        "FailedOperation" => .FailedOperation,
+        "InternalError" => .InternalError,
+        "InvalidAction" => .InvalidAction,
+        "InvalidParameter" => .InvalidParameter,
+        "InvalidParameterValue" => .InvalidParameterValue,
+        "InvalidRequest" => .InvalidRequest,
+        "IpInBlacklist" => .IpInBlacklist,
+        "IpNotInWhitelist" => .IpNotInWhitelist,
+        "LimitExceeded" => .LimitExceeded,
+        "MissingParameter" => .MissingParameter,
+        "NoSuchProduct" => .NoSuchProduct,
+        "NoSuchVersion" => .NoSuchVersion,
+        "RequestLimitExceeded" => .RequestLimitExceeded,
+        "RequestSizeLimitExceeded" => .RequestSizeLimitExceeded,
+        "ResourceInUse" => .ResourceInUse,
+        "ResourceInsufficient" => .ResourceInsufficient,
+        "ResourceNotFound" => .ResourceNotFound,
+        "ResourceUnavailable" => .ResourceUnavailable,
+        "ResponseSizeLimitExceeded" => .ResponseSizeLimitExceeded,
+        "UnauthorizedOperation" => .UnauthorizedOperation,
+        "UnknownParameter" => .UnknownParameter,
+        "UnsupportedOperation" => .UnsupportedOperation,
+        "UnsupportedProtocol" => .UnsupportedProtocol,
+        "UnsupportedRegion" => .UnsupportedRegion,
+        "ServiceUnavailable" => .ServiceUnavailable,
+        _ => .Unknown,
+    })
+}
+
+priv fn fault_tencent_payload(text: str) -> str fails { std.json.Bad } {
+    let response = std.json.Cursor.new(text).field("Response")?
+    if response.kind()? != .Object { fail std.json.Bad { at: 0, expected: "Response object", found: .Other } }
+    std.bytes.to_str(response.raw()?) ?? fail std.json.Bad { at: 0, expected: "JSON text", found: .Other }
+}
+
+priv fn fault_zerossl(text: str) -> bool {
+    let success = std.json.Cursor.new(text).field("success") ?? return false
+    let n = success.as_i64() ?? 1
+    n == 0 || !(success.as_bool() ?? true)
+}
+
+// Distilled uses JavaScript RegExp without flags. A single .* can span any
+// number of characters within one line. Anchors still apply to the full text.
+priv fn fault_pattern(value: Option<str>, first: str, last: str, wildcard: bool, start: bool, end: bool) -> bool {
+    let .Some(text) = value else { return false }
+    if !wildcard {
+        if start && end { return text == first }
+        if start { return text.starts_with(first) }
+        if end { return text.ends_with(first) }
+        return text.contains(first)
+    }
+    let lines = text.replace("\r", "\n").replace("\u{2028}", "\n").replace("\u{2029}", "\n")
+    let offset = 0u64
+    for line in lines.split_views("\n") {
+        let top = offset == 0
+        offset += line.len() + 1
+        if start && !top { break }
+        if end && offset <= lines.len() { continue }
+        let i = line.find(first) ?? continue
+        if start && i != 0 { continue }
+        let rest = line[i + first.len()..]
+        if end {
+            if rest.ends_with(last) { return true }
+        } else if rest.contains(last) { return true }
+    }
+    false
+}

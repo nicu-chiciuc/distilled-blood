@@ -9,7 +9,14 @@ test "fixtures preserve HTTP errors as responses" {
         let r = send(Client { base_url: "https://example.org" }, "GET", "/test", "")?
         assert r.status == 404
         assert r.body == "missing\n"
+        assert response_header(r, "X-Thing") is .None
     }
+    let raw = "HTTP/1.1 103 Early Hints\r\nX-Code: ignore\r\n\r\nHTTP/2 409\r\nX-Code: a:b\r\nx-code: c\r\n\r\nX-Trailer: ignore\r\n"
+    let headers = parse_response_headers(raw)?
+    let r = Response { status: 409, body: "", headers: move headers }
+    assert r.headers.len() == 2
+    assert response_header(r, "X-CODE") == .Some("a:b")
+    assert r.headers[1].value == "c"
 }
 
 test "only loopback allows plain HTTP" {
@@ -36,20 +43,39 @@ test "reject traversal, unsafe methods and header injection" {
     }
 }
 
-test "curl config keeps query and data literal, with one directive per physical line" {
-    let client = Client { base_url: "https://example.org/v4/", authorization: "Bearer demo" }
-    let cfg = config_text(client, "POST", "/x?text=%2F&limit=1", "@test\"\nurl=\\")?
-    assert cfg.starts_with("url = \"https://example.org/v4/x?text=%2F&limit=1\"\n")
-    assert cfg.contains("header = \"Authorization: Bearer demo\"\n")
-    assert cfg.ends_with("data-raw = \"@test\\\"\\nurl=\\\\\"\n")
+test "custom request headers override defaults only once" {
+    let client = Client {
+        base_url: "https://example.org", authorization: "Bearer demo",
+        headers: [
+            Header { name: "Content-Type", value: "application/x-amz-json-1.0" },
+            Header { name: "ACCEPT", value: "application/problem+json" },
+            Header { name: "X-Amz-Target", value: "DynamoDB_20120810.ListTables" },
+            Header { name: "X-Empty", value: "" }
+        ]
+    }
+    let lines = request_headers(client, "POST", true)
+    assert lines.len() == 5
+    assert lines.contains("Content-Type: application/x-amz-json-1.0")
+    assert lines.contains("ACCEPT: application/problem+json")
+    assert lines.contains("X-Amz-Target: DynamoDB_20120810.ListTables")
+    assert lines.contains("X-Empty;")
+    assert lines.contains("Authorization: Bearer demo")
 }
 
-test "response separates only the final three status digits" {
-    let r = response("msg123\n429")?
-    assert r.status == 429
-    assert r.body == "msg123\n"
-    assert response("204")?.body == ""
-    for malformed in ["", "99", "abc", "000", "600", "☁️30"] {
-        assert (try response(malformed)) is .Err(.InvalidResponse)
+test "deny control headers, duplicates and non-printable field values" {
+    provide { Fixture(204, "") } {
+        let client = Client {
+            base_url: "https://example.org",
+            headers: [Header { name: "X-Trace", value: "a" }]
+        }
+        for name in ["", "Host", "Content-LENGTH", "authorization", "Transfer-Encoding", "pRoXy-Authorization", "Connection", "a b", "foo:", "X-Trace", "x-trace"] {
+            let extra: Vec<Header> = [Header { name: name.clone(), value: "b" }]
+            assert (try send_headers(client, "GET", "/", "", extra)) is .Err(.InvalidRequest)
+        }
+        let injected: Vec<Header> = [Header { name: "X-Test", value: "ok\r\nInjected: bad" }]
+        assert (try send_headers(client, "GET", "/", "", injected)) is .Err(.InvalidRequest)
+        let valid: Vec<Header> = [Header { name: "X-Meta-2", value: "a=b; c" }]
+        assert send_headers(client, "GET", "/", "", valid)?.status == 204
+        assert client.headers.len() == 1
     }
 }

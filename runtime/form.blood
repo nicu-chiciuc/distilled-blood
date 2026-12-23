@@ -1,0 +1,160 @@
+namespace sdk
+
+// URLSearchParams uses application/x-www-form-urlencoded escaping. A literal
+// plus is encoded before spaces become '+', and the safe set includes '*'.
+priv fn form_escape(s: str) -> str {
+    escape(s).replace("%20", "+").replace("%2A", "*").replace("~", "%7E")
+}
+
+// Both codecs use shortest round-tripping digits, but Blood switches to
+// exponent notation sooner than JavaScript's String(number).
+priv fn form_number(raw: str) -> str {
+    if raw == "-0.0" || raw == "-0" { return "0" }
+    let parts = raw.split_once("e") ?? return url_number(raw)
+    let small = parts.after.starts_with("-")
+    let exponent = parts.after.replace("+", "").replace("-", "")
+    let power = std.text.parse_u64(exponent) ?? return raw.clone()
+    if (small && power > 6) || (!small && power > 20) { return raw.clone() }
+    let result = if parts.before.starts_with("-") { "-" } else { "" }
+    let digits = parts.before.replace(".", "").replace("-", "")
+    if small && power != 0 {
+        result.push("0.")
+        for _ in 1..power { result.push("0") }
+        result.push(digits)
+    } else {
+        let width = power + 1
+        if digits.len() > width {
+            result.push(std.bytes.to_str(digits[0..width]) ?? return raw.clone())
+            result.push(".")
+            result.push(std.bytes.to_str(digits[width..digits.len()]) ?? return raw.clone())
+        } else {
+            result.push(digits)
+            for _ in digits.len()..width { result.push("0") }
+        }
+    }
+    result
+}
+
+priv fn form_text(value: std.json.Cursor) -> str fails { std.json.Bad } {
+    match value.kind()? {
+        .Str => value.as_str()?,
+        .Bool => if value.as_bool()? { "true" } else { "false" },
+        .Number => {
+            let raw = std.bytes.to_str(value.raw()?) ?? fail std.json.Bad { at: value.offset(), expected: "number", found: .Other }
+            form_number(raw)
+        }
+        // Distilled applies String(item) to arrays within arrays. Preserve
+        // empty slots for nulls and the comma separator at every level.
+        .Array => {
+            let parts: Vec<str> = []
+            let items = value.clone()
+            loop {
+                let .Some(item) = items.next_elem()? else { break }
+                parts.push(form_text(item)?)
+            }
+            std.text.join(parts, ",")
+        }
+        .Null => "",
+        .Object => "[object Object]",
+    }
+}
+
+// Work on the wire representation produced by the generated typed codecs.
+// Traversing the cursor preserves member order, wire aliases and integer text.
+priv fn form_pairs(mut out: str, key: str, value: std.json.Cursor, indexed: bool) fails { std.json.Bad } {
+    let kind = value.kind()?
+    if kind is .Null { return }
+    if kind is .Object {
+        let fields = value.clone()
+        loop {
+            let .Some(field) = fields.next_field()? else { return }
+            let name = field.key_str()?
+            let child = if key.is_empty() { name.clone() } else { "${key}[${name}]" }
+            form_pairs(mut out, child, field.value, false)?
+        }
+    }
+    if kind is .Array && !indexed {
+        let index: u64 = 0
+        let items = value.clone()
+        loop {
+            let .Some(item) = items.next_elem()? else { return }
+            let child = if key.is_empty() { "$index" } else { "${key}[${index}]" }
+            form_pairs(mut out, child, item, !key.is_empty())?
+            index += 1
+        }
+    }
+    form_pair(mut out, key, form_text(value)?)
+}
+
+priv fn form_pair(mut out: str, key: str, text: str) {
+    if !out.is_empty() { out.push("&") }
+    out.push(form_escape(key))
+    out.push("=")
+    out.push(form_escape(text))
+}
+
+// Distilled's default appendQuery repeats an array key and joins nested
+// object names with dots. QueryParams spreads the outer object into
+// independent query members and omits its null members.
+priv fn dotted_pairs(mut out: str, key: str, value: std.json.Cursor, spread: bool) fails { std.json.Bad } {
+    let kind = value.kind()?
+    if kind is .Object {
+        let fields = value.clone()
+        loop {
+            let .Some(field) = fields.next_field()? else { return }
+            if spread && (field.value.kind()? is .Null) { continue }
+            let name = field.key_str()?
+            let child = if spread { name.clone() } else { "${key}.${name}" }
+            dotted_pairs(mut out, child, field.value, false)?
+        }
+    }
+    if kind is .Array {
+        let items = value.clone()
+        loop {
+            let .Some(item) = items.next_elem()? else { return }
+            dotted_pairs(mut out, key, item, false)?
+        }
+    }
+    let text = if kind is .Null { "null" } else { form_text(value)? }
+    form_pair(mut out, key, text)
+}
+
+priv fn form_encoded(json: str, key: str, dotted: bool) -> str fails { TransportError } {
+    let cursor = std.json.Cursor.new(json)
+    let result = ""
+    try {
+        let kind = cursor.kind()?
+        if dotted {
+            if key.is_empty() && !(kind is .Object) { fail .InvalidRequest }
+            dotted_pairs(mut result, key, cursor, key.is_empty())?
+        } else {
+            if key.is_empty() && !(kind is .Object) && !(kind is .Array) { fail .InvalidRequest }
+            form_pairs(mut result, key, cursor, false)?
+        }
+        cursor.skip_value()?
+        if !cursor.at_end() { fail .InvalidRequest }
+    } catch {
+        std.json.Bad { .. } => fail .InvalidRequest,
+        _ => ?
+    }
+    result
+}
+
+priv fn form_body(body: str) -> str fails { TransportError } {
+    form_encoded(body, "", false)?
+}
+
+priv fn form_query(mut path: str, key: str, json: str) fails { TransportError } {
+    if key.is_empty() { fail .InvalidRequest }
+    append_pairs(mut path, form_encoded(json, key, false)?)
+}
+
+priv fn dotted_query(mut path: str, key: str, json: str) fails { TransportError } {
+    append_pairs(mut path, form_encoded(json, key, true)?)
+}
+
+priv fn append_pairs(mut path: str, pairs: str) {
+    if pairs.is_empty() { return }
+    if path.contains("?") { path.push("&") } else { path.push("?") }
+    path.push(pairs)
+}

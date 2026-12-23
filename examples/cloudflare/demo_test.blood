@@ -13,7 +13,7 @@ test "path labels and query values are escaped independently" {
 }
 
 test "POST body contains only body members and preserves wire names" {
-    let req = prepare_create_bucket(.{account_id: "acct", name: "demo", location_hint: .Some("weur")})?
+    let req = prepare_create_bucket(.{account_id: "acct", name: "demo", location_hint: .Some(.Weur)})?
     assert req.path == "/accounts/acct/r2/buckets"
     let json = std.json.Value.parse(req.body)?
     assert json.len() == 2
@@ -26,7 +26,8 @@ test "Cloudflare list envelope preserves pagination information" {
         let page = list_accounts(fixture_client(), .{})?
         assert page.value.len() == 1
         assert page.value[0].id == "a"
-        assert (page.info.get("page")?.as_u64() ?? 0) == 3
+        let .Some(info) = page.info else { assert false; return }
+        assert (info.page ?? 0) == 3
     }
 }
 
@@ -34,7 +35,8 @@ test "R2 nested items and cursors" {
     provide { Fixture(200, "{\"success\":true,\"result\":{\"buckets\":[{\"name\":\"media\"}]},\"result_info\":{\"cursor\":\"next\"}}") } {
         let page = list_buckets(fixture_client(), .{account_id: "a"})?
         assert (page.value.buckets[0].name ?? "") == "media"
-        assert (page.info.get("cursor")?.as_str() ?? "") == "next"
+        let .Some(info) = page.info else { assert false; return }
+        assert (info.cursor ?? "") == "next"
     }
 }
 
@@ -48,8 +50,8 @@ test "HTTP failures and unsuccessful envelopes map the same declared code" {
 }
 
 test "unknown code, bad JSON and missing required fields remain distinct" {
-    provide { Fixture(403, "{\"success\":false,\"errors\":[{\"code\":9109}]}") } {
-        assert (try list_accounts(fixture_client(), .{})) is .Err(.Http(403,9109))
+    provide { Fixture(418, "{\"success\":false,\"errors\":[{\"code\":999999}]}") } {
+        assert (try list_accounts(fixture_client(), .{})) is .Err(.Http(418,999999))
     }
     for response in ["bad", "{\"success\":true,\"result\":[{\"id\":\"a\"}]}"] {
         provide { Fixture(200, response.clone()) } {

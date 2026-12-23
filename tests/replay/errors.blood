@@ -1,0 +1,29 @@
+namespace replay
+
+fn label(kind: cloudflare.Kind) -> str {
+    match kind {
+        .Forbidden => "Forbidden", .Unauthorized => "Unauthorized",
+        .TooManyRequests => "TooManyRequests", .InvalidRoute => "InvalidRoute",
+        .InternalServerError => "InternalServerError", .BadGateway => "BadGateway",
+        .ServiceUnavailable => "ServiceUnavailable", .GatewayTimeout => "GatewayTimeout",
+        .BadRequest => "BadRequest", .NotFound => "NotFound", .Conflict => "Conflict",
+        .UnprocessableEntity => "UnprocessableEntity", .Locked => "Locked",
+        .Unknown => "UnknownCloudflareError", .Declared(name) => name.clone(),
+    }
+}
+
+// Disable retries on both SDKs so each response is classified exactly once.
+fn failure(move reply: Reply) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    provide { sdk.Fixture(reply.status, move reply.body), cloudflare.Bearer(sdk.Redacted.new("fixture")), sdk.Once, std.sys.Clock.Fixed } {
+        try {
+            let _ = cloudflare.zones.list_zones(.{})?
+            return 3
+        } catch {
+            cloudflare.Service.Api(e) => {
+                std.sys.Stdio.write_out("${label(e.kind)} ${e.retryable}\n")?
+            },
+            _ => return 4
+        }
+    }
+    0
+}

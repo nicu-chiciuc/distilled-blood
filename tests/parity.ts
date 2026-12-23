@@ -1,4 +1,6 @@
 // Offline comparison. Only import the audited snapshot, never a candidate release.
+import { buildBaseline } from "./baseline.ts";
+import { compareErrors } from "./errors.ts";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -45,6 +47,8 @@ try {
   const { listZones } = await import(join(root, "services/zones.ts"));
   const credentials = auth.fromApiToken({ apiToken: Redacted.make("fixture") });
 
+  const baseline = process.argv.includes("--baseline") ? buildBaseline(dir) : undefined;
+  await compareErrors(root, bin, baseline);
   const traces = paginationSuite(ref);
   // The original tests sometimes only assert the total count. Also compare
   // the entire ordered request sequence and every decoded name to TypeScript.

@@ -35,6 +35,32 @@ pub struct Failure {
     pub retryable: bool,
 }
 
+// Match the ASCII word boundaries in Cloudflare's global message rules.
+priv fn word_byte(b: u8) -> bool { std.text.is_ascii_alnum(b) || b == 95 }
+
+priv fn phrase(text: str, needle: str) -> bool {
+    let bytes = std.bytes.of_str(text)
+    let at = 0u64
+    while at < bytes.len() {
+        let start = std.bytes.find(bytes, at, bytes.len(), std.bytes.of_str(needle))
+        if start == bytes.len() { break }
+        let end = start + needle.len()
+        if (start == 0 || !word_byte(bytes[start - 1])) &&
+            (end == bytes.len() || !word_byte(bytes[end])) { return true }
+        at = start + 1
+    }
+    false
+}
+
+priv fn throttled(text: str) -> bool {
+    if !text.contains("limit") && !text.contains("throttl") { return false }
+    for term in ["rate limit", "rate limited", "rate limiting", "ratelimit", "ratelimited",
+        "ratelimiting", "throttled your request", "throttling your request"] {
+        if phrase(text, term) { return true }
+    }
+    false
+}
+
 priv fn classify(status: u64, code: i64, text: str) -> Kind {
     match code {
         971 => return .TooManyRequests,
@@ -42,12 +68,13 @@ priv fn classify(status: u64, code: i64, text: str) -> Kind {
         10001 => return .Forbidden,
         7003 => return .InvalidRoute,
         1000 => {
-            if text.contains("timeout") { return .GatewayTimeout }
+            if phrase(text, "timeout") { return .GatewayTimeout }
             if text.contains("internal error") || text.contains("internal server error") { return .InternalServerError }
             return .Unknown
         },
         _ => {},
     }
+    if throttled(text) { return .TooManyRequests }
     match status {
         400 => .BadRequest, 401 => .Unauthorized, 403 => .Forbidden, 404 => .NotFound,
         409 => .Conflict, 422 => .UnprocessableEntity, 423 => .Locked,
@@ -60,9 +87,12 @@ priv fn classify(status: u64, code: i64, text: str) -> Kind {
 priv fn problem(res: sdk.Response, rules: Vec<Rule>) -> Failure {
     let body = std.json.Value.parse(res.body) ?? .Null
     let errors = body.get("errors") ?? .Null
-    let error = errors.at(0) ?? (body.get("error") ?? .Null)
+    let error = if errors.is_array() { errors.at(0) ?? .Null } else { body.get("error") ?? .Null }
     let code = (error.get("code") ?? .Null).as_i64() ?? 0
-    let message = (error.get("message") ?? .Null).as_str() ?? ((body.get("message") ?? .Null).as_str() ?? "")
+    // Never classify a JSON envelope by searching unrelated response fields.
+    let fallback = if body.is_object() || body.is_array() { "" } else { res.body.clone() }
+    let top = (body.get("message") ?? .Null).as_str() ?? fallback
+    let message = (error.get("message") ?? .Null).as_str() ?? top
     let text = std.text.ascii_lower_str(message)
     let kind = classify(res.status, code, text)
     // A declared failure takes precedence over a generic status-based retry.
@@ -75,7 +105,7 @@ priv fn problem(res: sdk.Response, rules: Vec<Rule>) -> Failure {
     let transient = text.contains("authentication error") || text.contains("unable to authenticate request") ||
         (code == 10001 && text.contains("internal error"))
     let retryable = transient || match kind {
-        .TooManyRequests | .GatewayTimeout | .BadGateway | .ServiceUnavailable | .InternalServerError => true,
+        .Locked | .TooManyRequests | .GatewayTimeout | .BadGateway | .ServiceUnavailable | .InternalServerError => true,
         _ => false,
     }
     Failure { kind, status: res.status, code, message: sdk.Redacted.new(move message), retryable }

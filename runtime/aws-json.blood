@@ -73,36 +73,69 @@ priv fn aws_sha256(text: str) -> str {
     std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(text)))
 }
 
-priv fn aws_json_signed(client: AwsClient, service_name: str, target: str, version: str, body: str, now: std.time.Timestamp)
+// AWS canonicalizes the encoded key and then the encoded value. Keep
+// repeated keys. Form-style encoding would turn a space into '+'.
+priv fn aws_query(query: str) -> str fails { TransportError } {
+    let pairs: Vec<std.url.Param> = []
+    let at: u64 = 0
+    while at < query.len() {
+        let p = try { std.url.next_param(query, mut at)? } catch { _ => fail .InvalidRequest }
+        if p.key.is_empty() { fail .InvalidRequest }
+        pairs.push(std.url.Param { key: escape(p.key), value: escape(p.value) })
+    }
+    pairs.sort_by(|a, b| {
+        if a.key == b.key { std.text.cmp(a.value, b.value) } else { std.text.cmp(a.key, b.key) }
+    })
+    let out = ""
+    for p in pairs {
+        if !out.is_empty() { out.push("&") }
+        out.push("${p.key}=${p.value}")
+    }
+    out
+}
+
+// Header-based SigV4 for non-S3 JSON protocols. The same method, encoded
+// request target and serialized body go to both the signer and the transport.
+priv fn aws_signed(client: AwsClient, service_name: str, method: str, path: str,
+    body: str, extra: Vec<Header>, content: str, target: str, now: std.time.Timestamp)
     -> Client fails { TransportError } {
     if !aws_host(client.host) || !aws_label(client.signing_region) || !aws_label(service_name)
         || client.access_key_id.is_empty() || !aws_token(client.access_key_id, "")
-        || client.secret_access_key.is_empty() || !aws_token(client.session_token, "+/=-_")
-        || target.is_empty() || !aws_token(target, "._") || (version != "1.0" && version != "1.1") {
+        || client.secret_access_key.is_empty() || !aws_token(client.session_token, "+/=-_") {
         fail .InvalidRequest
     }
-
     let utc = std.time.format_rfc3339(now)
     let basic = utc[..19].clone().replace("-", "").replace(":", "")
     let stamp = "${basic}Z"
     let date = stamp[..8].clone()
-    let content = "application/x-amz-json-$version"
-    let headers: Vec<Header> = [
-        Header { name: "Content-Type", value: content.clone() },
-        Header { name: "X-Amz-Date", value: stamp.clone() },
-        Header { name: "X-Amz-Target", value: target.clone() },
-    ]
-
-    // Canonical headers are lowercased, sorted and terminated by a newline.
-    let canonical = "POST\n/\n\ncontent-type:$content\nhost:${client.host}\nx-amz-date:$stamp\n"
-    let signed = "content-type;host;x-amz-date;"
+    let headers = extra.clone()
+    if !content.is_empty() { headers.push(Header { name: "Content-Type", value: content.clone() }) }
+    headers.push(Header { name: "X-Amz-Date", value: stamp.clone() })
+    if !target.is_empty() { headers.push(Header { name: "X-Amz-Target", value: target.clone() }) }
     if !client.session_token.is_empty() {
         headers.push(Header { name: "X-Amz-Security-Token", value: client.session_token.clone() })
-        canonical.push("x-amz-security-token:${client.session_token}\n")
-        signed.push("x-amz-security-token;")
     }
-    signed.push("x-amz-target")
-    canonical.push("x-amz-target:$target\n\n$signed\n${aws_sha256(body)}")
+
+    let separator = path.find("?") ?? path.len()
+    let resource = path[..separator].clone()
+    if resource.contains("//") { fail .InvalidRequest }
+    let uri = escape(resource).replace("%2F", "/")
+    let query = if separator < path.len() { aws_query(path[separator + 1..])? } else { "" }
+    let fields: Vec<Header> = [Header { name: "host", value: client.host.clone() }]
+    for h in headers {
+        let value = h.value.trim()
+        while value.contains("  ") { value = value.replace("  ", " ") }
+        fields.push(Header { name: std.text.ascii_lower_str(h.name), value: move value })
+    }
+    fields.sort_by(|a, b| std.text.cmp(a.name, b.name))
+    let canonical = "$method\n$uri\n$query\n"
+    let signed = ""
+    for h in fields {
+        canonical.push("${h.name}:${h.value}\n")
+        if !signed.is_empty() { signed.push(";") }
+        signed.push(h.name)
+    }
+    canonical.push("\n$signed\n${aws_sha256(body)}")
     let scope = "$date/${client.signing_region}/$service_name/aws4_request"
     let signable = "AWS4-HMAC-SHA256\n$stamp\n$scope\n${aws_sha256(canonical)}"
 
@@ -116,6 +149,19 @@ priv fn aws_json_signed(client: AwsClient, service_name: str, target: str, versi
         authorization: "AWS4-HMAC-SHA256 Credential=${client.access_key_id}/$scope, SignedHeaders=$signed, Signature=$signature",
         headers: move headers,
     }
+}
+
+priv fn aws_json_signed(client: AwsClient, service_name: str, target: str, version: str, body: str, now: std.time.Timestamp)
+    -> Client fails { TransportError } {
+    if target.is_empty() || !aws_token(target, "._") || (version != "1.0" && version != "1.1") { fail .InvalidRequest }
+    aws_signed(client, service_name, "POST", "/", body, [], "application/x-amz-json-$version", target, now)?
+}
+
+priv fn aws_rest_send(client: AwsClient, service_name: str, method: str, req: Request) -> Response
+    needs { Transport, std.sys.Clock } fails { TransportError } {
+    let content = if req.body.is_empty() { "" } else { "application/json" }
+    let http = aws_signed(client, service_name, method, req.path, req.body, req.headers, content, "", std.sys.Clock.wall())?
+    send(http, method, req.path, req.body)?
 }
 
 pub fn aws_json_send(client: AwsClient, service_name: str, target: str, version: str, body: str) -> Response

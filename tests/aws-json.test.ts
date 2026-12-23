@@ -198,7 +198,8 @@ test.skipIf(!existsSync(blood))(
         `namespace sdk
 
 pub layer DynamoFixture: Transport {
-    fn exchange(client: Client, method: str, path: str, body: str) -> Response fails { TransportError } {
+    fn exchange(client: Client, method: str, path: str, data: Vec<u8>) -> WireResponse fails { TransportError } {
+        let body = std.text.from_utf8_lossy(data)
         validate_request(client, method, path, body)?
         assert method == "POST"
         assert path == "/"
@@ -212,7 +213,7 @@ pub layer DynamoFixture: Transport {
         assert client.headers[2].name == "X-Amz-Target"
         assert client.headers[2].value == "DynamoDB_20120810.ListTables"
         assert client.authorization == "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/19700101/us-east-1/dynamodb/aws4_request, SignedHeaders=content-type;host;x-amz-date;x-amz-target, Signature=cd1500b3e59ef061a999a710fc44c2b3610b85e3bfb4d34c8869e9b674238270"
-        Response { status: 200, body: r#"{"TableNames":["books"]}"# }
+        WireResponse { status: 200, body: std.bytes.of_str(r#"{"TableNames":["books"]}"#) }
     }
 }
 
@@ -233,7 +234,8 @@ test "DynamoDB ListTables on AWS JSON 1.0" {
 }
 
 pub layer KmsFixture: Transport {
-    fn exchange(client: Client, method: str, path: str, body: str) -> Response fails { TransportError } {
+    fn exchange(client: Client, method: str, path: str, data: Vec<u8>) -> WireResponse fails { TransportError } {
+        let body = std.text.from_utf8_lossy(data)
         validate_request(client, method, path, body)?
         assert method == "POST" && path == "/"
         assert body == r#"{"KeyId":"example-key","Plaintext":"AQL+/w=="}"#
@@ -242,7 +244,7 @@ pub layer KmsFixture: Transport {
         assert client.headers[3].name == "X-Amz-Security-Token"
         assert client.headers[3].value == "mock+/token="
         assert client.authorization == "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/19700101/us-east-1/kms/aws4_request, SignedHeaders=content-type;host;x-amz-date;x-amz-security-token;x-amz-target, Signature=835e8234699472fb168041bc4130fd7a7b77e819a9404828a2ca9427e497f27b"
-        Response { status: 200, body: r#"{"CiphertextBlob":"AQL+/w=="}"# }
+        WireResponse { status: 200, body: std.bytes.of_str(r#"{"CiphertextBlob":"AQL+/w=="}"#) }
     }
 }
 

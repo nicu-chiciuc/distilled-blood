@@ -11,6 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { fetchHttp } from "./native-http.ts";
 import { cache } from "./upstream.ts";
 
 const checks = join(cache, "checks");
@@ -39,7 +40,10 @@ export async function checkPackage(dir: string, blood: string): Promise<Result> 
     const binary = compilerDigest(compiler);
     const key = createHash("sha256").update("blood check --json v1\0").update(binary);
     const files = readdirSync(dir, { withFileTypes: true })
-      .filter((entry) => entry.isFile() && /\.(blood|c)$/.test(entry.name))
+      .filter(
+        (entry) =>
+          entry.isFile() && (entry.name === "package.lock" || /\.(blood|c)$/.test(entry.name)),
+      )
       .map((entry) => entry.name)
       .sort();
     if (!files.includes("package.blood")) throw Error("Missing package.blood");
@@ -56,6 +60,7 @@ export async function checkPackage(dir: string, blood: string): Promise<Result> 
     mkdirSync(checks, { recursive: true });
     tmp = mkdtempSync(join(checks, "run-"));
     for (const { name, bytes } of inputs) writeFileSync(join(tmp, name), bytes);
+    if (files.includes("package.lock")) fetchHttp(tmp, compiler);
     const stdout = join(tmp, "result.json"),
       stderr = join(tmp, "stderr.log");
     const proc = Bun.spawn([compiler, "check", "--json"], {

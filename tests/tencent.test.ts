@@ -235,7 +235,8 @@ test.skipIf(!existsSync(blood))(
         `namespace sdk
 
 pub layer TencentFixture: Transport {
-    fn exchange(client: Client, method: str, path: str, body: str) -> Response fails { TransportError } {
+    fn exchange(client: Client, method: str, path: str, data: Vec<u8>) -> WireResponse fails { TransportError } {
+        let body = std.text.from_utf8_lossy(data)
         validate_request(client, method, path, body)?
         assert method == "POST" && path == "/"
         assert client.headers[0].name == "Content-Type" && client.headers[0].value == "application/json; charset=utf-8"
@@ -250,7 +251,7 @@ pub layer TencentFixture: Transport {
             assert client.headers[4].value == "ap-guangzhou"
             assert body == r#"${vectors[3].body}"#
             assert client.authorization == "${auth(3)}"
-            return Response { status: 200, body: r#"{"Response":{"RequestId":"req-ok"}}"# }
+            return WireResponse { status: 200, body: std.bytes.of_str(r#"{"Response":{"RequestId":"req-ok"}}"#) }
         }
         assert client.base_url == "https://cvm.tencentcloudapi.com"
         assert client.headers[2].value == "2017-03-12"
@@ -267,7 +268,7 @@ pub layer TencentFixture: Transport {
             assert body == "{}"
             assert client.authorization == "${auth(1)}"
         }
-        Response { status: 200, body: r#"{"Response":{"RequestId":"req-ok"}}"# }
+        WireResponse { status: 200, body: std.bytes.of_str(r#"{"Response":{"RequestId":"req-ok"}}"#) }
     }
 }
 

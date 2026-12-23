@@ -68,14 +68,15 @@ const bloodTests = `namespace sdk
 
 // Returns the POST body as the result, so a test can inspect the exact request.
 layer Echo(move field: str): Transport {
-    fn exchange(client: Client, method: str, path: str, body: str) -> Response fails { TransportError } {
+    fn exchange(client: Client, method: str, path: str, data: Vec<u8>) -> WireResponse fails { TransportError } {
+        let body = std.text.from_utf8_lossy(data)
         if method != "POST" || path != "/graphql/v2" { fail .InvalidRequest }
         let out = "{\\"data\\":{"
         out.push(std.json.encode(field))
         out.push(":")
         out.push(body)
         out.push("}}")
-        Response { status: 200, body: out }
+        WireResponse { status: 200, body: std.bytes.of_str(out) }
     }
 }
 
@@ -289,7 +290,13 @@ test.skipIf(!existsSync(blood))(
     mkdirSync(cache, { recursive: true });
     const dir = mkdtempSync(join(cache, "graphql-test-"));
     temporary.push(dir);
-    writeGraphql(dir, renderGraphql(readSchema(client)!, "/graphql/v2"));
+    writeGraphql(
+      dir,
+      renderGraphql(readSchema(client)!, "/graphql/v2"),
+      undefined,
+      undefined,
+      "curl",
+    );
     expect(existsSync(join(dir, "native_http.c"))).toBe(true);
     expect(existsSync(join(dir, "json.blood"))).toBe(false);
     writeFileSync(join(dir, "package.blood"), httpPackage(true));

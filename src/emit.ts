@@ -3,7 +3,7 @@ import { type Shapes, responseType } from "./decode.ts";
 import { request } from "./request.ts";
 import { checks } from "./errors.ts";
 import { tencent } from "./tencent.ts";
-import { response } from "./response.ts";
+import { binaryMember, response } from "./response.ts";
 import { awsJson } from "./aws-json.ts";
 import { type Model, type Operation, snake, pascal, Unsupported, quote } from "./model.ts";
 
@@ -14,11 +14,15 @@ export function emit(model: Model, op: Operation, shapes: Shapes, qualified = fa
   if (!["OperationMethod", "PaginatedOperationMethod"].includes(op.kind))
     throw new Unsupported("streaming");
   const aws = model.provider === "aws" ? awsJson(model, op) : undefined;
+  const rest = aws?.version === "rest";
+  const rpc = aws && !rest;
   const bindings = Object.values(model.shapes[op.output]?.members ?? {}).flatMap((m) =>
     Object.keys(m.traits ?? {}),
   );
-  if (bindings.some((k) => k.endsWith("#binaryResponseBody")))
-    throw new Unsupported("binary response");
+  const binary =
+    !aws &&
+    Object.values(model.shapes[op.output]?.members ?? {}).some((m) => binaryMember(model, m));
+  if (binary && (op.pagination || tc)) throw new Unsupported("paginated or signed binary response");
   const base = (qualified ? model.resource + "_" : "") + op.name;
   const raw = snake(base);
   const fn =
@@ -27,17 +31,17 @@ export function emit(model: Model, op: Operation, shapes: Shapes, qualified = fa
       : raw.slice(0, 101) + "_" + createHash("sha256").update(base).digest("hex").slice(0, 12);
   const prefix = pascal(fn);
   if (!/^[A-Z][A-Za-z0-9]*$/.test(prefix)) throw new Unsupported("invalid operation name");
-  const req = aws ? undefined : request(model, op, prefix, fn, shapes);
-  const input = aws ? shapes.resolve(model, op.input) : prefix + "Request";
+  const req = rpc ? undefined : request(model, op, prefix, fn, shapes);
+  const input = rpc ? shapes.resolve(model, op.input) : prefix + "Request";
   const special =
-    !aws && bindings.some((k) => /#http(?:Header|PrefixHeaders|ResponseCode)$/.test(k))
+    binary || (!rpc && bindings.some((k) => /#http(?:Header|PrefixHeaders|ResponseCode)$/.test(k)))
       ? response(model, op, shapes, prefix)
       : undefined;
   const type =
     special?.type ?? (aws ? shapes.resolve(model, op.output) : responseType(model, op, shapes));
   const paged = model.provider === "cloudflare" && !!op.pagination;
   const ret = paged ? "Page<" + type + ">" : type;
-  const errors = checks(model, op, prefix, !special);
+  const errors = checks(model, op, prefix, !special, binary);
   const empty =
     type === "UnitObject" ||
     (model.shapes[op.output]?.type === "structure" &&
@@ -55,15 +59,20 @@ export function emit(model: Model, op: Operation, shapes: Shapes, qualified = fa
   const decode = paged
     ? ["    let value = " + expression, "    Page { value: move value, info: move result.info }"]
     : ["    " + expression];
+  if (binary && req?.nextLink) throw new Unsupported("paginated download");
+  const send = binary ? "download" : req?.rawBytes ? "send_bytes" : "send_headers";
+  const body = binary && !req?.rawBytes ? "std.bytes.of_str(req.body)" : "req.body";
   const call = tc
     ? "tencent_send(client, " +
       [tc.service, tc.action, tc.version].map(quote).join(", ") +
       ", req.body, req.headers)"
-    : aws
-      ? "aws_json_send(client, " +
-        [aws.service, aws.target, aws.version].map(quote).join(", ") +
-        ", std.json.encode(input))"
-      : "send_headers(client, " + quote(op.method) + ", req.path, req.body, req.headers)";
+    : rest
+      ? "aws_rest_send(client, " + quote(aws.service) + ", " + quote(op.method) + ", req)"
+      : aws
+        ? "aws_json_send(client, " +
+          [aws.service, aws.target, aws.version].map(quote).join(", ") +
+          ", std.json.encode(input))"
+        : send + "(client, " + quote(op.method) + ", req.path, " + body + ", req.headers)";
   const code = [
     ...(req ? ["/// " + op.method + " " + op.uri, req.code, ""] : []),
     ...(special ? [special.code, ""] : []),
@@ -100,7 +109,7 @@ export function emit(model: Model, op: Operation, shapes: Shapes, qualified = fa
               "(input)) { .Ok(v) => v, .Err(e) => fail .Transport(e) }",
         ]
       : []),
-    (req?.nextLink ? "        " : "    let res = ") +
+    (req?.nextLink ? "        " : binary ? "    let (res, data) = " : "    let res = ") +
       "match (try " +
       call +
       ") { .Ok(v) => v, .Err(e) => fail .Transport(e) }",

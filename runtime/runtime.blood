@@ -28,127 +28,72 @@ pub fn response_header(response: Response, name: str) -> Option<str> {
 @derive(Copy)
 pub enum TransportError { InvalidRequest, Unavailable, Network(i32), InvalidResponse, ResponseTooLarge }
 
+/// HTTP bodies stay byte-oriented until the operation selects a decoder.
+pub struct WireResponse {
+    pub status: u64,
+    pub body: Vec<u8>,
+    pub headers: Vec<Header> = [],
+}
+
 pub service Transport {
-    fn exchange(client: Client, method: str, path: str, body: str) -> Response from {} fails { TransportError };
+    fn exchange(client: Client, method: str, path: str, body: Vec<u8>) -> WireResponse from {} fails { TransportError };
 }
 
 pub layer Fixture(move status: u64, move body_text: str): Transport {
-    fn exchange(client: Client, method: str, path: str, body: str) -> Response fails { TransportError } {
-        validate_request(client, method, path, body)?
-        Response { status, body: body_text.clone() }
+    fn exchange(client: Client, method: str, path: str, body: Vec<u8>) -> WireResponse fails { TransportError } {
+        validate_wire(client, method, path, !body.is_empty())?
+        WireResponse { status, body: std.bytes.of_str(body_text) }
     }
 }
 
-// All SDK and HTTP policy lives in Blood. The host exposes the system TLS
-// implementation through libcurl's fixed-signature adapter.
-pub extern service LibHttp {
-    fn open() -> std.ffi.MutPtr<u8> = "sdk_http_open";
-    fn close(handle: std.ffi.MutPtr<u8>) = "sdk_http_close";
-    fn header(handle: std.ffi.MutPtr<u8>, line: std.ffi.CStr) -> i32 = "sdk_http_header";
-    fn perform(handle: std.ffi.MutPtr<u8>, url: std.ffi.CStr, method: std.ffi.CStr, body: [u8],
-        head: i32, timeout: u64, limit: u64, field_limit: u64, mut status: u64, mut size: u64,
-        mut field_size: u64) -> i32 = "sdk_http_perform";
-    fn copy(handle: std.ffi.MutPtr<u8>, fields: i32, mut output: [u8]) -> i32 = "sdk_http_copy";
-}
-
-pub layer NativeHttp: Transport needs { LibHttp } {
-    fn exchange(client: Client, method: str, path: str, body: str) -> Response fails { TransportError } {
-        validate_request(client, method, path, body)?
-        provide { std.mem.Arena } {
-            try { exchange_native(client, method, path, body)? } catch {
-                std.Malformed { .. } => fail .InvalidRequest,
-                _ => ?
-            }
-        }
+priv fn as_text(move wire: WireResponse) -> Response fails { TransportError } {
+    let WireResponse { status, body, headers } = move wire
+    let text = try { std.text.from_utf8(body)? } catch {
+        std.Malformed { .. } => fail .InvalidResponse
     }
-}
-
-priv fn exchange_native(client: Client, method: str, path: str, body: str) -> Response
-    needs { LibHttp, std.mem.Arena } fails { std.Malformed, TransportError } {
-    let handle = LibHttp.open()
-    if handle.is_null() { fail .Unavailable }
-    defer LibHttp.close(handle)
-    let base = std.text.strip_suffix(client.base_url, "/") ?? client.base_url.clone()
-    let url = std.ffi.CStr.from_str("$base$path")?
-    let verb = std.ffi.CStr.from_str(method)?
-    for line in request_headers(client, method, !body.is_empty()) {
-        let value = std.ffi.CStr.from_str(line)?
-        let err = LibHttp.header(handle, value)
-        if err != 0 { fail .Network(err) }
-    }
-    let status: u64 = 0
-    let size: u64 = 0
-    let field_size: u64 = 0
-    let body_limit: u64 = 16777216
-    let header_limit: u64 = 262144
-    let head: i32 = if method == "HEAD" { 1 } else { 0 }
-    let err = LibHttp.perform(handle, url, verb, std.bytes.of_str(body), head, 30, body_limit, header_limit,
-        mut status, mut size, mut field_size)
-    if err == -1 || size > body_limit || field_size > header_limit { fail .ResponseTooLarge }
-    if err != 0 { fail .Network(err) }
-    if status < 100 || status > 599 { fail .InvalidResponse }
-    let headers = parse_response_headers(read_part(handle, 1, field_size)?)?
-    let text = read_part(handle, 0, size)?
     Response { status, body: move text, headers: move headers }
 }
 
-priv fn read_part(handle: std.ffi.MutPtr<u8>, fields: i32, size: u64) -> str
-    needs { LibHttp } fails { TransportError } {
-    let buffer = std.bytes.Bytes.zeroed(size)
-    if LibHttp.copy(handle, fields, mut buffer.slice_mut(0, size)) != 0 { fail .InvalidResponse }
-    try { std.bytes.Bytes.into_str(move buffer)? } catch {
-        std.Malformed { .. } => fail .InvalidResponse
-    }
-}
-
-// libcurl sends informational responses and trailers through the same callback.
-// Keep only the final response's header block, including duplicate fields.
-priv fn parse_response_headers(raw: str) -> Vec<Header> fails { TransportError } {
-    let headers: Vec<Header> = []
-    let in_block = false
-    for line in std.text.lines_views(raw) {
-        if line.starts_with("HTTP/") {
-            headers.clear()
-            in_block = true
-        } else if line.is_empty() || line == "\r" {
-            in_block = false
-        } else if in_block {
-            let i = line.find(":") ?? fail .InvalidResponse
-            headers.push(Header { name: line[..i].clone(), value: line[i + 1..].trim() })
-        }
-    }
-    headers
+priv fn with_headers(client: Client, extra: Vec<Header>) -> Client {
+    let headers = client.headers.clone()
+    for header in extra { headers.push(header.clone()) }
+    Client { base_url: client.base_url.clone(), authorization: client.authorization.clone(), headers: move headers }
 }
 
 pub fn send_headers(client: Client, method: str, path: str, body: str, extra: Vec<Header>) -> Response
     needs { Transport } fails { TransportError } {
-    let headers = client.headers.clone()
-    for header in extra { headers.push(header.clone()) }
-    let merged = Client { base_url: client.base_url.clone(), authorization: client.authorization.clone(), headers: move headers }
-    send(merged, method, path, body)?
+    send(with_headers(client, extra), method, path, body)?
 }
 
 pub fn send(client: Client, method: str, path: str, body: str) -> Response
-    needs { Transport }
-    fails { TransportError } {
-    Transport.exchange(client, method, path, body)?
+    needs { Transport } fails { TransportError } {
+    validate_request(client, method, path, body)?
+    as_text(Transport.exchange(client, method, path, std.bytes.of_str(body))?)?
+}
+
+pub fn send_bytes(client: Client, method: str, path: str, data: Vec<u8>, extra: Vec<Header>) -> Response
+    needs { Transport } fails { TransportError } {
+    as_text(Transport.exchange(with_headers(client, extra), method, path, data)?)?
+}
+
+/// A successful download bypasses UTF-8 and JSON. Failures use the normal
+/// provider error decoder, including any response headers.
+pub fn download(client: Client, method: str, path: str, data: Vec<u8>, extra: Vec<Header>) -> (Response, Vec<u8>)
+    needs { Transport } fails { TransportError } {
+    let merged = with_headers(client, extra)
+    let accept = false
+    for h in merged.headers { if std.text.eq_ignore_ascii_case(h.name, "accept") { accept = true } }
+    if !accept { merged.headers.push(Header { name: "Accept", value: "*/*" }) }
+    let wire = Transport.exchange(merged, method, path, data)?
+    if wire.status < 200 || wire.status >= 300 { return (as_text(move wire)?, []) }
+    let WireResponse { status, body, headers } = move wire
+    (Response { status, body: "", headers: move headers }, move body)
 }
 
 pub fn escape(value: str) -> str {
-    let digits = "0123456789ABCDEF"
-    let out = std.bytes.Bytes.new()
-    for i in 0..value.len() {
-        let b = value.byte(i)
-        if (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57)
-            || b == 45 || b == 46 || b == 95 || b == 126 {
-            out.push_byte(b)
-        } else {
-            out.push_byte(37)
-            out.push_byte(digits.byte(b.to_u64() / 16))
-            out.push_byte(digits.byte(b.to_u64() % 16))
-        }
-    }
-    out.to_str() ?? ""
+    let encoded = ""
+    std.url.encode_component(mut encoded, value)
+    encoded
 }
 
 priv fn valid_target(text: str) -> bool {
@@ -189,7 +134,7 @@ priv fn valid_origin(base: str) -> bool {
     false
 }
 
-priv fn validate_request(client: Client, method: str, path: str, body: str) fails { TransportError } {
+priv fn validate_wire(client: Client, method: str, path: str, has_body: bool) fails { TransportError } {
     if !valid_origin(client.base_url) || !path.starts_with("/") || path.starts_with("//") || !valid_target(path) {
         fail .InvalidRequest
     }
@@ -204,10 +149,14 @@ priv fn validate_request(client: Client, method: str, path: str, body: str) fail
         if !valid_header_name(name) || !valid_header_value(header.value) || names.contains(name) { fail .InvalidRequest }
         names.push(move name)
     }
+    if method == "HEAD" && has_body { fail .InvalidRequest }
+}
+
+priv fn validate_request(client: Client, method: str, path: str, body: str) fails { TransportError } {
+    validate_wire(client, method, path, !body.is_empty())?
     for b in std.bytes.of_str(body) {
         if b < 32 && b != 9 && b != 10 && b != 13 { fail .InvalidRequest }
     }
-    if method == "HEAD" && !body.is_empty() { fail .InvalidRequest }
 }
 
 priv fn valid_header_name(name: str) -> bool {
@@ -232,23 +181,4 @@ priv fn valid_header_value(value: str) -> bool {
         if b < 32 || b >= 127 { return false }
     }
     true
-}
-
-priv fn request_headers(client: Client, method: str, has_body: bool) -> Vec<str> {
-    let lines: Vec<str> = []
-    let accept = false
-    let content_type = false
-    for h in client.headers {
-        if std.text.eq_ignore_ascii_case(h.name, "accept") { accept = true }
-        if std.text.eq_ignore_ascii_case(h.name, "content-type") { content_type = true }
-        // A trailing semicolon asks libcurl to send an explicitly empty value.
-        if h.value.is_empty() { lines.push("${h.name};") }
-        else { lines.push("${h.name}: ${h.value}") }
-    }
-    if !accept { lines.push("Accept: application/json") }
-    if has_body && !content_type { lines.push("Content-Type: application/json") }
-    // CUSTOMREQUEST alone gives libcurl no body from which to infer a length.
-    if !has_body && (method == "POST" || method == "PUT") { lines.push("Content-Length: 0") }
-    if !client.authorization.is_empty() { lines.push("Authorization: ${client.authorization}") }
-    lines
 }

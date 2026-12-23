@@ -1,0 +1,43 @@
+namespace app
+
+// A local fixture supplies the origin. Only literal loopback addresses can be
+// used with plain HTTP. Keep ClientFetchConfig.default() for public endpoints.
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots } {
+    let .Some(origin) = std.sys.Env.var("TEST_ORIGIN") else { return 1 }
+    if !origin.starts_with("http://127.0.0.1:") { return 1 }
+    let cfg = http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
+    provide { http.LiteralLookup, http.ClientFetch(cfg), sdk.BloodHttp } {
+        let client = sdk.Client { base_url: origin.clone(), authorization: "Bearer fixture" }
+        let .Ok(obj) = (try sdk.get_object(client, .{
+            account_id: "a", bucket_name: "media", object_name: "file ab+"
+        })) else { return 2 }
+        if obj.body.len() != 4 || obj.body[0] != 0 || obj.body[1] != 255 || obj.body[2] != 128 || obj.body[3] != 1 { return 3 }
+        if obj.etag != .Some("tag") || obj.content_length != .Some(4) { return 4 }
+        let .Err(.NoSuchKey) = (try sdk.get_object(client, .{
+            account_id: "a", bucket_name: "media", object_name: "missing"
+        })) else { return 5 }
+
+        let .Ok(uploaded) = (try sdk.create_binary_storage(client, .{
+            account_id: "a", file: sdk.Upload { filename: "a.bin", data: obj.body.clone() }
+        })) else { return 6 }
+        if uploaded.sha256 != "fixture" { return 7 }
+        let .Ok(vectors) = (try sdk.create_deprecated_index_insert(client, .{
+            account_id: "a", index_name: "v", body: std.bytes.of_str("{\"id\":1}\n")
+        })) else { return 8 }
+        if vectors.count != .Some(1) { return 9 }
+        let .Ok(_) = (try sdk.create_ai_to_markdown(client, .{
+            account_id: "a", files: [
+                sdk.Upload { filename: "doc.txt", content_type: "text/plain", data: std.bytes.of_str("----distilled-blood-form-0--") },
+                sdk.Upload { filename: "photo", data: [128, 0] }
+            ]
+        })) else { return 10 }
+        let .Err(.InvalidRequest) = (try sdk.prepare_create_binary_storage(.{
+            account_id: "a", file: sdk.Upload { filename: "x\r\nInjected: y", data: [] }
+        })) else { return 11 }
+        let .Err(.Http(418, 0)) = (try sdk.create_deployment(client, .{
+            account_id: "a", project_name: "p", branch: .Some("main"), commit_dirty: .Some(false),
+            headers: .Some(sdk.Upload { filename: "_headers", data: [65] })
+        })) else { return 12 }
+    }
+    0
+}

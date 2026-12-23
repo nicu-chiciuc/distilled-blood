@@ -75,7 +75,7 @@ test("unsupported mixed, XML and binary bodies fail during generation", () => {
   expect(() =>
     generate("Download", {
       token,
-      body: { target: "smithy.api#Blob", traits: { "com.distilled.openapi#rawResponse": {} } },
+      body: { target: "smithy.api#Blob" },
     }),
   ).toThrow("binary");
   expect(() =>
@@ -247,8 +247,9 @@ test.skipIf(!existsSync(blood))(
         join(dir, "fixture.blood"),
         String.raw`namespace sdk
 priv layer Policy: Transport {
-    fn exchange(client: Client, method: str, path: str, body: str) -> Response fails { TransportError } {
-        Response { status: 200, body: "\"keep quotes\"", headers: [Header { name: "etag", value: "rev1" }] }
+    fn exchange(client: Client, method: str, path: str, data: Vec<u8>) -> WireResponse fails { TransportError } {
+        let body = std.text.from_utf8_lossy(data)
+        WireResponse { status: 200, body: std.bytes.of_str("\"keep quotes\""), headers: [Header { name: "etag", value: "rev1" }] }
     }
 }
 test "read a text response with required header" {

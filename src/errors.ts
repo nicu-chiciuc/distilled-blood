@@ -124,7 +124,13 @@ function compileMatcher(m: unknown, provider: string, variant: string): Rule | u
   if (terms.length) return { variant, terms, message: "message" in m, body: "body" in m };
 }
 
-export function checks(model: Model, op: Operation, prefix: string, bindPayload = true) {
+export function checks(
+  model: Model,
+  op: Operation,
+  prefix: string,
+  bindPayload = true,
+  binary = false,
+) {
   const cloudflare = model.provider === "cloudflare";
   const aws = model.provider === "aws";
   const tencent = model.provider === "tencentcloud";
@@ -185,7 +191,7 @@ export function checks(model: Model, op: Operation, prefix: string, bindPayload 
   const hasMessage = cases.some((c) => c.message);
   const hasBody = code !== undefined || hasMessage || cases.some((c) => c.body);
   let failed = "res.status < 200 || res.status >= 300";
-  if (cloudflare) failed += " || !succeeded(res.body)?";
+  if (cloudflare && !binary) failed += " || !succeeded(res.body)?";
   if (tencent) failed += " || tencent is .Some(_)";
   if (zerossl) failed += " || fault_zerossl(res.body)";
   const lines = [
@@ -213,7 +219,7 @@ export function checks(model: Model, op: Operation, prefix: string, bindPayload 
     `        if fault_service(res.status, code, ${cloudflare}, ${cloudflare || tencent}) is .Some(kind) { fail .Service(kind, res.status, code) }`,
     "        fail .Http(res.status, code)",
     "    }",
-    ...(cloudflare
+    ...(cloudflare && !binary
       ? ["    let result = envelope(res.body)?", "    let payload = move result.value"]
       : tencent
         ? ["    let payload = fault_tencent_payload(res.body)?"]

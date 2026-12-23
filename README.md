@@ -16,25 +16,25 @@ pub fn find_bucket(client: sdk.Client, request: sdk.GetBucketRequest) -> Option<
 }
 ```
 
-The application supplies the endpoint and credentials. For example, with a token already in scope the call site can use the native transport.
+Selected clients use [Blood’s first-party HTTP package](https://github.com/anomalyco/blood/blob/v0.0.19/pkg/http/README.md). The application supplies the endpoint, credentials and HTTP policy. This example uses a test token.
 
 ```blood
 let client = sdk.Client {
     base_url: "https://api.cloudflare.com/client/v4",
     authorization: "Bearer $token",
 }
-provide { sdk.LibHttp, sdk.NativeHttp } {
+provide { http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default()), sdk.BloodHttp } {
     let bucket = find_bucket(client, .{ account_id: account_id, bucket_name: "media" })?
 }
 ```
 
-Blood implements the request builders, codecs, response matching, service layers, and supported AWS and Tencent signers. A small C adapter links system libcurl for HTTP and TLS. A compiled request launches no other process. Bun runs the generator, build commands and offline TypeScript comparisons. Generated packages need neither the TypeScript SDKs nor a JavaScript runtime.
+Blood handles the request, response, HTTP and TLS in one process. The generated code has no JavaScript dependency and the default build does not link libcurl. Bun runs the generator and reference tests. Applications can provide a different `http.Client` for connection pooling or offline tests.
 
-This is an experiment. Blood 0.0.19 is pre-alpha. Its maintainers document gaps in ownership checking and unaudited cryptography. Treat the signing code as experimental and use test credentials.
+**Experimental.** Blood 0.0.19 labels its [TLS and cryptography](https://github.com/anomalyco/blood/blob/v0.0.19/pkg/http/README.md) unaudited and pre-alpha. Use test credentials only. Select `--curl` for the optional system libcurl adapter if you need system TLS. Request signing still uses Blood cryptography.
 
 ## First call
 
-Install Bun, Git, curl, tar, a C toolchain and libcurl development headers. The installer checks the downloaded Blood compiler against pinned hashes on macOS arm64 and Linux arm64 or x86-64. The verified host is macOS arm64.
+Install Bun, Git, curl, tar and a C toolchain for the Blood compiler. The optional curl adapter and its tests also need libcurl development headers. The installer checks the downloaded Blood compiler against pinned hashes on macOS arm64 and Linux arm64 or x86-64. The verified host is macOS arm64.
 
 ```sh
 bun install --frozen-lockfile
@@ -45,14 +45,23 @@ bun run generate --select cloudflare 'r2.stable#getBucket' --check
 
 The consumer command builds a two-package Blood workspace. It verifies that the app depends on the SDK, runs native tests, and executes the compiled app with an empty executable search path. It prints `media in weur` and `Bucket missing` from local fixtures.
 
-Selection prints the generated package directory. Copy that whole directory into your Blood workspace as a member named `sdk`. Include the C source and the FFI declaration. The consumer example shows how to declare the local dependency. Select multiple operations together to share types and avoid a large service import.
+Selection prints a complete package directory. It fetches the compiler-matched first-party HTTP dependencies from the pinned lock. Select multiple operations together to share types.
 
 ```sh
-bun run generate --select cloudflare 'accounts.stable#listAccounts' 'r2.stable#listBuckets' 'r2.stable#getBucket' --check
-bun run demo
+bun run generate --select cloudflare 'r2.stable#getObject' 'r2.stable#getBucket' --check
+bun run generate --select cloudflare 'pages.stable#createDeployment' 'ai.stable#createAiToMarkdown' --workspace --check
+bun run demo --anonymous
 ```
 
-The demo runs fixtures and builds the read-only example. With a scoped CLOUDFLARE_API_TOKEN in the environment, `bun run demo --live` reads the first page of accounts, zones, R2 buckets and Workers. The last two require an account. The optional `--wrangler` flag uses an existing local Wrangler login before starting the binary. It never passes the token on the command line. No command deploys or modifies a resource.
+- For an existing workspace use `--workspace` and add the result as the `sdk` member. Blood requires the workspace owner to grant access to the transitive HTTP dependencies. The blood-http example includes the workspace grants, the app manifest and a complete consumer. Run `blood pkg lock` at the workspace root. The integration test builds this layout and exercises R2, raw uploads, typed errors and multipart files on loopback.
+- The full service catalog uses a transport-neutral core. The compiler can check every binding without installing a separate copy of the HTTP stack in thousands of directories. Use `--select` to include an HTTP provider in a working client. GraphQL clients include Blood HTTP.
+- The anonymous demo sends one read-only request to Cloudflare over Blood TLS and expects a typed rejection. Its executable has no environment access. The credentialed demo uses `--live` with the optional curl adapter, reads the first page of accounts, zones, R2 buckets and Workers, and requires a scoped CLOUDFLARE_API_TOKEN. Its optional `--wrangler` flag reads an existing login. The demos never modify resources.
+
+## How requests travel
+
+The `Transport.exchange` service takes a byte vector and returns a `WireResponse`. Custom transports must preserve bytes, duplicate response headers and non-success status codes. Only text operations and HTTP error paths decode the body as UTF-8. A successful `sdk.get_object` returns the R2 object in `body: Vec<u8>` alongside typed metadata such as `etag` and `content_length`. A missing key still yields `GetObjectError.NoSuchKey`.
+
+For uploads, raw payload members take `Vec<u8>`. A multipart file takes `sdk.Upload { filename: "a.bin", data: [0, 255] }`. The SDK encodes field names and file lists according to the model, checks for boundary collisions, and rejects newlines in part headers. The encoder is independent of Cloudflare. [Blood's URL functions](https://github.com/anomalyco/blood/blob/v0.0.19/std/url/codec_query.blood) handle component and URL-encoded form escaping. The first-party HTTP client handles body framing and delivery.
 
 ## Follow upstream
 
@@ -90,8 +99,8 @@ An operation has one error enum. A modeled case such as `NoSuchBucket` carries a
 The development and release coverage reports separate matched declarations, emitted calls, compiler checks, open data, unmatched error rules and skipped operations. A compiler check establishes that a package type-checks. Only fixture comparisons and live reads verify behavior for particular cases.
 
 - The ordinary path handles JSON, URL-encoded forms, path labels, query styles, headers and selected response envelopes. Supply the correct base URL, API version headers and credentials. OAuth refresh, endpoint discovery, provider-specific transformations, retries and automatic pagination are incomplete or absent. Pass page tokens explicitly. Continuations stay within the configured base URL.
-- AWS JSON 1.0 and 1.1 use a caller-provided host, signing region and credentials. Supply stable idempotency tokens where required. The signer includes Content-Type among its signed headers. Other AWS protocols including Query, REST-XML and RPCv2 CBOR are skipped. Tencent Cloud TC3 supports the default service domain.
-- Streaming, gRPC, multipart uploads, binary responses, some dynamic endpoints and some complex error matchers are unsupported. HTTP responses are buffered, limited to 16 MiB of UTF-8 body and 256 KiB of headers. Requests time out after 30 seconds. Redirects are disabled.
+- [AWS JSON](https://smithy.io/2.0/aws/protocols/aws-json-1_1-protocol.html) 1.0 and 1.1 use `POST /` and an operation target header. [REST-JSON](https://smithy.io/2.0/aws/protocols/aws-restjson1-protocol.html) uses each operation’s HTTP bindings. The shared SigV4 signer signs the serialized body, encoded path, sorted query pairs, host and modeled headers. Supply the host, signing region, credentials and stable idempotency tokens. Explicit REST payloads, endpoint prefixes, custom checksum behavior, AWS Query, REST-XML and RPCv2 CBOR remain outside this implementation. Tencent Cloud TC3 supports the default service domain.
+- Uploads and downloads are buffered, with a 16 MiB response limit. Streaming, gRPC, some whole-body multipart mappings, dynamic endpoints and some complex error matchers remain unsupported. The first-party client supplies timeout and network policy. The curl adapter has a 30-second timeout and 256 KiB header limit. Neither default follows redirects.
 - GraphQL supports typed root arguments and typed scalar results where specified. Composite roots need a selection string and a caller-supplied result type. The server validates field names. Use a full document for nested variables. No subscriptions, automatic page traversal or complete upstream redaction behavior.
 - The package workflow has been tested with a local Blood workspace dependency. Remote installation and end-to-end compatibility across providers remain unverified.
 

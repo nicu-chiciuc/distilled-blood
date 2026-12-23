@@ -5,6 +5,16 @@ const header = "smithy.api#httpHeader";
 const prefixHeaders = "smithy.api#httpPrefixHeaders";
 const status = "smithy.api#httpResponseCode";
 const payloads = ["smithy.api#httpPayload", "com.distilled.openapi#rawResponse"];
+const cloudflareBytes = "com.cloudflare.protocols#binaryResponseBody";
+
+export function binaryMember(model: Model, member: Member) {
+  const t = member.traits ?? {};
+  return (
+    cloudflareBytes in t ||
+    (payloads.some((k) => k in t) && kindOf(model, member.target) === "blob")
+  );
+}
+
 const azureJson = "com.azure.protocols#jsonHeader";
 
 function bad(expected: string, missing = false) {
@@ -58,19 +68,20 @@ export function response(model: Model, op: Operation, shapes: Shapes, prefix = p
     prepare: string[] = [];
   let payload = false;
   let bound = false;
+  let binary = false;
 
   for (const [key, member] of Object.entries(output.members ?? {})) {
     const t = member.traits ?? {};
-    const binding = [header, prefixHeaders, status, ...payloads, azureJson].filter((k) => k in t);
+    const binding = [header, prefixHeaders, status, ...payloads, cloudflareBytes, azureJson].filter(
+      (k) => k in t,
+    );
     if (binding.length > 1) throw new Unsupported("conflicting response bindings: " + key);
     if (Object.keys(t).some((k) => /#xml/i.test(k))) throw new Unsupported("XML response body");
-    if (
-      "com.cloudflare.protocols#binaryResponseBody" in t ||
-      kindOf(model, member.target) === "blob"
-    )
-      throw new Unsupported("binary response body");
+    const bytes = binaryMember(model, member);
+    if (!bytes && kindOf(model, member.target) === "blob")
+      throw new Unsupported("binary response body without raw binding");
     const name = "r#" + fieldName(key, names);
-    const base = shapes.resolve(model, member.target);
+    const base = bytes ? "Vec<u8>" : shapes.resolve(model, member.target);
     const inner = nullable(member) ? `Option<${base}>` : base;
     const optional = !("smithy.api#required" in t || "smithy.api#idempotencyToken" in t);
     const decl = optional ? `Option<${inner}> = .None` : inner;
@@ -79,7 +90,11 @@ export function response(model: Model, op: Operation, shapes: Shapes, prefix = p
     const present = (value: string) => (optional ? `.Some(${value})` : value);
     const scalarValue = (value: string) => present(nullable(member) ? `.Some(${value})` : value);
     let read: string;
-    if (header in t || azureJson in t) {
+    if (bytes) {
+      if (payload) throw new Unsupported("multiple response payloads");
+      binary = payload = bound = true;
+      read = scalarValue("move data");
+    } else if (header in t || azureJson in t) {
       bound = true;
       const wire = quote(headerName(t[header] ?? t[azureJson]));
       const value = scalar(model, member, base);
@@ -141,7 +156,7 @@ export function response(model: Model, op: Operation, shapes: Shapes, prefix = p
     ...fields,
     "}",
     "",
-    `priv fn ${type}.decode(res: Response, ${keys.size || payload ? "payload" : "_payload"}: str) -> ${type} from {} fails { std.json.Bad } {`,
+    `priv fn ${type}.decode(res: Response, ${binary ? "move data: Vec<u8>" : (keys.size || payload ? "payload" : "_payload") + ": str"}) -> ${type} from {} fails { std.json.Bad } {`,
     ...prepare,
     `    ${type} {`,
     ...values,
@@ -150,7 +165,10 @@ export function response(model: Model, op: Operation, shapes: Shapes, prefix = p
   ].join("\n");
   // Passing a named local view of res.body into a returned struct triggers
   // Blood 0.0.19's escape check on raw text. Borrow the body directly.
-  const source =
-    model.provider === "cloudflare" || model.provider === "tencentcloud" ? "payload" : "res.body";
+  const source = binary
+    ? "move data"
+    : model.provider === "cloudflare" || model.provider === "tencentcloud"
+      ? "payload"
+      : "res.body";
   return { type, code, expression: `${type}.decode(res, ${source})?` };
 }

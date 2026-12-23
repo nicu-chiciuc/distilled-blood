@@ -30,6 +30,11 @@ pub fn main() -> u8 needs { std.sys.Env } {
         let .Err(.InvalidRequest) = (try send(client, "GET", "/../secret", "")) else { return 10 }
         let .Ok(empty) = (try send(client, "POST", "/empty", "")) else { return 12 }
         if empty.status != 204 || !empty.body.is_empty() { return 13 }
+        let payload: Vec<u8> = [0, 254, 255, 0]
+        let .Ok((meta, echoed)) = (try download(client, "PUT", "/bytes?mode=echo", payload, [
+            Header { name: "Content-Type", value: "application/octet-stream" }
+        ])) else { return 14 }
+        if meta.status != 200 || echoed != payload { return 15 }
     }
     0
 }
@@ -76,6 +81,11 @@ test.skipIf(!existsSync(blood))(
           if (url.pathname === "/api/head") return new Response("ignore");
           if (url.pathname === "/api/invalid") return new Response(Uint8Array.of(0xff));
           if (url.pathname === "/api/large") return new Response(new Uint8Array(16777217));
+          if (url.pathname === "/api/bytes") {
+            const data = await req.bytes();
+            received.push(req.headers.get("content-type") ?? "missing", data.join(","));
+            return new Response(data);
+          }
           if (url.pathname === "/api/empty") {
             received.push(req.headers.get("content-length") ?? "missing");
             return new Response(null, { status: 204 });
@@ -113,6 +123,9 @@ test.skipIf(!existsSync(blood))(
           "GET /api/large",
           "POST /api/empty",
           "0",
+          "PUT /api/bytes?mode=echo",
+          "application/octet-stream",
+          "0,254,255,0",
         ]);
       } finally {
         server.stop(true);

@@ -18,7 +18,7 @@ function verify() {
   };
   try {
     cpSync(example, workspace, { recursive: true });
-    writePackage(join(workspace, "sdk"), result);
+    writePackage(join(workspace, "sdk"), result, "sdk", "core");
     // Blood 0.0.19 resolves public workspace symbols even without a declared
     // dependency. Verify the package graph independently of the successful build.
     const why = JSON.parse(

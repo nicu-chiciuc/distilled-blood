@@ -38,7 +38,8 @@ export function request(model: Model, op: Operation, prefix: string, fn: string,
   )
     throw new Unsupported("nonstandard route");
   const input = model.shapes[op.input];
-  if (input?.type !== "structure") throw new Unsupported("unresolved request shape");
+  if (input?.type !== "structure" && !(model.provider === "aws" && op.input === "smithy.api#Unit"))
+    throw new Unsupported("unresolved request shape");
   const fields: string[] = [],
     labels: string[] = [],
     params: string[] = [],
@@ -48,12 +49,18 @@ export function request(model: Model, op: Operation, prefix: string, fn: string,
   const http = (traits["smithy.api#http"] ?? {}) as Record<string, unknown>;
   const contentType = http.contentType ?? traits["com.distilled.openapi#contentType"];
   const form = formBody(model, op);
+  const multipart = contentType === "multipart" && method !== "GET" && method !== "HEAD";
+  const parts: string[] = [];
   if (
     contentType &&
+    !multipart &&
     !["form-urlencoded", "application/x-www-form-urlencoded"].includes(String(contentType))
   )
     throw new Unsupported("request media: " + contentType);
-  if (http.bodyMediaType || http.xmlRoot || http.rawDownload || http.storage)
+  const rawBytes = Object.values(input?.members ?? {}).some(
+    (m) => m.traits?.["smithy.api#httpPayload"] !== undefined && kindOf(model, m.target) === "blob",
+  );
+  if ((http.bodyMediaType && !rawBytes) || http.xmlRoot || http.rawDownload || http.storage)
     throw new Unsupported("non-JSON media");
   if (traits["com.linkedin#restliMethod"]) throw new Unsupported("LinkedIn REST.li");
   if (http.tokenExchange || http.authScheme) throw new Unsupported("custom credentials");
@@ -75,18 +82,21 @@ export function request(model: Model, op: Operation, prefix: string, fn: string,
   if (http.accept) literalHeader("Accept", http.accept);
   let nextLink: string | undefined;
   let rootBody: string | undefined;
-  let canFail = form;
+  let canFail = form || multipart;
   const seen = new Set<string>();
   const pattern = /\{(\+?)([\w-]+)(\+?)\}/g;
   const expected = new Map([...uri.matchAll(pattern)].map((m) => [m[2], m[0]]));
   if (/[{}]/.test(uri.replace(pattern, ""))) throw new Unsupported("unrecognized path template");
-  for (const [key, member] of Object.entries(input.members ?? {})) {
+  for (const [key, member] of Object.entries(input?.members ?? {})) {
     const t = member.traits ?? {};
     const label = "smithy.api#httpLabel" in t;
     const query = t["smithy.api#httpQuery"];
     const header = t["smithy.api#httpHeader"];
     const payload = "smithy.api#httpPayload" in t || "com.distilled.codegen#spread" in t;
-    const need = label || "smithy.api#required" in t;
+    const need =
+      label ||
+      "smithy.api#required" in t ||
+      (model.provider === "aws" && "smithy.api#idempotencyToken" in t);
     if (
       ["com.azure.protocols#hostLabel", "com.ui#console", "smithy.api#hostLabel"].some(
         (k) => k in t,
@@ -113,11 +123,39 @@ export function request(model: Model, op: Operation, prefix: string, fn: string,
       ),
     );
     const expand = t["com.distilled.openapi#queryParams"] !== undefined;
-    if (complex && !deep && !(query && expand && complex.endsWith("#queryParams")))
+    const part = multipart && !label && !query && !header && !deep;
+    const byFilename = part && "com.cloudflare.protocols#formDataFile" in t;
+    if (part && payload) throw new Unsupported("multipart whole-body upload");
+    if (
+      complex &&
+      !(
+        part &&
+        (complex.endsWith("#stringEncoded") || (byFilename && complex.endsWith("#formDataFile")))
+      ) &&
+      !deep &&
+      !(query && expand && complex.endsWith("#queryParams"))
+    )
       throw new Unsupported("unsupported binding " + complex + ": " + key);
     if (!deep && !label && !query && !header && (method === "GET" || method === "HEAD"))
       throw new Unsupported("unbound read argument: " + key);
-    const valueType = shapes.resolve(model, member.target);
+    const kind = kindOf(model, member.target);
+    const element = model.shapes[member.target]?.member;
+    const files =
+      part &&
+      ((kind === "list" && element && kindOf(model, element.target) === "blob") ||
+        (byFilename && kind === "document"));
+    const file = part && kind === "blob";
+    if (byFilename && !files && !file) throw new Unsupported("unsupported file field");
+    const bytes = rawBytes && payload && kindOf(model, member.target) === "blob";
+    if (bytes && (nullable(member) || label || query || header || form))
+      throw new Unsupported("conflicting binary payload binding");
+    const valueType = files
+      ? "Vec<Upload>"
+      : file
+        ? "Upload"
+        : bytes
+          ? "Vec<u8>"
+          : shapes.resolve(model, member.target);
     const type =
       nullable(member) && !label && !query && !header ? "Option<" + valueType + ">" : valueType;
     const prop = "r#" + fieldName(key, seen);
@@ -125,7 +163,19 @@ export function request(model: Model, op: Operation, prefix: string, fn: string,
     const v = need ? "input." + prop : "v";
     const optional = (line: string) =>
       "    " + (need ? line : "if input." + prop + " is .Some(v) { " + line + " }");
-    if (label) {
+    if (part) {
+      const name = quote(String(t["smithy.api#jsonName"] ?? key));
+      const value = nullable(member) ? "present" : v;
+      const append = (item: string) =>
+        "multipart_file(mut parts, " + name + ", " + item + ", " + byFilename + ")?";
+      let line = files
+        ? "for file in " + value + " { " + append("file") + " }"
+        : file
+          ? append(value)
+          : "multipart_field(mut parts, " + name + ", std.json.encode(" + value + "))?";
+      if (nullable(member)) line = "if " + v + " is .Some(present) { " + line + " }";
+      parts.push(optional(line));
+    } else if (label) {
       const placeholder = expected.get(key);
       if (!placeholder) throw new Unsupported("unmatched path label: " + key);
       expected.delete(key);
@@ -194,6 +244,12 @@ export function request(model: Model, op: Operation, prefix: string, fn: string,
       (query ? params : headers).push(optional(line));
     } else if (payload) {
       if (rootBody) throw new Unsupported("multiple payloads");
+      if (bytes) {
+        rootBody = need
+          ? v + ".clone()"
+          : "if input." + prop + " is .Some(v) { v.clone() } else { [] }";
+        continue;
+      }
       rootBody = need
         ? "std.json.encode(" + v + ")"
         : "if input." + prop + ' is .Some(v) { std.json.encode(v) } else { "" }';
@@ -205,6 +261,19 @@ export function request(model: Model, op: Operation, prefix: string, fn: string,
   if (expected.size) throw new Unsupported("missing path label");
   if (rootBody && body.length) throw new Unsupported("mixed body bindings");
   if (form) literalHeader("Content-Type", "application/x-www-form-urlencoded");
+  if (rawBytes) {
+    if (!rootBody || form || nextLink || http.jsonContentType)
+      throw new Unsupported("mixed binary bindings");
+    const media = quote(String(http.bodyMediaType ?? "application/octet-stream"));
+    headers.push(
+      "    let typed = false",
+      '    for h in headers { if std.text.eq_ignore_ascii_case(h.name, "content-type") { typed = true } }',
+      '    if !typed { headers.push(Header { name: "Content-Type", value: ' + media + " }) }",
+    );
+  }
+  if (multipart && (nextLink || rootBody || body.length || http.jsonContentType))
+    throw new Unsupported("mixed multipart body");
+  const requestType = rawBytes || multipart ? "BytesRequest" : "Request";
   const code = [
     "pub struct " + prefix + "Request {",
     ...fields,
@@ -214,24 +283,34 @@ export function request(model: Model, op: Operation, prefix: string, fn: string,
       fn +
       "(input: " +
       prefix +
-      "Request) -> Request" +
+      "Request) -> " +
+      requestType +
       (canFail ? " fails { TransportError }" : "") +
       " {",
     "    let path = " + quote(uri),
     ...labels,
     ...params,
-    ...(headers.length ? ["    let headers: Vec<Header> = []", ...headers] : []),
-    ...(body.length
-      ? ['    let body = "{"', ...body, '    body.push("}")']
-      : ["    let body = " + (rootBody ?? (form ? '"{}"' : '""'))]),
+    ...(multipart || headers.length ? ["    let headers: Vec<Header> = []", ...headers] : []),
+    ...(multipart
+      ? [
+          "    let parts: Vec<FormPart> = []",
+          ...parts,
+          "    let body = multipart_body(parts, mut headers)?",
+        ]
+      : body.length
+        ? ['    let body = "{"', ...body, '    body.push("}")']
+        : ["    let body = " + (rootBody ?? (form ? '"{}"' : '""'))]),
     ...(form ? ['    body = form_body(if body.is_empty() { "{}" } else { body.clone() })?'] : []),
-    "    Request { path: move path, body: move body" +
-      (headers.length ? ", headers: move headers" : "") +
+    "    " +
+      requestType +
+      " { path: move path, body: move body" +
+      (multipart || headers.length ? ", headers: move headers" : "") +
       " }",
     "}",
   ].join("\n");
   return {
     code,
+    rawBytes: rawBytes || multipart,
     canFail,
     nextLink,
     apiVersion: http.apiVersion && !http.apiVersionHeader ? String(http.apiVersion) : "",

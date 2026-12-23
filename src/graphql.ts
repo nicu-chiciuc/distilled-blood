@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { parseSync } from "oxc-parser";
 import { snake, pascal } from "./model.ts";
 import { catalog, git, revision as pinned } from "./upstream.ts";
-import { httpFiles, httpPackage } from "./native-http.ts";
+import { coreFiles, writeHttp, type Backend } from "./native-http.ts";
 
 const library = "@distilled.cloud/core/graphql";
 const rootHelpers = ["root", "rootList", "rootConnection", "rootLeaf"];
@@ -310,7 +310,7 @@ const declared = (code: string) =>
     ),
     (m) => m[1],
   );
-const files = [...httpFiles.filter((file) => file !== "json.blood"), "graphql.blood"];
+const files = [...coreFiles.filter((file) => file !== "json.blood"), "graphql.blood"];
 // Shadowing one of these would change the meaning of the generated code.
 const prelude =
   "Vec Box Option Result Map Set Ordering NotFound Malformed Eq Ord Hash Show Default Copy Clone Discard Storable Portable Shareable Shared Mutex Atomic Channel Sink Self".split(
@@ -813,7 +813,7 @@ export function generateGraphql(
   for (const { stats, result } of jobs) {
     const destination = join(root, stats.package);
     if (providers) rmSync(destination, { recursive: true, force: true });
-    writeGraphql(destination, result, stats, revision);
+    writeGraphql(destination, result, stats, revision, "blood");
   }
   return jobs.map((job) => job.stats);
 }
@@ -823,10 +823,11 @@ export function writeGraphql(
   result: ReturnType<typeof renderGraphql>,
   stats?: GraphqlStats,
   revision = pinned,
+  backend: Backend = "core",
 ) {
   mkdirSync(dir, { recursive: true });
   for (const file of files) copyFileSync(join(runtime, file), join(dir, file));
-  writeFileSync(join(dir, "package.blood"), httpPackage());
+  writeHttp(dir, backend);
   writeFileSync(join(dir, "api.blood"), result.source);
   writeFileSync(
     join(dir, "operations.json"),

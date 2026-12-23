@@ -13,7 +13,14 @@ import { publish } from "./extract.ts";
 import { checkPackage } from "./check.ts";
 import { Shapes } from "./decode.ts";
 import { structCode, structRuntime } from "./struct.ts";
-import { httpFiles, httpPackage } from "./native-http.ts";
+import {
+  coreFiles,
+  bloodFiles,
+  curlFiles,
+  writeHttp,
+  fetchHttp,
+  type Backend,
+} from "./native-http.ts";
 import { snake } from "./model.ts";
 import { emit } from "./emit.ts";
 import { Unsupported, type Model } from "./model.ts";
@@ -40,7 +47,7 @@ const sample: Record<string, string[]> = {
 
 export function render(modules: { model: Model; pick?: string[] }[], sha = revision) {
   const runtime = [
-    ...httpFiles,
+    ...coreFiles,
     "errors.blood",
     ...(modules.some((m) => ["azure", "microsoft-graph"].includes(m.model.provider))
       ? ["paging.blood"]
@@ -57,7 +64,7 @@ export function render(modules: { model: Model; pick?: string[] }[], sha = revis
     "json_optional",
     "json_write",
     "json_write_some",
-    ...runtime
+    ...[...runtime, ...bloodFiles, ...curlFiles, "multipart.blood", "form.blood"]
       .filter((f) => f.endsWith(".blood"))
       .flatMap((f) =>
         Array.from(
@@ -113,7 +120,9 @@ export function render(modules: { model: Model; pick?: string[] }[], sha = revis
       }
     }
   }
-  if (blocks.some((b) => /\b(?:form_body|form_query|dotted_query)\(/.test(b)))
+  const multipart = blocks.some((b) => b.includes("multipart_body(parts,"));
+  if (multipart) runtime.push("multipart.blood");
+  if (multipart || blocks.some((b) => /\b(?:form_body|form_query|dotted_query)\(/.test(b)))
     runtime.push("form.blood");
   return {
     operations,
@@ -138,10 +147,11 @@ export function writePackage(
   dir: string,
   result: ReturnType<typeof render>,
   mode: "demo" | "fixtures" | "sdk" = "sdk",
+  backend: Backend = mode === "sdk" ? "core" : "curl",
 ) {
   mkdirSync(dir, { recursive: true });
   for (const f of result.runtime) copyFileSync(join(root, "runtime", f), join(dir, f));
-  writeFileSync(join(dir, "package.blood"), httpPackage(mode === "demo"));
+  writeHttp(dir, backend, mode === "demo");
   writeFileSync(join(dir, "api.blood"), result.source);
   json(join(dir, "operations.json"), { revision: result.revision, operations: result.operations });
   if (mode === "demo")
@@ -223,7 +233,12 @@ export async function generate(
         : sha;
     const [, provider, ...specs] = args.filter(
       (a, index) =>
-        a !== "--check" && a !== "--release" && a !== "--ref" && (ref < 0 || index !== ref + 1),
+        a !== "--workspace" &&
+        a !== "--curl" &&
+        a !== "--check" &&
+        a !== "--release" &&
+        a !== "--ref" &&
+        (ref < 0 || index !== ref + 1),
     );
     if (!/^[a-z0-9-]+$/.test(provider ?? "") || !specs.length)
       throw Error("Use --select provider resource.stable#operation ...");
@@ -252,9 +267,19 @@ export async function generate(
     const dir = join(parent, provider);
     const staging = mkdtempSync(join(parent, ".build-"));
     try {
-      writePackage(join(staging, "out"), result);
+      if (args.includes("--workspace") && args.includes("--curl"))
+        throw Error("Choose either --workspace or --curl");
+      const backend = args.includes("--curl")
+        ? "curl"
+        : args.includes("--workspace")
+          ? "workspace"
+          : "blood";
+      writePackage(join(staging, "out"), result, "sdk", backend);
+      if (backend === "blood") fetchHttp(join(staging, "out"), blood);
       if (check) {
-        const verdict = await checkPackage(join(staging, "out"), blood);
+        const checking = join(staging, backend === "workspace" ? "check" : "out");
+        if (backend === "workspace") writePackage(checking, result, "sdk", "blood");
+        const verdict = await checkPackage(checking, blood);
         if (!verdict.checked) throw Error(verdict.error);
       }
       publish(staging, dir);

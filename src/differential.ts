@@ -289,7 +289,7 @@ export async function differential() {
     }
     const expected = [];
     for (const fixture of cases) expected.push(await reference(root, fixture));
-    writePackage(dir, result);
+    writePackage(dir, result, "sdk", "curl");
     writeFileSync(join(dir, "package.blood"), httpPackage(true));
     for (const file of ["main.blood", "trace.blood"])
       copyFileSync(join(import.meta.dir, "../examples/differential", file), join(dir, file));

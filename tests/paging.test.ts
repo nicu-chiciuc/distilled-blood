@@ -50,10 +50,11 @@ test.skipIf(!existsSync(blood))(
         String.raw`namespace sdk
 
 layer VerifyPage(move target: str): Transport {
-    fn exchange(client: Client, method: str, path: str, body: str) -> Response fails { TransportError } {
+    fn exchange(client: Client, method: str, path: str, data: Vec<u8>) -> WireResponse fails { TransportError } {
+        let body = std.text.from_utf8_lossy(data)
         validate_request(client, method, path, body)?
         if method != "GET" || !body.is_empty() || path != target { fail .InvalidRequest }
-        Response { status: 200, body: r#"{"ok":true}"# }
+        WireResponse { status: 200, body: std.bytes.of_str(r#"{"ok":true}"#) }
     }
 }
 

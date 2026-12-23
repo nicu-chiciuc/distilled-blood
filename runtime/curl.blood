@@ -1,0 +1,102 @@
+namespace sdk
+
+// All SDK and HTTP policy lives in Blood. The host exposes the system TLS
+// implementation through libcurl's fixed-signature adapter.
+pub extern service LibHttp {
+    fn open() -> std.ffi.MutPtr<u8> = "sdk_http_open";
+    fn close(handle: std.ffi.MutPtr<u8>) = "sdk_http_close";
+    fn header(handle: std.ffi.MutPtr<u8>, line: std.ffi.CStr) -> i32 = "sdk_http_header";
+    fn perform(handle: std.ffi.MutPtr<u8>, url: std.ffi.CStr, method: std.ffi.CStr, body: [u8],
+        head: i32, timeout: u64, limit: u64, field_limit: u64, mut status: u64, mut size: u64,
+        mut field_size: u64) -> i32 = "sdk_http_perform";
+    fn copy(handle: std.ffi.MutPtr<u8>, fields: i32, mut output: [u8]) -> i32 = "sdk_http_copy";
+}
+
+pub layer NativeHttp: Transport needs { LibHttp } {
+    fn exchange(client: Client, method: str, path: str, body: Vec<u8>) -> WireResponse fails { TransportError } {
+        validate_wire(client, method, path, !body.is_empty())?
+        provide { std.mem.Arena } {
+            try { exchange_native(client, method, path, body)? } catch {
+                std.Malformed { .. } => fail .InvalidRequest,
+                _ => ?
+            }
+        }
+    }
+}
+
+priv fn exchange_native(client: Client, method: str, path: str, body: Vec<u8>) -> WireResponse
+    needs { LibHttp, std.mem.Arena } fails { std.Malformed, TransportError } {
+    let handle = LibHttp.open()
+    if handle.is_null() { fail .Unavailable }
+    defer LibHttp.close(handle)
+    let base = std.text.strip_suffix(client.base_url, "/") ?? client.base_url.clone()
+    let url = std.ffi.CStr.from_str("$base$path")?
+    let verb = std.ffi.CStr.from_str(method)?
+    for line in request_headers(client, method, !body.is_empty()) {
+        let value = std.ffi.CStr.from_str(line)?
+        let err = LibHttp.header(handle, value)
+        if err != 0 { fail .Network(err) }
+    }
+    let status: u64 = 0
+    let size: u64 = 0
+    let field_size: u64 = 0
+    let body_limit: u64 = 16777216
+    let header_limit: u64 = 262144
+    let head: i32 = if method == "HEAD" { 1 } else { 0 }
+    let err = LibHttp.perform(handle, url, verb, body, head, 30, body_limit, header_limit,
+        mut status, mut size, mut field_size)
+    if err == -1 || size > body_limit || field_size > header_limit { fail .ResponseTooLarge }
+    if err != 0 { fail .Network(err) }
+    if status < 100 || status > 599 { fail .InvalidResponse }
+    let fields = read_part(handle, 1, field_size)?
+    let raw = try { std.text.from_utf8(fields)? } catch {
+        std.Malformed { .. } => fail .InvalidResponse
+    }
+    let headers = parse_response_headers(raw)?
+    WireResponse { status, body: read_part(handle, 0, size)?, headers: move headers }
+}
+
+priv fn read_part(handle: std.ffi.MutPtr<u8>, fields: i32, size: u64) -> Vec<u8>
+    needs { LibHttp } fails { TransportError } {
+    let buffer = std.bytes.Bytes.zeroed(size)
+    if LibHttp.copy(handle, fields, mut buffer.slice_mut(0, size)) != 0 { fail .InvalidResponse }
+    std.bytes.Bytes.into_vec(move buffer)
+}
+
+// libcurl sends informational responses and trailers through the same callback.
+// Keep only the final response's header block, including duplicate fields.
+priv fn parse_response_headers(raw: str) -> Vec<Header> fails { TransportError } {
+    let headers: Vec<Header> = []
+    let in_block = false
+    for line in std.text.lines_views(raw) {
+        if line.starts_with("HTTP/") {
+            headers.clear()
+            in_block = true
+        } else if line.is_empty() || line == "\r" {
+            in_block = false
+        } else if in_block {
+            let i = line.find(":") ?? fail .InvalidResponse
+            headers.push(Header { name: line[..i].clone(), value: line[i + 1..].trim() })
+        }
+    }
+    headers
+}
+
+priv fn request_headers(client: Client, method: str, has_body: bool) -> Vec<str> {
+    let lines: Vec<str> = []
+    let accept = false
+    let content_type = false
+    for h in client.headers {
+        if std.text.eq_ignore_ascii_case(h.name, "accept") { accept = true }
+        if std.text.eq_ignore_ascii_case(h.name, "content-type") { content_type = true }
+        // A trailing semicolon asks libcurl to send an explicitly empty value.
+        if h.value.is_empty() { lines.push("${h.name};") }
+        else { lines.push("${h.name}: ${h.value}") }
+    }
+    if !accept { lines.push("Accept: application/json") }
+    if has_body && !content_type { lines.push("Content-Type: application/json") }
+    // CUSTOMREQUEST alone gives libcurl no body from which to infer a length.
+    if !has_body && (method == "POST" || method == "PUT") { lines.push("Content-Length: 0") }
+    if !client.authorization.is_empty() { lines.push("Authorization: ${client.authorization}") }
+    lines
+}

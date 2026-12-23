@@ -1,9 +1,38 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { blood, demo } from "./generate.ts";
+import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { fetchHttp } from "./native-http.ts";
+import { cache } from "./upstream.ts";
+import { blood, demo, load, render, writePackage } from "./generate.ts";
 
-const cwd = demo();
 const env = { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR };
+if (process.argv.includes("--anonymous")) {
+  if (process.argv.includes("--live") || process.argv.includes("--wrangler"))
+    throw Error("Use --anonymous on its own");
+  const dir = mkdtempSync(join(cache, "anonymous-"));
+  try {
+    const selected = render([
+      { model: load("cloudflare", "accounts.stable"), pick: ["listAccounts"] },
+    ]);
+    writePackage(dir, selected, "sdk", "blood");
+    copyFileSync(
+      join(import.meta.dir, "../examples/cloudflare/anonymous.blood"),
+      join(dir, "main.blood"),
+    );
+    fetchHttp(dir, blood);
+    execFileSync(blood, ["build", "sdk.main", "-o", "client"], { cwd: dir, env, stdio: "inherit" });
+    execFileSync(join(dir, "client"), [], {
+      cwd: dir,
+      env: { PATH: "" },
+      stdio: "inherit",
+      timeout: 90000,
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  process.exit(0);
+}
+const cwd = demo();
 execFileSync(blood, ["test"], { cwd: join(cwd, "../fixtures"), stdio: "inherit", env });
 for (const cmd of ["check", "lint", "build"])
   execFileSync(blood, [cmd], { cwd, stdio: "inherit", env });

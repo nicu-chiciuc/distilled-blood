@@ -1,4 +1,4 @@
-import { type Model, type Operation, type Shape, quote, Unsupported } from "./model.ts";
+import { type Model, type Operation, type Shape, Unsupported } from "./model.ts";
 
 type Service = {
   service: string;
@@ -208,47 +208,4 @@ export function usesXml(model: Model) {
     typeof info !== "string" &&
     (info.version === "ec2" || info.version === "query" || info.version === "xml")
   );
-}
-
-export function awsCall(
-  aws: ReturnType<typeof awsProtocol>,
-  op: Operation,
-  binary: boolean,
-  rawBytes: boolean,
-  rawText: boolean,
-) {
-  const client = aws.hostPrefix ? `aws_prefixed(client, ${quote(aws.hostPrefix)})` : "client";
-  if (aws.bearer || (aws.unsigned && aws.version !== "query")) {
-    if (binary || rawBytes || rawText) throw new Unsupported("AWS unsigned raw payload");
-    if (aws.version === "rest")
-      return `aws_public_rest(client.host, ${aws.bearer ? ".Some(client.token.clone())" : ".None"}, ${quote(op.method)}, req)`;
-    return `aws_public_rpc(client, ${quote(aws.target)}, ${quote(aws.version)}, std.json.encode(input))`;
-  }
-  const service = quote(aws.service);
-  switch (aws.version) {
-    case "cbor": {
-      const path = "/service/" + aws.target.replace(".", "/operation/");
-      return `aws_cbor_send(client, ${service}, ${quote(path)}, data)`;
-    }
-    case "query":
-    case "ec2":
-      if (aws.unsigned) return "aws_unsigned_query_send(client, form)";
-      if (aws.sigV2) return "aws_query_v2_send(client, form)";
-      return `aws_query_send(client, ${service}, form)`;
-    case "xml":
-      if (rawBytes || rawText) throw new Unsupported("AWS XML raw request");
-      return `aws_xml_${binary ? "download" : "send"}(${client}, ${service}, ${quote(op.method)}, req)`;
-    case "rest":
-      if (binary || rawBytes || rawText) {
-        const data = rawBytes ? "req.body" : "std.bytes.of_str(req.body)";
-        return `aws_rest_${binary ? "download" : "upload"}(${client}, ${service}, ${quote(op.method)}, req.path, ${data}, req.headers, ${!rawBytes && !rawText})`;
-      }
-      return `aws_rest_send(${client}, ${service}, ${quote(op.method)}, req)`;
-    default: {
-      const args = [aws.service, aws.target, aws.version].map(quote).join(", ");
-      if (aws.compatible || aws.gzip)
-        return `aws_rpc_send(${client}, ${!!aws.compatible}, ${!!aws.gzip}, ${args}, std.json.encode(input))`;
-      return `aws_json_send(${client}, ${args}, std.json.encode(input))`;
-    }
-  }
 }

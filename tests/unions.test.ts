@@ -284,31 +284,3 @@ test "nested Cloudflare Workers export states" {
   },
   180_000,
 );
-
-integration(
-  "real PostHog createQuery builds the request from a typed HogQL variant",
-  async () => {
-    const { load, render, writePackage } = await import("../generator/generate.ts");
-    const model = load("posthog", "query.stable");
-    const dir = mkdtempSync(join(root, "union-test-"));
-    try {
-      writePackage(dir, render([{ model, pick: ["createQuery"] }]));
-      writeFileSync(
-        join(dir, "query_test.blood"),
-        `namespace sdk
-
-test "prepare PostHog HogQL request" {
-    let query = ModelHogQlQuery { r#kind: .Some("HogQLQuery"), r#query: .Some("SELECT 1") }
-    let req = prepare_create_query(CreateQueryRequest { r#project_id: "123", r#query: .Some(.HogQLQuery(move query)) })?
-    assert req.path == "/api/projects/123/query/"
-    assert req.body == r#"{"query":{"kind":"HogQLQuery","query":"SELECT 1"}}"#
-}
-`,
-      );
-      fixtures(blood, dir, 1);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  },
-  240_000,
-);

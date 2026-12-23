@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { cache } from "./upstream.ts";
-import { blood } from "./generate.ts";
+import { blood, selection } from "./generate.ts";
 import { nativeSync } from "./native-sync.ts";
 
 const version = "0.0.19";
@@ -55,4 +55,5 @@ mkdirSync(cache, { recursive: true });
 setupBlood();
 if (process.argv[2] === "--compiler-only") process.exit(0);
 const providers = process.argv.slice(2);
-await nativeSync(providers.length ? providers : ["cloudflare"]);
+const selectedProviders = new Set(Object.keys(selection).map((key) => key.split("/")[0]));
+await nativeSync(providers.length ? providers : [...selectedProviders]);

@@ -1,0 +1,239 @@
+namespace conformance
+
+layer ByPath: sdk.Transport {
+    fn exchange(client: sdk.Client, method: str, path: str, data: Vec<u8>) -> sdk.WireResponse fails { sdk.TransportError } {
+        assert client.authorization == "Bearer fixture"
+        assert method == "GET" && data.is_empty()
+        let text = match path {
+            "/accounts/example/r2/buckets/media" => r#"{"success":true,"result":{"name":"media","location":"weur"}}"#,
+            "/zones?per_page=20&account.id=abc" => r#"{"success":true,"result":[],"result_info":{"page":1}}"#,
+            "/accounts?page=3" => r#"{"success":true,"result":[{"id":"a","name":"First","type":"standard"}],"result_info":{"page":3}}"#,
+            "/accounts?page=4" => r#"{"success":true,"result":[{"id":"a","name":"First","type":"standard"}],"result_info":{"page":3}}"#,
+            _ => fail .InvalidRequest,
+        }
+        sdk.WireResponse { status: 200, body: std.bytes.of_str(text) }
+    }
+}
+
+test "a single transport and credential layer serve R2, Zones and Accounts" {
+    provide { ByPath, cloudflare.Bearer(sdk.Redacted.new("fixture")), sdk.Default, std.sys.Clock.Fixed } {
+        let bucket = cloudflare.r2.get_bucket(.{ account_id: "example", bucket_name: "media" })?
+        assert bucket.location is .Some(.Weur)
+        let page = cloudflare.zones.list_zones(.{ per_page: .Some(20), account: .Some(.{ id: .Some("abc") }) })?
+        assert page.value.is_empty()
+        let items = cloudflare.accounts.list_accounts_items(.{ page: .Some(3) })
+        let .Some(first) = items.next()? else { assert false; return }
+        assert first.name == "First"
+        assert items.next()? is .None
+        assert items.next()? is .None
+    }
+}
+
+layer FirstPageOnly: sdk.Transport {
+    fn exchange(client: sdk.Client, method: str, path: str, data: Vec<u8>) -> sdk.WireResponse fails { sdk.TransportError } {
+        assert path == "/accounts?page=1"
+        let body = r#"{"success":true,"result":[{"id":"a","name":"First","type":"standard"}],"result_info":{"page":1,"total_pages":2}}"#
+        sdk.WireResponse { status: 200, body: std.bytes.of_str(body) }
+    }
+}
+
+test "stopping after one item leaves the second page unfetched" {
+    let items = cloudflare.accounts.list_accounts_items(.{})
+    provide { FirstPageOnly, cloudflare.Bearer(sdk.Redacted.new("fixture")), sdk.Default, std.sys.Clock.Fixed } {
+        let .Some(first) = items.next()? else { assert false; return }
+        assert first.name == "First"
+    }
+}
+
+test "R2 preserves typed errors with redacted detail" {
+    let body = r#"{"success":false,"errors":[{"code":10006,"message":"absent"}]}"#
+    provide { sdk.Fixture(404, move body), cloudflare.Bearer(sdk.Redacted.new("fixture")), sdk.Default, std.sys.Clock.Fixed } {
+        try {
+            let _ = cloudflare.r2.get_bucket(.{ account_id: "example", bucket_name: "media" })?
+            assert false
+        } catch {
+            cloudflare.r2.GetBucketError.NoSuchBucket(e) => {
+                assert e.code == 10006 && e.status == 404
+                assert sdk.Redacted.reveal(e.message) == "absent"
+            },
+            _ => ?
+        }
+    }
+}
+
+test "sensitive outputs require explicit access and redact JSON" {
+    let body = r#"{"success":true,"result":{"secretAccessKey":"private-key","accessKeyId":"private-id","sessionToken":"private-token"}}"#
+    provide { sdk.Fixture(200, move body), cloudflare.Bearer(sdk.Redacted.new("fixture")), sdk.Default, std.sys.Clock.Fixed } {
+        let keys = cloudflare.r2.create_temporary_credentials(.{
+            account_id: "example", bucket: "media", parent_access_key_id: "parent", permission: .Some(.ObjectReadOnly), ttl_seconds: 120.0
+        })?
+        let .Some(key) = keys.secret_access_key else { assert false; return }
+        assert sdk.Redacted.reveal(key) == "private-key"
+        assert !std.json.encode(keys).contains("private-")
+        assert std.json.encode(keys).contains("<redacted>")
+    }
+}
+
+layer Denied: sdk.Policy {
+    fn attempts() -> u64 { 3 }
+    fn observe(event: sdk.Attempt) {
+        assert event.code == 10001 && event.status == 403
+        assert event.number == 1 && !event.retry
+    }
+}
+test "permanent denial is not retried" {
+    let body = r#"{"success":false,"errors":[{"code":10001,"message":"Method not allowed for token"}]}"#
+    provide { sdk.Fixture(403, move body), cloudflare.Bearer(sdk.Redacted.new("fixture")), Denied, std.sys.Clock.Fixed } {
+        try {
+            let _ = cloudflare.zones.list_zones(.{})?
+            assert false
+        } catch {
+            cloudflare.Service.Api(e) => { assert e.kind is .Forbidden && !e.retryable },
+            _ => ?
+        }
+    }
+}
+test "writes cannot replay even for transient errors" {
+    let body = r#"{"success":false,"errors":[{"code":10001,"message":"internal error"}]}"#
+    provide { sdk.Fixture(403, move body), cloudflare.Bearer(sdk.Redacted.new("fixture")), Denied, std.sys.Clock.Fixed } {
+        try {
+            let _ = cloudflare.r2.create_temporary_credentials(.{ account_id: "x", bucket: "b", parent_access_key_id: "k", permission: .Some(.ObjectReadOnly), ttl_seconds: 120.0 })?
+            assert false
+        } catch {
+            cloudflare.Service.Api(e) => { assert e.kind is .Forbidden && e.retryable },
+            _ => ?
+        }
+    }
+}
+
+layer Refresh: cloudflare.Credentials needs { std.sys.Clock } {
+    fn token() -> sdk.Redacted {
+        if std.sys.Clock.now() == 0 { sdk.Redacted.new("first") } else { sdk.Redacted.new("fresh") }
+    }
+}
+layer Recover: sdk.Transport {
+    fn exchange(client: sdk.Client, method: str, path: str, data: Vec<u8>) -> sdk.WireResponse fails { sdk.TransportError } {
+        if client.authorization == "Bearer first" {
+            return sdk.WireResponse {
+                status: 403, body: std.bytes.of_str(r#"{"errors":[{"code":10001,"message":"Internal Error"}]}"#),
+                headers: [.{ name: "retry-after", value: "2" }]
+            }
+        }
+        assert client.authorization == "Bearer fresh"
+        sdk.WireResponse { status: 200, body: std.bytes.of_str(r#"{"success":true,"result":[]}"#) }
+    }
+}
+
+test "a transient 10001 waits for Retry-After and re-resolves credentials" {
+    provide { Recover, Refresh, sdk.Default, std.sys.Clock.Test } {
+        let page = cloudflare.zones.list_zones(.{})?
+        assert page.value.is_empty()
+        assert std.sys.Clock.now() == 2000000000
+    }
+}
+
+test "callers can switch retries off" {
+    provide { Recover, Refresh, sdk.Once, std.sys.Clock.Test } {
+        try {
+            let _ = cloudflare.zones.list_zones(.{})?
+            assert false
+        } catch {
+            cloudflare.Service.Api(e) => { assert e.retryable && e.code == 10001 },
+            _ => ?
+        }
+        assert std.sys.Clock.now() == 0
+    }
+}
+
+test "zero page and size stop before transport" {
+    assert (try cloudflare.zones.prepare_list_zones(.{ page: .Some(0) })) is .Err(.InvalidRequest)
+    assert (try cloudflare.zones.prepare_list_zones(.{ per_page: .Some(0) })) is .Err(.InvalidRequest)
+}
+
+layer Writes: sdk.Transport {
+    fn exchange(client: sdk.Client, method: str, path: str, data: Vec<u8>) -> sdk.WireResponse fails { sdk.TransportError } {
+        assert method == "POST"
+        let body = std.text.from_utf8_lossy(data)
+        if path == "/v1/entitlements/features" {
+            assert client.base_url == "https://api.stripe.com"
+            assert client.authorization == "Bearer fixture"
+            assert client.headers[0].name == "Stripe-Version" && client.headers[0].value == "2026-12-16.endive"
+            assert client.headers[1].value == "application/x-www-form-urlencoded"
+            assert client.headers[2].name == "Idempotency-Key" && client.headers[2].value == "offline"
+            assert body == "expand%5B0%5D=customer&expand%5B1%5D=subscription&lookup_key=test&metadata%5Bregion%5D=A%2BB+%26+C&name=Caf%C3%A9+*+%7E"
+            return sdk.WireResponse { status: 200, body: std.bytes.of_str(r#"{"active":true,"id":"feat","livemode":false,"lookup_key":"test","metadata":{},"name":"Café * ~","object":"entitlements.feature"}"#) }
+        }
+        assert path == "/" && client.base_url == "https://dynamodb.us-east-1.amazonaws.com"
+        assert body == r#"{"TableName":"Music","Key":{"Artist":{"S":"Acme Band"}}}"#
+        // Pinned @distilled.cloud/aws4signer with allHeaders and a fixed epoch clock.
+        assert client.authorization == "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/19700101/us-east-1/dynamodb/aws4_request, SignedHeaders=content-type;host;x-amz-date;x-amz-target, Signature=27e5e0c7f81ca6d04eb6e7b2d04be44589114bd4ba0901e37bf90bcb876f78ae"
+        sdk.WireResponse { status: 200, body: std.bytes.of_str(r#"{"Item":{"Album":{"S":"Happy Day"},"Cover":{"B":"AP8="}}}"#) }
+    }
+}
+
+test "provider credentials are distinct while Stripe and DynamoDB share transport" {
+    let config = sdk.AwsClient { host: "dynamodb.us-east-1.amazonaws.com", signing_region: "us-east-1", access_key_id: "AKIDEXAMPLE", secret_access_key: "dummy-secret" }
+    provide { Writes, sdk.Default, std.sys.Clock.Fixed, stripe.ApiKey(sdk.Redacted.new("fixture")), aws.Static(move config) } {
+        let metadata: Map<str, str> = Map.new()
+        metadata.insert("region", "A+B & C")
+        let feature = stripe.api.create_entitlements_feature(.{
+            expand: .Some(["customer", "subscription"]), lookup_key: "test",
+            metadata: .Some(move metadata), name: "Café * ~", idempotency_key: "offline"
+        })?
+        assert feature.id == "feat"
+        let key: Map<str, aws.dynamodb.ModelAttributeValue> = Map.new()
+        key.insert("Artist", .S("Acme Band"))
+        let result = aws.dynamodb.get_item(.{ table_name: "Music", key: move key })?
+        let .Some(item) = result.item else { assert false; return }
+        let .Some(.B(cover)) = item.get_cloned_str("Cover") else { assert false; return }
+        assert cover.bytes[0] == 0 && cover.bytes[1] == 255
+    }
+}
+
+layer CheckLimit: sdk.Policy {
+    fn attempts() -> u64 { 3 }
+    fn observe(event: sdk.Attempt) {
+        assert event.operation == "ListZones"
+        assert event.status == 200 && event.code == 971
+        assert event.number <= 3 && event.retry == (event.number < 3)
+    }
+}
+test "a 200 throttle envelope uses a bounded retry policy" {
+    let body = r#"{"success":false,"errors":[{"code":971,"message":"throttling"}]}"#
+    provide { sdk.Fixture(200, move body), cloudflare.Bearer(sdk.Redacted.new("fixture")), CheckLimit, std.sys.Clock.Test } {
+        try {
+            let _ = cloudflare.zones.list_zones(.{})?
+            assert false
+        } catch {
+            cloudflare.Service.Api(e) => { assert e.kind is .TooManyRequests },
+            _ => ?
+        }
+        assert std.sys.Clock.now() > 0
+    }
+}
+
+test "operation matcher wins over the HTTP status before retry" {
+    let body = r#"{"success":false,"errors":[{"code":10006,"message":"absent"}]}"#
+    provide { sdk.Fixture(503, move body), cloudflare.Bearer(sdk.Redacted.new("fixture")), sdk.Default, std.sys.Clock.Test } {
+        try {
+            let _ = cloudflare.r2.get_bucket(.{ account_id: "example", bucket_name: "media" })?
+            assert false
+        } catch {
+            cloudflare.r2.GetBucketError.NoSuchBucket(e) => { assert !e.retryable },
+            _ => ?
+        }
+        assert std.sys.Clock.now() == 0
+    }
+}
+
+test "an empty API token is rejected before dispatch" {
+    provide { ByPath, cloudflare.Bearer(sdk.Redacted.new("")), sdk.Default, std.sys.Clock.Fixed } {
+        try {
+            let _ = cloudflare.zones.list_zones(.{})?
+            assert false
+        } catch {
+            cloudflare.MissingCredentials {} => {},
+            _ => ?
+        }
+    }
+}

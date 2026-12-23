@@ -1,16 +1,7 @@
-import {
-  existsSync,
-  readdirSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { checkOperations, reference } from "./upstream-worker";
-import { cache, catalog, download, revision, type Provider } from "./upstream";
+import { checkOperations } from "./upstream-worker";
+import { download, type Provider } from "./upstream";
 
 // Compare a cached catalog with the reference SDKs without fetching or executing upstream code.
 export function checkCached(p: Provider, dest: string, revision: string, expected: string[]) {
@@ -84,93 +75,4 @@ export function publish(tmp: string, dest: string) {
     if (existsSync(join(tmp, "old"))) renameSync(join(tmp, "old"), dest);
     throw error;
   }
-}
-
-if (import.meta.main) {
-  const [repository, ...args] = process.argv.slice(2);
-  if (!repository || !args.length)
-    throw new Error(
-      "Usage: bun generator/extract.ts <distilled-repo> <provider...|--all|--catalog|--verify>",
-    );
-  const repo = resolve(repository);
-  const entries = catalog(repo);
-  if (args.length > 1 && args.some((a) => a.startsWith("--")))
-    throw new Error("Choose one mode or pass a list of providers");
-  const verify = args[0] === "--verify";
-  const all = args[0] === "--all" || verify;
-  mkdirSync(join(cache, "models"), { recursive: true });
-  mkdirSync(join(cache, "logs"), { recursive: true });
-  const inventory = entries.map(({ files, ...p }) => p);
-  writeFileSync(
-    join(cache, "catalog.json"),
-    JSON.stringify({ revision, providers: inventory }, null, 2) + "\n",
-  );
-  if (args[0] === "--catalog") {
-    console.table(entries.map((p) => ({ name: p.name, smithy: p.smithy, graphql: p.graphql })));
-    process.exit(0);
-  }
-  const chosen = all ? entries : entries.filter((p) => args.includes(p.name));
-  for (const name of args)
-    if (!all && !chosen.some((p) => p.name === name)) throw new Error("Unknown generator " + name);
-  const outcomes: Record<
-    string,
-    | { status: "matched"; modules: number; operations: number; unstable: number }
-    | { status: "unsupported" | "failed"; reason: string }
-  > = {};
-  let failed = 0;
-  async function extract(p: Provider) {
-    const tmp = mkdtempSync(join(cache, ".upstream-" + p.name + "-"));
-    const dest = join(cache, "models", p.name);
-    const log = join(cache, "logs", p.name + ".log");
-    try {
-      if (verify) {
-        const stats = checkCached(p, dest, revision, reference(repo, p));
-        outcomes[p.name] = { status: "matched", ...stats };
-        console.log(p.name, stats.operations, "operations", stats.modules, "modules");
-        return;
-      }
-      const stats = await convert(repo, revision, p, tmp, log);
-      publish(tmp, dest);
-      outcomes[p.name] = { status: "matched", ...stats };
-      console.log(p.name, stats.operations, "operations", stats.modules, "modules");
-    } catch (e) {
-      failed++;
-      const message = (e instanceof Error ? e.message : String(e)).replaceAll(tmp, "<temporary>");
-      outcomes[p.name] = { status: "failed", reason: message };
-      console.error(p.name, message);
-    } finally {
-      rmSync(tmp, { recursive: true, force: true });
-    }
-  }
-
-  const queue = chosen.slice();
-  await Promise.all(
-    Array.from({ length: 3 }, async () => {
-      while (queue.length) {
-        const p = queue.shift()!;
-        if (p.smithy) await extract(p);
-        else {
-          if (!all) failed++;
-          console.warn(p.name, "unsupported GraphQL generator");
-          outcomes[p.name] = { status: "unsupported", reason: "GraphQL only" };
-        }
-      }
-    }),
-  );
-  const providers = chosen.map((p) => ({ name: p.name, ...outcomes[p.name] }));
-  writeFileSync(
-    join(cache, all ? "coverage.json" : "last-extract.json"),
-    JSON.stringify({ revision, providers }, null, 2) + "\n",
-  );
-  const matched = Object.values(outcomes).filter((x) => x.status === "matched").length;
-  const unsupported = Object.values(outcomes).filter((x) => x.status === "unsupported").length;
-  console.log(
-    matched,
-    "matched,",
-    unsupported,
-    "unsupported,",
-    chosen.length - matched - unsupported,
-    "failed",
-  );
-  if (failed) process.exitCode = 1;
 }

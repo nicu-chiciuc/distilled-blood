@@ -3,8 +3,6 @@
 // executes a converter at request time.
 import { createHash } from "node:crypto";
 import {
-  constants,
-  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -22,7 +20,7 @@ import { converterPaths, servicePaths } from "./upstream-worker.ts";
 
 type Source = "converted" | "reused" | "cached";
 type Entry = ReturnType<typeof checkCached> & { name: string; source: Source };
-type Options = { repo?: string; root?: string; seed?: string };
+type Options = { repo?: string; root?: string };
 
 // Match the whole SDK catalog in one pass. A new service directory cannot
 // silently disappear because we didn't know which generator owned it.
@@ -132,13 +130,10 @@ function reuse(src: string, dest: string, prior: string, revision: string) {
   for (const file of readdirSync(src).filter((f) => f.endsWith(".json"))) {
     const from = join(src, file),
       to = join(dest, file);
-    if (prior === revision) copyFileSync(from, to, constants.COPYFILE_FICLONE);
-    else {
-      const model = JSON.parse(readFileSync(from, "utf8"));
-      if (model.revision !== prior) throw Error("Mismatched cached revision for " + file);
-      model.revision = revision;
-      writeFileSync(to, JSON.stringify(model) + "\n");
-    }
+    const model = JSON.parse(readFileSync(from, "utf8"));
+    if (model.revision !== prior) throw Error("Mismatched cached revision for " + file);
+    model.revision = revision;
+    writeFileSync(to, JSON.stringify(model) + "\n");
   }
 }
 
@@ -159,7 +154,6 @@ export async function nativeSync(args: string[], options: Options = {}) {
   if (values.all && positionals.length) throw Error("Use --all or provider names");
   const repo = options.repo ?? repository;
   const root = options.root ?? join(cache, "native");
-  const seed = options.seed ?? join(cache, "models");
   const release = values.latest ? await latest() : undefined;
   const revision = commit(values.ref ?? (release ? "v" + release : pinned), repo);
   if (
@@ -193,14 +187,8 @@ export async function nativeSync(args: string[], options: Options = {}) {
       let source: Source = "converted";
       if (!values.refresh) {
         const prior = old.find((sha) => valid(join(root, sha, "models", name), key));
-        const legacy = join(seed, name);
         if (prior) {
           reuse(join(root, prior, "models", name), out, prior, revision);
-          source = "reused";
-        } else if (revision === pinned && !existsSync(stamp(dest)) && existsSync(legacy)) {
-          // The pre-sync cache is trusted only for its exact built-in pin.
-          // Validate its SDK identity before accepting any files from it.
-          reuse(legacy, out, pinned, revision);
           source = "reused";
         }
       }

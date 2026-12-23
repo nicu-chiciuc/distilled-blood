@@ -294,8 +294,7 @@ impl std.Json for ${name} {
         let end = at
         std.json.skip_value_at(bytes, mut end, depth)?
         let c = std.json.Cursor.new(bytes[at..end])
-        ${decode.join("\n        ")}
-        ${external ? "" : bad}
+        ${(external ? decode : [...decode, bad]).join("\n        ")}
     }
 }`;
 }

@@ -13,14 +13,26 @@ export type Trace = {
   names: string[];
 };
 
+const test = "packages/cloudflare/test/pagination.test.ts";
+const protocol = "packages/cloudflare/test/protocol.test.ts";
+
+export function vitestArgs(root: string, config: "vitest" | "blood") {
+  const protocolLines = protocolTests(readFileSync(join(root, protocol), "utf8"));
+  return [
+    join(import.meta.dir, "../../node_modules/vitest/vitest.mjs"),
+    "run",
+    "--config",
+    config + ".config.ts",
+    test,
+    ...protocolLines.map((n) => protocol + ":" + n),
+  ];
+}
+
 export function upstreamSuites(root: string): Trace[] {
   const source = (name: string) => git(repository, "show", trusted + ":" + name);
-  const test = "packages/cloudflare/test/pagination.test.ts";
-  const protocol = "packages/cloudflare/test/protocol.test.ts";
   mkdirSync(join(root, "packages/cloudflare/test"), { recursive: true });
   writeFileSync(join(root, test), source(test));
   const suite = source(protocol);
-  const protocolLines = protocolTests(suite);
   writeFileSync(join(root, protocol), suite);
   writeFileSync(
     join(root, "kv-adapter.ts"),
@@ -53,20 +65,9 @@ export function upstreamSuites(root: string): Trace[] {
  };
  `,
   );
-  for (const config of ["vitest", "blood"]) {
+  for (const config of ["vitest", "blood"] as const) {
     console.log(config === "vitest" ? "Reference SDK" : "Native Blood SDK");
-    execFileSync(
-      "node",
-      [
-        join(import.meta.dir, "../../node_modules/vitest/vitest.mjs"),
-        "run",
-        "--config",
-        config + ".config.ts",
-        test,
-        ...protocolLines.map((n) => protocol + ":" + n),
-      ],
-      { cwd: root, stdio: "inherit", timeout: 60000 },
-    );
+    execFileSync("node", vitestArgs(root, config), { cwd: root, stdio: "inherit", timeout: 60000 });
   }
   const hits = readFileSync(join(root, "kv.jsonl"), "utf8")
     .trim()

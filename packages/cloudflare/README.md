@@ -28,6 +28,16 @@ For example, the [rate-limit test](https://github.com/alchemy-run/distilled/blob
 
 The [selector](../../tests/vitest/select.ts) finds tests that call getNamespace or the suite's globalCase helper. It excludes six known cases covering other credential modes, custom hosts, lenient decoding and strict unknown-field diagnostics. The other 20 skipped tests exercise different operations. A new operation still needs a binding to the test runner. Passing a test checks the observed behavior of that call. It does not establish identical Effect and Blood APIs, all validation modes or live service behavior.
 
+## How we check the adapters
+
+Run `bun run mutations` after setup. The [runner](../../tests/mutations.ts) copies the SDK to a temporary workspace and checks that both implementations pass first. It then breaks one behavior at a time and requires a specific test to fail. A missing edit site, compilation error, timeout or unrelated failure cannot satisfy that check.
+
+- Distilled's assertions catch a wrong URL, wrong auth scheme, a title read from the ID field, a wrong retry delay, a permanent denial marked retryable and a listing that stops after the first of three pages.
+- The KV adapter rejects a generic error carrying a typed error's name and a camelCase key in the serialized Blood result. Earlier versions silently converted both to the expected TypeScript values. [Direct Blood tests](../../tests/native/kv.blood) check the error variant and JSON key independently.
+- [Retry](../../tests/native/tests.blood) and [pagination](../../tests/native/pages.blood) tests in Blood catch two cases outside the selected upstream assertions. One disables default retries. The other stops on a short page when the caller requested a larger page and the server reports more items.
+
+When a refactor moves a mutation site, update the edit to reproduce the same fault. These checks cover specific regressions with mocked HTTP. They give no estimate of coverage across the catalog.
+
 ## How to tell whether a change helps
 
 Run `bun run compare` after setup in a checkout with commit [b3bc7f88](https://github.com/nicu-chiciuc/distilled-blood/commit/b3bc7f883c49864d371bc35748d922f36c93091b) in its Git history. The command builds the old Zones and R2 packages from that commit in a temporary directory. It leaves the working tree alone. Normal verification runs the current client against pinned Distilled without requiring Git history.

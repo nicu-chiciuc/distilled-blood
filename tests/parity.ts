@@ -24,7 +24,7 @@ try {
   cmd("pkg", "fetch", "--frozen");
   cmd("check");
   const report = JSON.parse(cmd("test", "--engine", "native", "--json"));
-  ok(report.ok && report.executed >= 13 && report.passed === report.executed);
+  ok(report.ok && report.executed >= 16 && report.passed === report.executed);
   console.log(report.passed, "native tests passed");
   const bin = join(dir, "replay");
   equal(

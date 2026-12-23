@@ -16,6 +16,16 @@ type Failure = {
   retry_after?: number | null;
 };
 type Class = new (values: Record<string, unknown>) => Error;
+// Accept only the native wire spelling. Normalizing every key to camelCase
+// used to hide a broken Blood encoder that emitted supportsUrlEncoding.
+const fields = new Map([
+  ["id", "id"],
+  ["title", "title"],
+  ["jurisdiction", "jurisdiction"],
+  ["mode", "mode"],
+  ["supports_url_encoding", "supportsUrlEncoding"],
+]);
+
 export function bindNamespace(
   credentials: Effect.Effect<Token>,
   classes: Record<string, Class>,
@@ -71,10 +81,11 @@ export function bindNamespace(
         return yield* Effect.fail(err);
       }
       return Object.fromEntries(
-        Object.entries(result.value).map(([k, v]) => [
-          k.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase()),
-          v,
-        ]),
+        Object.entries(result.value).map(([key, value]) => {
+          const field = fields.get(key);
+          if (!field) throw Error("Unexpected native KV field " + key);
+          return [field, value];
+        }),
       );
     });
 }

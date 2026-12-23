@@ -183,11 +183,13 @@ priv fn aws_rpc_send(client: AwsClient, compatible: bool, gzip: bool, service_na
     let headers: Vec<Header> = []
     if compatible { headers.push(Header { name: "x-amzn-query-mode", value: "true" }) }
     let bytes = std.bytes.of_str(body)
-    if gzip && bytes.len() >= 10240 {
+    let compressed = gzip && bytes.len() >= 10240
+    if compressed {
         headers.push(Header { name: "Content-Encoding", value: "gzip" })
         bytes = std.compress.gzip.compress(bytes)
     }
     let http = aws_signed(client, service_name, "POST", "/", bytes, headers, "application/x-amz-json-$version", target, std.sys.Clock.wall())?
+    if compressed { http.body_encoding = .Some(BodyEncoding { name: "gzip" }) }
     send_bytes(http, "POST", "/", bytes, [])?
 }
 
@@ -344,11 +346,15 @@ priv fn fault_reported(body: std.json.Value) -> bool {
 
 // AWS JSON accepts both the full shape ID and its local name. Repeated
 // headers may have been joined by a proxy. Only the first error counts.
-priv fn fault_aws_code(res: Response) -> str fails { std.json.Bad } {
-    let body = if res.body.is_empty() { std.json.Value.Null } else { std.json.Value.parse(res.body)? }
+priv fn fault_aws_body_code(text: str) -> Option<str> {
+    let body = std.json.Value.parse(text) ?? return .None
+    fault_text(body, ["/__type", "/code"])
+}
+
+priv fn fault_aws_code(res: Response) -> str {
     let raw = response_header(res, "x-amzn-errortype")
         ?? response_header(res, "x-amz-errortype")
-        ?? fault_text(body, ["/__type", "/code"])
+        ?? fault_aws_body_code(res.body)
         ?? return ""
     let first = raw[..(raw.find(",") ?? raw.len())].trim()
     let code = first[..(first.find(":") ?? first.len())]
@@ -553,9 +559,14 @@ pub struct Header {
     pub value: str,
 }
 
+// Only the body encoder can construct this proof. A plain caller-supplied
+// Content-Encoding header must never change how a request is interpreted.
+pub struct BodyEncoding { priv name: str }
+
 pub struct Client {
     pub base_url: str,
     pub authorization: str = "",
+    pub body_encoding: Option<BodyEncoding> = .None,
     pub headers: Vec<Header> = [],
 }
 
@@ -597,15 +608,19 @@ pub layer Fixture(move status: u64, move body_text: str): Transport {
 priv fn as_text(move wire: WireResponse) -> Response fails { TransportError } {
     let WireResponse { status, body, headers } = move wire
     let text = try { std.text.from_utf8(body)? } catch {
-        std.Malformed { .. } => fail .InvalidResponse
+        std.Malformed { .. } => {
+            if status >= 200 && status < 300 { fail .InvalidResponse }
+            // Preserve the status and headers of a binary gateway error.
+            ""
+        }
     }
     Response { status, body: move text, headers: move headers }
 }
 
 priv fn with_headers(client: Client, extra: Vec<Header>) -> Client {
-    let headers = client.headers.clone()
-    for header in extra { headers.push(header.clone()) }
-    Client { base_url: client.base_url.clone(), authorization: client.authorization.clone(), headers: move headers }
+    let merged = client.clone()
+    for header in extra { merged.headers.push(header.clone()) }
+    merged
 }
 
 pub fn send_headers(client: Client, method: str, path: str, body: str, extra: Vec<Header>) -> Response
@@ -694,7 +709,11 @@ priv fn validate_wire(client: Client, method: str, path: str, has_body: bool) fa
     let names: Vec<str> = []
     for header in client.headers {
         let name = std.text.ascii_lower_str(header.name)
-        if !valid_header_name(name) || !valid_header_value(header.value) || names.contains(name) { fail .InvalidRequest }
+        if !valid_header_value(header.value) || names.contains(name) { fail .InvalidRequest }
+        if name == "content-encoding" {
+            let .Some(encoding) = client.body_encoding else { fail .InvalidRequest }
+            if !has_body || header.value != encoding.name { fail .InvalidRequest }
+        } else if !valid_header_name(name) { fail .InvalidRequest }
         names.push(move name)
     }
     if method == "HEAD" && has_body { fail .InvalidRequest }

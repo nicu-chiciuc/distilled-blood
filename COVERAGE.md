@@ -6,7 +6,7 @@ Blood 0.0.19 checked 162,980 of 163,845 ordinary SDK operations (99.47%) plus 1,
 
 ## Offline protocol checks
 
-A separate Blood app passed 18 Google and Cloudflare tests from [Distilled ebc61927b9](https://github.com/alchemy-run/distilled/tree/ebc61927b9e227464cc09bad4ed161171bae63ed). It also passed 4 Google URL checks and native error checks. No live credentials were used.
+A separate Blood app passed 18 Google and Cloudflare tests from [Distilled ebc61927b9](https://github.com/alchemy-run/distilled/tree/ebc61927b9e227464cc09bad4ed161171bae63ed). It also passed 5 Google URL checks and native error checks. No live credentials were used.
 
 Using the same generator on the pinned Smithy test services, 46 AWS Query and EC2 Query request comparisons and 41 response comparisons passed. 44 operation cases were skipped. These scenarios exercise shared protocol code and do not measure how many production operations work.
 

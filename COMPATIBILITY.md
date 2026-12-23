@@ -2,11 +2,11 @@
 
 Generated from [Distilled v1.0.0-rc.24](https://github.com/alchemy-run/distilled/tree/f0c442f793370b1e3f27086ac04277e28acaa425).
 
-Blood 0.0.19 checked 157,168 of 158,331 ordinary SDK operations (99.27%) plus 1,539 GraphQL roots. The source scan matched 3,649 service modules from 154 Smithy generators. A compiler check establishes that the generated code type-checks. It does not test the remote service, credentials or exact wire behavior.
+Blood 0.0.19 checked 157,239 of 158,331 ordinary SDK operations (99.31%) plus 1,539 GraphQL roots. The source scan matched 3,649 service modules from 154 Smithy generators. A compiler check establishes that the generated code type-checks. It does not test the remote service, credentials or exact wire behavior.
 
 ## Offline protocol checks
 
-A separate Blood app passed 18 Google and Cloudflare tests from [Distilled ebc61927b9](https://github.com/alchemy-run/distilled/tree/ebc61927b9e227464cc09bad4ed161171bae63ed). It also passed 4 Google URL checks and native error checks. No live credentials were used.
+A separate Blood app passed 18 Google and Cloudflare tests from [Distilled ebc61927b9](https://github.com/alchemy-run/distilled/tree/ebc61927b9e227464cc09bad4ed161171bae63ed). It also passed 5 Google URL checks and native error checks. No live credentials were used.
 
 Using the same generator on the pinned Smithy test services, 46 AWS Query and EC2 Query request comparisons and 41 response comparisons passed. 44 operation cases were skipped. These scenarios exercise shared protocol code and do not measure how many production operations work.
 
@@ -18,7 +18,7 @@ Modal uses one shared Blood gRPC package. Each counted method has a matching Dis
 
 | Generator | Matched | Emitted | Skipped | Open data | Unmatched | Checked |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **All** | 158,331 | 157,168 | 1,163 | 32,637 | 245 | 157,168 |
+| **All** | 158,331 | 157,239 | 1,092 | 32,651 | 245 | 157,239 |
 | acme | 12 | 0 | 12 | 0 | 0 | 0 |
 | adyen | 30 | 30 | 0 | 0 | 0 | 30 |
 | agent37 | 84 | 81 | 3 | 13 | 0 | 81 |
@@ -66,7 +66,7 @@ Modal uses one shared Blood gRPC package. Each counted method has a matching Dis
 | executor | 124 | 124 | 0 | 46 | 0 | 124 |
 | fly-io | 178 | 178 | 0 | 19 | 55 | 178 |
 | forgejo | 496 | 496 | 0 | 29 | 0 | 496 |
-| gcp | 31,648 | 31,576 | 72 | 13,481 | 9 | 31,576 |
+| gcp | 31,648 | 31,647 | 1 | 13,495 | 9 | 31,647 |
 | github | 1,258 | 1,258 | 0 | 239 | 0 | 1,258 |
 | grafana-cloud | 55 | 55 | 0 | 18 | 0 | 55 |
 | grafana | 254 | 254 | 0 | 53 | 0 | 254 |
@@ -180,8 +180,8 @@ Modal uses one shared Blood gRPC package. Each counted method has a matching Dis
 | --- | ---: |
 | non-scalar delimited parameter | 260 |
 | AWS S3 endpoint and signing | 212 |
-| binary data | 178 |
 | non-JSON media | 168 |
+| binary data | 107 |
 | indistinguishable union payloads | 73 |
 | AWS event or byte stream | 47 |
 | custom credentials | 37 |

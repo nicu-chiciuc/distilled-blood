@@ -6,7 +6,9 @@ Typed [Blood](https://blood-lang.org/) clients generated from [Distilled](https:
 
 ## Current status
 
-**Experimental.** Blood 0.0.19 type-checked bindings for **99.47%** of the service operations in the [Distilled snapshot used here](COVERAGE.md) (162,980 of 163,845). The compiler also checked 1,550 GraphQL root fields, counted separately. [Runtime tests](#what-the-tests-prove) cover a much smaller set. Live testing so far covers a few read-only Cloudflare calls.
+**Experimental.** [Offline tests](#what-the-tests-prove) include 18 upstream Google and Cloudflare cases and 87 AWS Query and EC2 Query cases. Live testing so far covers a few read-only Cloudflare calls.
+
+Blood 0.0.19 type-checked bindings for **99.47%** of the service operations in the [Distilled snapshot used here](COVERAGE.md) (162,980 of 163,845). The compiler also checked 1,550 GraphQL root fields, counted separately. The percentage measures compilation only.
 
 | What’s missing | What to expect |
 | --- | --- |
@@ -14,7 +16,6 @@ Typed [Blood](https://blood-lang.org/) clients generated from [Distilled](https:
 | Streaming and uploads | REST buffers bodies and limits responses to 16 MiB. Some multipart uploads and AWS event streams are unsupported. |
 | Pagination and authentication | Handle page tokens, credential refresh and retries in your app. Some services also need an explicit endpoint. |
 | GraphQL | Supply the selection and result type for object results. Subscriptions are unsupported. |
-| [Known runtime bugs](#known-runtime-bugs) | Large GitHub IDs, CloudWatch compression and some AWS and Google error responses can fail even when the code compiles. |
 
 Use test credentials only. Blood 0.0.19 describes its [TLS and cryptography](https://github.com/anomalyco/blood/blob/v0.0.19/pkg/http/README.md) as pre-alpha and unaudited.
 
@@ -150,7 +151,7 @@ The first argument selects where the SDK sends credentials. Each generated opera
 Generate one package that uses three wire protocols.
 
 ```sh
-bun run generate --select aws 'iam.stable#listUsers' 'cloudwatch.stable#listMetrics' 'eventbridgev2.stable#listEventBuses' --workspace --check
+bun run generate --select aws 'iam.stable#listUsers' 'cloudwatch.stable#listMetrics' 'cloudwatch.stable#putMetricData' 'eventbridgev2.stable#listEventBuses' --workspace --check
 ```
 
 With a configured `sdk.AwsClient` and the `sdk.Transport` and `std.sys.Clock` services in scope, a Query call looks like this.
@@ -167,7 +168,7 @@ The caller supplies the service host, signing region, credentials and any idempo
 - [AWS Query](https://smithy.io/2.0/aws/protocols/aws-query-protocol.html) and [EC2 Query](https://smithy.io/2.0/aws/protocols/aws-ec2-query-protocol.html) encode the action, service version and modeled fields as form data. Generated readers consume [Blood XML](https://github.com/anomalyco/blood/blob/v0.0.19/pkg/xml/README.md) tokens and construct typed results. Query timestamps use `JsonDateTime`. The XML reader rejects declarations, mismatched tags, extra roots and nesting past 128 elements. [SimpleDB](https://docs.aws.amazon.com/AmazonSimpleDB/latest/DeveloperGuide/HMACAuth.html) uses SigV2. The STS SAML and web identity exchanges take `sdk.AwsPublicClient` with only a host.
 - [REST-XML](https://smithy.io/2.0/aws/protocols/aws-restxml-protocol.html) uses Blood XML for CloudFront and Route 53. The generated codecs bind XML elements separately from HTTP headers. REST-JSON supports fixed query parameters, timestamp bindings and explicit payloads, including Lambda invocation with binary input and output. Signed requests use the actual body bytes.
 - Operations with an empty auth list take `AwsPublicClient`. Bearer services take `AwsBearerClient` with a host and token. For Glacier, the SDK sets the version header and defaults the account ID to `-`. Operations requiring a tree checksum are skipped.
-- Services advertising both AWS JSON and RPC v2 CBOR use the JSON protocol selected by Distilled. CloudWatch and SQS send the Query compatibility header. CloudWatch currently [fails to send compressed metric requests](#known-runtime-bugs).
+- Services advertising both AWS JSON and RPC v2 CBOR use the JSON protocol selected by Distilled. CloudWatch and SQS send the Query compatibility header. CloudWatch compresses `putMetricData` requests of 10 KiB or more before signing the compressed bytes.
 - [RPC v2 CBOR](https://smithy.io/2.0/additional-specs/protocols/smithy-rpc-v2.html) uses [Blood CBOR](https://github.com/anomalyco/blood/blob/v0.0.19/pkg/cbor/README.md) to encode and decode binary data directly. Bytes stay bytes. Timestamp tag 1 carries epoch seconds. Unsupported shape kinds block generation.
 
 ## Modal over HTTP/2
@@ -199,13 +200,13 @@ bun run sync --latest --check --protocol --trust-converters
 - The extractor compares module, tier, operation name and method kind to the actual TypeScript exports. A mismatch stops the refresh. Reuse requires matching converter inputs, service trees, mirror and generator fingerprints, plus model checksums. New wire protocols still require an implementation.
 - Each module has a manifest with the original name, Blood function or explicit skip reason, open data and unresolved error matchers. Very large packages split between operations. Each part has the complete dependency graph for its operations. A selected operation always gets its whole graph.
 - Generation stages a revision in isolation. Failed compiler checks leave the previous published directory intact and produce a failure report. Unchecked runs only measure generation. Compiler verdicts are cached by compiler binary and every source input. The full build stays local until the packages command exports service sources into the tracked catalog.
-- To update the release lock explicitly, append `--accept` to a complete successful latest check. The checked-in GitHub workflow is read-only and opt-in. A manual run or setting TRACK_DISTILLED_RELEASES to true authorizes upstream converter execution on the hosted runner. The workflow uploads reports and never changes the lock or opens a PR.
+- To update the release lock explicitly, append `--accept` to a complete successful latest check. The release workflow is read-only and opt-in. It syncs the pinned development models, runs the real-model tests and then checks the candidate. A manual run or setting TRACK_DISTILLED_RELEASES to true authorizes upstream converter execution on the hosted runner. The workflow uploads reports and never changes the lock or opens a PR.
 
 ## What the types mean
 
 A request uses required fields, optional values, typed collections, enums and tagged unions. A missing optional property is omitted. For an optional nullable property, `.Some(.None)` sends null. Required non-nullable fields reject null. On reads, null for an optional non-nullable field is treated as missing. This occurs on Cloudflare account responses.
 
-The codecs keep original wire keys, including renamed fields and keys containing punctuation. They read objects once to index their properties, then decode each declared member. Known structures have no field budget. Unknown enum values can round-trip, while closed discriminator enums reject them. A union with multiple successful equally specific decoders fails decoding. Some member combinations are indistinguishable at generation time and are skipped.
+The codecs keep original wire keys, including renamed fields and keys containing punctuation. They read objects once to index their properties, then decode each declared member. Known structures have no field budget. REST enums and generated GraphQL result enums preserve unknown values. Input-only GraphQL enums and closed union discriminators reject unknown variants. A union with multiple successful equally specific decoders fails decoding. Some member combinations are indistinguishable at generation time and are skipped.
 
 A modeled Document can contain arbitrary JSON. It maps to `std.json.Value`. A model that permits extra properties keeps its declared fields and a map of those extra values. These are the open-data counts in the reports. An unresolved type blocks the operation. Selecting that operation explicitly produces an error. For example, a large typed request can still contain user-defined metadata with no schema.
 
@@ -215,7 +216,7 @@ An operation has one error enum. A modeled case such as `NoSuchBucket` carries a
 
 ## Coverage and limits
 
-The [development report](COVERAGE.md) covers the checked-in packages. The [release report](COMPATIBILITY.md) covers Distilled 1.0.0-rc.24, where 157,168 of 158,331 service operations (99.27%) type-checked.
+The [development report](COVERAGE.md) covers the checked-in packages. The [release report](COMPATIBILITY.md) covers Distilled 1.0.0-rc.24, where 157,239 of 158,331 service operations (99.31%) type-checked.
 
 The report command writes a filterable CSV of skipped operations into each checked snapshot with the provider, module, operation and exact reason. The development and release coverage reports separate matched declarations, emitted calls, compiler checks, open data, unmatched error rules and skipped operations. A compiler check establishes that a package type-checks. Only fixture comparisons and live reads verify behavior for particular cases.
 
@@ -225,25 +226,30 @@ The report command writes a filterable CSV of skipped operations into each check
 - GraphQL supports typed root arguments and typed scalar results where specified. Composite roots need a selection string and a caller-supplied result type. The server validates field names. Use a full document for nested variables. No subscriptions, automatic page traversal or complete upstream redaction behavior.
 - The installation test imports R2 and Zones together by Git path. A separate clean install from GitHub fetched the R2 sources, manifest, lockfile, license and notice, plus Git metadata and Blood dependencies. The full catalog has not been tested end to end.
 
-### Known runtime bugs
+### Integer types
 
-These failures were reproduced with local fixtures.
-
-- **GitHub Actions.** Some IDs use signed 32-bit integers. For example, `getArtifact` fails to decode an artifact ID of 2,147,483,648. Affected request fields also reject large IDs.
-- **CloudWatch.** For `putMetricData` bodies of 10 KiB or more, the SDK adds a gzip header that its own transport rejects before sending the request.
-- **AWS errors.** A 503 response with an HTML body can surface as a decode error. Callers lose the HTTP status they need to decide whether to retry.
-- **Google on [rc.24](COMPATIBILITY.md).** The release uses the provider name `gcp`. Some error matchers look in the wrong place for the message and miss the specific error. The same test passes on the development snapshot.
+Distilled's OpenAPI conversion can give IDs, byte counts and smaller numbers the same integer type. Outside AWS, generated Blood clients use `i64` for these integers. If you upgrade from the earlier bindings and pass an explicitly typed `i32`, widen it with `.to_i64()`. Each API still enforces its own limits. AWS Smithy `Integer` remains `i32` and `Long` remains `i64`.
 
 ## What the tests prove
 
+These offline regressions exercise generated clients and their shared runtime.
+
+- **GitHub Actions** passes artifact ID 4,294,967,297 through the URL and response, and decodes a 2 GiB byte count.
+- **CloudWatch** checks the request one byte below and exactly at the 10 KiB gzip threshold using Blood’s HTTP stub. A separate fixture checks signing and decompresses the body.
+- **AWS** preserves the status of unreadable JSON, XML and CBOR error responses. A recognized AWS JSON error header takes precedence. Malformed success payloads still fail decoding.
+- **Google Drive** sends a media upload to the versioned upload URL on both snapshots. The stub checks its method, content type and bytes.
+- **Google Retail** checks that a matching 400 response selects `RetailDataUseTermsNotAccepted` on both development (`google`) and [rc.24](COMPATIBILITY.md) (`gcp`). An unrelated 400 stays generic.
+
 `bun run protocol` replays upstream examples offline. Use `--release` or `--ref` with a synced commit SHA to exercise another snapshot. The release workflow and `sync --accept` require this check before replacing the catalog or changing the lock. A full sync with `--protocol` records the results in the snapshot’s protocol.json report. Changes to upstream fixture files are flagged for review. The runner executes only selected test callbacks at the fixed development pin.
 
-- **Google and Cloudflare.** The runner extracts 12 [Google](https://github.com/alchemy-run/distilled/blob/ebc61927b9e227464cc09bad4ed161171bae63ed/packages/google/test/protocol.test.ts) and six [Cloudflare](https://github.com/alchemy-run/distilled/blob/ebc61927b9e227464cc09bad4ed161171bae63ed/packages/cloudflare/test/protocol.test.ts) test bodies, including their original assertions. A separate Blood app calls nine generated operations through `sdk.BloodHttp` and Blood’s `http.Client.Stub`. The test adapter maps the recorded HTTP requests and typed results into the shapes the tests expect. Additional native checks cover rejected path segments, escaped resource names, default URLs and typed errors inside Cloudflare responses.
+- **Google and Cloudflare.** The runner extracts 12 [Google](https://github.com/alchemy-run/distilled/blob/ebc61927b9e227464cc09bad4ed161171bae63ed/packages/google/test/protocol.test.ts) and six [Cloudflare](https://github.com/alchemy-run/distilled/blob/ebc61927b9e227464cc09bad4ed161171bae63ed/packages/cloudflare/test/protocol.test.ts) test bodies, including their original assertions. A separate Blood app calls eleven generated operations through `sdk.BloodHttp` and Blood’s `http.Client.Stub`. The test adapter maps the recorded HTTP requests and typed results into the shapes the tests expect. Additional native checks cover rejected path segments, escaped resource names, default URLs, Drive upload bytes, Google Retail errors and typed errors inside Cloudflare responses.
 - **AWS Query and EC2 Query.** The production generator builds the two synthetic services in [Distilled’s Smithy fixture model](https://github.com/alchemy-run/distilled/tree/ebc61927b9e227464cc09bad4ed161171bae63ed/packages/aws/test/protocol-tests). The runner compares 46 signed requests at the transport boundary by method, path, modeled headers and form pairs. It compares 41 decoded XML or empty success responses. The 44 skipped operation cases have individual reasons, including compression, recursion, timestamp formats and non-finite floats. These checks exclude HTTP framing, error-shape fixtures and other protocol families. The test services stay fixed across SDK releases.
 
 These counts describe scenarios. Many scenarios can exercise one operation. Compiler coverage and live reads are separate measurements.
 
 ## Reproduce the checks
+
+Pushes and pull requests run a smaller set of generator and Blood tests without executing upstream converters. A failed protocol replay leaves the last successful snapshot in place and saves the error and compiler results in a separate failure report. A successful checked sync clears that report.
 
 After syncing the development snapshot and the release with compiler checks, run the following.
 

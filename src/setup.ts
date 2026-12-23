@@ -52,6 +52,7 @@ function setupBlood() {
 
 mkdirSync(cache, { recursive: true });
 setupBlood();
+if (process.argv[2] === "--compiler-only") process.exit(0);
 const repo = resolve(process.env.DISTILLED_REPO ?? join(cache, "distilled.git"));
 const git = (...args: string[]) => execFileSync("git", ["-C", repo, ...args], { stdio: "inherit" });
 if (!process.env.DISTILLED_REPO && !existsSync(repo)) {

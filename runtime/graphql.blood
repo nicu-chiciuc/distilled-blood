@@ -1,0 +1,298 @@
+namespace sdk
+
+/// An optional GraphQL input. Omit leaves the server default or stored value
+/// alone. Null sends an explicit null, which often clears a value.
+pub enum GraphqlInput<T> { Omit, Null, Value(T) }
+
+pub trait GraphqlWire { fn wire(x: Self, mut out: str); }
+
+impl GraphqlWire for str { fn wire(x: str, mut out: str) { out.push(std.json.encode(x)) } }
+impl GraphqlWire for bool { fn wire(x: bool, mut out: str) { out.push(std.json.encode(x)) } }
+impl GraphqlWire for i64 { fn wire(x: i64, mut out: str) { out.push(std.json.encode(x)) } }
+impl GraphqlWire for f64 {
+    // Upstream's nested inputs do not say Int or Float. Some servers reject 3.0
+    // for an Int, and every server accepts 3 for a Float.
+    fn wire(x: f64, mut out: str) {
+        let text = std.json.encode(x)
+        out.push(std.text.strip_suffix(text, ".0") ?? text.clone())
+    }
+}
+impl GraphqlWire for std.json.Value {
+    fn wire(x: std.json.Value, mut out: str) { out.push(x.encode()) }
+}
+/// An input object inside another one, encoded when it is created. Storing text
+/// rather than T keeps heavily recursive filters cheap for the compiler.
+pub struct GraphqlNested<T> { priv text: str }
+
+pub fn GraphqlNested.new<T: GraphqlWire>(x: T) -> GraphqlNested<T> {
+    let text = ""
+    GraphqlWire.wire(x, mut text)
+    GraphqlNested { text }
+}
+
+impl<T> GraphqlWire for GraphqlNested<T> {
+    fn wire(x: GraphqlNested<T>, mut out: str) { out.push(x.text) }
+}
+impl<T: GraphqlWire> GraphqlWire for Option<T> {
+    fn wire(x: Option<T>, mut out: str) {
+        match x { .Some(v) => GraphqlWire.wire(v, mut out), .None => out.push("null") }
+    }
+}
+impl<T: GraphqlWire> GraphqlWire for Vec<T> {
+    fn wire(x: Vec<T>, mut out: str) {
+        out.push("[")
+        for i in 0..x.len() {
+            if i > 0 { out.push(",") }
+            GraphqlWire.wire(x[i], mut out)
+        }
+        out.push("]")
+    }
+}
+
+priv fn graphql_key(mut out: str, key: str) {
+    // A complete JSON value never ends in an opening brace.
+    if !out.ends_with("{") { out.push(",") }
+    out.push(std.json.encode(key))
+    out.push(":")
+}
+
+priv fn graphql_required<T: GraphqlWire>(mut out: str, key: str, value: T) {
+    graphql_key(mut out, key)
+    GraphqlWire.wire(value, mut out)
+}
+
+priv fn graphql_optional<T: GraphqlWire>(mut out: str, key: str, value: GraphqlInput<T>) {
+    match value {
+        .Omit => (),
+        .Null => { graphql_key(mut out, key); out.push("null") }
+        .Value(v) => graphql_required(mut out, key, v)
+    }
+}
+
+/// Variables for a document you write yourself.
+pub struct GraphqlVariables { priv text: str = "{" }
+
+pub fn GraphqlVariables.set<T: GraphqlWire>(mut x: GraphqlVariables, name: str, value: T) {
+    graphql_required(mut x.text, name, value)
+}
+
+pub fn GraphqlVariables.encode(x: GraphqlVariables) -> str {
+    let out = x.text.clone()
+    out.push("}")
+    out
+}
+
+/// One operation. The document must name its operation Gql. Use this directly
+/// for several roots, aliases, named fragments or variables inside a selection.
+pub struct GraphqlRequest {
+    pub document: str,
+    /// A JSON object.
+    pub variables: str = "{}",
+}
+
+priv struct GraphqlArguments {
+    definitions: str = "",
+    bindings: str = "",
+    variables: str = "{",
+}
+
+priv fn graphql_bind(mut args: GraphqlArguments, name: str, kind: str) {
+    if !args.definitions.is_empty() {
+        args.definitions.push(", ")
+        args.bindings.push(", ")
+    }
+    args.definitions.push("$$${name}: ${kind}")
+    args.bindings.push("${name}: $$${name}")
+}
+
+priv fn graphql_arg<T: GraphqlWire>(mut args: GraphqlArguments, name: str, kind: str, value: T) {
+    graphql_bind(mut args, name, kind)
+    graphql_required(mut args.variables, name, value)
+}
+
+priv fn graphql_arg_optional<T: GraphqlWire>(mut args: GraphqlArguments, name: str, kind: str, value: GraphqlInput<T>) {
+    if value is .Omit { return }
+    graphql_bind(mut args, name, kind)
+    graphql_optional(mut args.variables, name, value)
+}
+
+priv fn graphql_root(kind: str, field: str, args: GraphqlArguments, selection: str) -> GraphqlRequest {
+    let document = "${kind} Gql"
+    if !args.definitions.is_empty() { document.push("(${args.definitions})") }
+    document.push(" { ${field}")
+    if !args.bindings.is_empty() { document.push("(${args.bindings})") }
+    if !selection.is_empty() {
+        document.push(" ")
+        document.push(selection)
+    }
+    document.push(" }")
+    let variables = args.variables.clone()
+    variables.push("}")
+    GraphqlRequest { document, variables }
+}
+
+/// Accept exactly one non-empty braced selection. This confines the text to its
+/// field. The server still checks field names, types and nested arguments.
+priv fn graphql_check_selection(text: str) fails { GraphqlError } {
+    let open: Vec<u8> = []
+    let quoted = false
+    let block = false
+    let comment = false
+    let closed = false
+    let previous: u8 = 0
+    let i: u64 = 0
+    while i < text.len() {
+        let b = text.byte(i)
+        let triple = b == '"' && i + 2 < text.len() && text.byte(i + 1) == '"' && text.byte(i + 2) == '"'
+        if comment {
+            if b == '\n' || b == '\r' { comment = false }
+        } else if block {
+            if b == '\\' && i + 3 < text.len() && text.byte(i + 1) == '"' && text.byte(i + 2) == '"' && text.byte(i + 3) == '"' {
+                i += 3
+            } else if triple {
+                block = false
+                i += 2
+            }
+        } else if quoted {
+            if b == '\\' { i += 1 }
+            else if b == '"' { quoted = false }
+            else if b == '\n' || b == '\r' { fail .InvalidSelection }
+        } else if b == '#' {
+            // A trailing comment would swallow the end of the operation.
+            if closed { fail .InvalidSelection }
+            comment = true
+        } else if b != ' ' && b != '\n' && b != '\r' && b != '\t' && b != ',' {
+            if closed || (open.is_empty() && b != '{') || b == '$' { fail .InvalidSelection }
+            if triple {
+                block = true
+                i += 2
+            } else if b == '"' {
+                quoted = true
+            } else if b == '{' || b == '(' || b == '[' {
+                open.push(b)
+            } else if b == '}' || b == ')' || b == ']' {
+                let start: u8 = if b == '}' { '{' } else if b == ')' { '(' } else { '[' }
+                if (open.pop() ?? 0) != start { fail .InvalidSelection }
+                if open.is_empty() {
+                    if previous == '{' { fail .InvalidSelection }
+                    closed = true
+                }
+            }
+            previous = b
+        }
+        i += 1
+    }
+    if !closed { fail .InvalidSelection }
+}
+
+pub struct GraphqlIssue {
+    pub tag: GraphqlTag,
+    pub message: str,
+    pub code: str,
+    /// Response path, or Null.
+    pub path: std.json.Value,
+    pub extensions: std.json.Value,
+}
+
+pub struct GraphqlFailure {
+    pub status: u64,
+    pub issues: Vec<GraphqlIssue>,
+    /// Partial data returned beside the errors, or Null.
+    pub data: std.json.Value,
+}
+
+pub enum GraphqlError {
+    InvalidSelection,
+    InvalidVariables,
+    Transport(TransportError),
+    /// The server answered with this HTTP status and no GraphQL errors.
+    Http(u64),
+    Decode,
+    Response(GraphqlFailure),
+}
+
+priv struct GraphqlMatch { score: i64, tag: GraphqlTag }
+
+// The most specific matcher wins. Equal matches for different tags stay Unknown.
+priv fn graphql_match(
+    mut best: GraphqlMatch, tag: GraphqlTag, issue_code: str, issue_message: str,
+    code: Option<str>, message: Option<str>, includes: Option<str>
+) {
+    let score: i64 = 0
+    if code is .Some(v) {
+        if issue_code != v { return }
+        score += 1
+    }
+    if message is .Some(v) {
+        if issue_message != v { return }
+        score += 4
+    }
+    if includes is .Some(v) {
+        if !issue_message.contains(v) { return }
+        score += 2
+    }
+    if score > best.score {
+        best.score = score
+        best.tag = tag
+    } else if score == best.score && best.tag != tag {
+        best.tag = .Unknown
+    }
+}
+
+priv fn graphql_member(value: std.json.Value, key: str) -> std.json.Value {
+    value.get(key) ?? .Null
+}
+
+priv fn graphql_text(value: std.json.Value, key: str) -> Option<str> {
+    graphql_member(value, key).as_str()
+}
+
+priv fn graphql_issue(raw: std.json.Value) -> GraphqlIssue {
+    let extensions = graphql_member(raw, "extensions")
+    // extensions.code, then the two other spellings Distilled's transports accept.
+    let code = graphql_text(extensions, "code") ?? graphql_text(extensions, "errorCode") ?? graphql_text(raw, "type") ?? ""
+    let message = graphql_text(raw, "message") ?? raw.as_str() ?? ""
+    let path = graphql_member(raw, "path")
+    let first = path.at(0) ?? .Null
+    let tag = graphql_tag(first.as_str() ?? "", code, message)
+    GraphqlIssue { tag, message, code, path, extensions }
+}
+
+/// Send one operation and return its data object. Any GraphQL error fails the
+/// call and keeps the partial data. Nothing is retried.
+pub fn graphql(client: Client, request: GraphqlRequest) -> std.json.Value
+    needs { Transport } fails { GraphqlError } {
+    let variables = std.json.Value.parse(request.variables) ?? fail .InvalidVariables
+    if !variables.is_object() { fail .InvalidVariables }
+    let body = "{\"query\":"
+    body.push(std.json.encode(request.document))
+    body.push(",\"variables\":")
+    body.push(request.variables)
+    body.push(",\"operationName\":\"Gql\"}")
+    let res = match (try send(client, "POST", GRAPHQL_PATH, body)) {
+        .Ok(v) => v,
+        .Err(e) => fail .Transport(e),
+    }
+    let ok = res.status >= 200 && res.status < 300
+    let root = match (try std.json.Value.parse(res.body)) {
+        .Ok(v) => v,
+        .Err(_) => { if ok { fail .Decode } else { fail .Http(res.status) } }
+    }
+    let data = graphql_member(root, "data")
+    let errors = graphql_member(root, "errors")
+    let issues: Vec<GraphqlIssue> = []
+    if errors.is_array() {
+        for i in 0..errors.len() { issues.push(graphql_issue(errors.at(i) ?? .Null)) }
+    }
+    if !issues.is_empty() { fail .Response(GraphqlFailure { status: res.status, issues, data }) }
+    if !ok { fail .Http(res.status) }
+    if !data.is_object() { fail .Decode }
+    data
+}
+
+priv fn graphql_field<T: std.Json>(client: Client, request: GraphqlRequest, field: str) -> T
+    needs { Transport } fails { GraphqlError } {
+    let data = graphql(client, request)?
+    let value = data.get(field) ?? fail .Decode
+    std.json.decode<T>(value.encode()) ?? fail .Decode
+}

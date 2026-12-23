@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 export const revision = "ebc61927b9e227464cc09bad4ed161171bae63ed";
+const pinned = revision;
 export const cache = resolve(import.meta.dir, "../.cache");
 export type Provider = {
   name: string;
@@ -20,7 +21,7 @@ export function git(repo: string, ...args: string[]) {
 }
 
 // Inspect immutable git objects only. The user's checkout may be on a different branch.
-export function catalog(repo: string): Provider[] {
+export function catalog(repo: string, revision: string = pinned): Provider[] {
   const providers = new Map<string, Provider>();
   const generate = git(
     repo,

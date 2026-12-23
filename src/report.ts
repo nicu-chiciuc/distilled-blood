@@ -29,7 +29,7 @@ const checked = new Map(
   verified.filter((v) => v.checked).map((v) => [v.provider + "/" + v.key, v.emitted]),
 );
 const lines = [
-  "# Generator coverage",
+  "# Standalone Smithy generator coverage",
   "",
   "Distilled [" +
     revision.slice(0, 10) +
@@ -39,7 +39,7 @@ const lines = [
   "",
   "Each row covers a root generator. Matched counts compare operation names, modules, stability and method kinds. Generated counts include partial bindings. Partial means the generator reported an omitted optional member or a JSON fallback. This flag cannot detect every protocol difference. Checked counts include only emitted functions in modules that passed the selected Blood checks. A zero in Checked can mean the module was outside the verification run.",
   "",
-  "These figures do not measure live API compatibility. GraphQL, secondary generators, AWS signing and Tencent Cloud RPC are outside the client implementation.",
+  "These figures do not measure live API compatibility. For GraphQL, nested APIs and SDK-backed clients including AWS and Tencent Cloud, see the [compatibility report](COMPATIBILITY.md).",
   "",
   "| Provider | Matched | Generated | Partial | Checked |",
   "| --- | ---: | ---: | ---: | ---: |",

@@ -1,3 +1,5 @@
+import { generateModal, modalOperations, modalWorkspace } from "./grpc.ts";
+import { repository } from "./snapshot.ts";
 import {
   existsSync,
   readFileSync,
@@ -72,7 +74,9 @@ export function render(modules: { model: Model; pick?: string[] }[], sha = revis
       ...curlFiles,
       "multipart.blood",
       "form.blood",
-      ...(runtime.includes("aws-json.blood") ? ["aws-query.blood", "aws-cbor.blood"] : []),
+      ...(runtime.includes("aws-json.blood")
+        ? ["aws-query.blood", "aws-public.blood", "aws-cbor.blood"]
+        : []),
     ]
       .filter((f) => f.endsWith(".blood"))
       .flatMap((f) =>
@@ -94,6 +98,7 @@ export function render(modules: { model: Model; pick?: string[] }[], sha = revis
     unmatched?: string[];
     skipped?: string;
   }[];
+  const endpoints = new Map<string, string>();
   const codecs: string[] = [];
   for (const [index, { model, pick }] of modules.entries()) {
     const query = new QueryCodecs(model, shapes, index);
@@ -112,7 +117,7 @@ export function render(modules: { model: Model; pick?: string[] }[], sha = revis
       query.begin();
       cbor.begin();
       try {
-        const { code, fn, unmatched } = emit(
+        const { code, fn, unmatched, endpoint } = emit(
           model,
           op,
           shapes,
@@ -126,6 +131,16 @@ export function render(modules: { model: Model; pick?: string[] }[], sha = revis
         );
         if (declared.some((name) => names.has(name)) || new Set(declared).size !== declared.length)
           throw new Unsupported("name collision");
+        if (endpoint) {
+          if (
+            endpoints.has(endpoint.type)
+              ? endpoints.get(endpoint.type) !== endpoint.code
+              : names.has(endpoint.type) || declared.includes(endpoint.type)
+          )
+            throw new Unsupported("conflicting endpoint definitions");
+          endpoints.set(endpoint.type, endpoint.code);
+          names.add(endpoint.type);
+        }
         for (const name of declared) names.add(name);
         query.commit();
         cbor.commit();
@@ -151,11 +166,25 @@ export function render(modules: { model: Model; pick?: string[] }[], sha = revis
       codecs.push(code);
     }
   }
-  blocks.unshift(...codecs);
-  const multipart = blocks.some((b) => b.includes("multipart_body(parts,"));
+  if (blocks.some((b) => /aws_xml_(send|download)\(/.test(b))) {
+    if (!runtime.includes("aws-query.blood")) runtime.push("aws-query.blood");
+    runtime.push("aws-xml.blood");
+  }
+  if (blocks.some((b) => /aws_rest_(upload|download)\(/.test(b))) runtime.push("aws-payload.blood");
+  if (runtime.includes("aws-query.blood") || blocks.some((b) => /aws_public_(rpc|rest)\(/.test(b)))
+    runtime.push("aws-public.blood");
+  if (blocks.some((b) => b.includes("http_date("))) runtime.push("http-date.blood");
+  if (endpoints.has("GoogleMediaClient")) runtime.push("google-media.blood");
+  if (endpoints.size) runtime.push("endpoints.blood");
+  if (endpoints.has("LinkedInClient")) runtime.push("linkedin.blood");
+  if (endpoints.has("UnifiClient")) runtime.push("unifi.blood");
+  blocks.unshift(...endpoints.values(), ...codecs);
+  const multipart =
+    endpoints.has("GoogleMediaClient") || blocks.some((b) => b.includes("multipart_body(parts,"));
   if (multipart) runtime.push("multipart.blood");
   if (
     multipart ||
+    endpoints.has("LinkedInClient") ||
     runtime.includes("aws-query.blood") ||
     blocks.some((b) => /\b(?:form_body|form_query|dotted_query)\(/.test(b))
   )
@@ -247,7 +276,7 @@ export function parts(
 
 export async function generate(
   args: string[],
-  options?: { models: string; revision: string; out: string; providers: string[] },
+  options?: { models: string; revision: string; out: string; providers: string[]; repo?: string },
 ) {
   const base = options?.models ?? (existsSync(synced) ? synced : models),
     sha = options?.revision ?? revision;
@@ -285,6 +314,51 @@ export async function generate(
       const [, key, name] = match;
       if (!picks.has(key)) picks.set(key, new Set());
       picks.get(key)!.add(name);
+    }
+    // Modal exports one linked protobuf schema. A selection narrows the
+    // operation index while retaining the generated message graph and client.
+    if (provider === "modal") {
+      const member = args.includes("--workspace");
+      if (args.includes("--curl")) throw Error("Modal uses Blood gRPC over HTTP/2");
+      const parent = join(out, "selection", selectedSha);
+      mkdirSync(parent, { recursive: true });
+      const staging = mkdtempSync(join(parent, ".build-")),
+        dir = join(staging, "out");
+      try {
+        const source = join(out, "native", selectedSha, "sdk", "modal");
+        let methods: Map<string, string>;
+        if (existsSync(join(source, "grpc.json"))) {
+          mkdirSync(dir);
+          for (const file of readdirSync(source).filter(
+            (f) => f.endsWith(".blood") || f === "package.lock" || f === "grpc.json",
+          ))
+            copyFileSync(join(source, file), join(dir, file));
+          const index = JSON.parse(read(join(dir, "grpc.json")));
+          if (index.revision !== selectedSha) throw Error("Mismatched Modal schema");
+          methods = new Map(Object.entries(index.methods));
+        } else methods = generateModal(repository, selectedSha, blood, dir);
+        const operations = [...picks].flatMap(([k, p]) =>
+          modalOperations(
+            load(provider, k, join(cache, "native", selectedSha, "models"), selectedSha),
+            methods,
+            p,
+          ),
+        );
+        json(join(dir, "operations.json"), { revision: selectedSha, operations });
+        if (member) {
+          writeFileSync(join(dir, "package.blood"), modalWorkspace().member);
+          rmSync(join(dir, "package.lock"));
+        } else fetchHttp(dir, blood);
+        if (check) {
+          const verdict = await checkPackage(dir, blood, member ? "modal" : false);
+          if (!verdict.checked) throw Error(verdict.error);
+        }
+        publish(staging, join(parent, provider));
+      } finally {
+        rmSync(staging, { recursive: true, force: true });
+      }
+      console.log(join(parent, provider));
+      return;
     }
     const result = render(
       [...picks].map(([key, names]) => ({
@@ -357,10 +431,44 @@ export async function generate(
     checked?: boolean;
     packages?: { name: string; checked?: boolean; hash?: string; error?: string }[];
   }[] = [];
+  const grpcJobs = jobs.filter((j) => j.provider === "modal");
+  if (grpcJobs.length) {
+    const sdk = join(target, "sdk");
+    mkdirSync(sdk, { recursive: true });
+    const tmp = mkdtempSync(join(sdk, ".grpc-")),
+      dir = join(tmp, "out");
+    try {
+      const methods = generateModal(options?.repo ?? repository, sha, blood, dir);
+      const verdict = check ? await checkPackage(dir, blood) : undefined;
+      if (verdict && !verdict.checked) throw Error("Modal gRPC: " + verdict.error);
+      for (const { provider, key } of grpcJobs) {
+        const operations = modalOperations(load(provider, key, base, sha), methods).map((op) => ({
+          ...op,
+          package: "..",
+        }));
+        mkdirSync(join(dir, key));
+        json(join(dir, key, "operations.json"), { revision: sha, operations });
+        rows.push({
+          provider,
+          key,
+          count: operations.length,
+          emitted: operations.length,
+          documents: 0,
+          unmatched: 0,
+          checked: verdict?.checked,
+          packages: [{ name: "..", ...verdict }],
+        });
+      }
+      publish(tmp, join(sdk, "modal"));
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }
   let next = 0;
   async function worker() {
     while (next < jobs.length) {
       const { provider, key } = jobs[next++];
+      if (provider === "modal") continue;
       const packages = parts(load(provider, key, base, sha), sha);
       const dir = join(target, "sdk", provider, key);
       const records = packages.map((pkg, i) => ({

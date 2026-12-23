@@ -14,6 +14,7 @@ const cases = [
     { FunctionName: "arn:aws:lambda:us-east-1:123:function:worker", Qualifier: "v+ x" },
   ],
   ["createAlias", { FunctionName: "worker", Name: "latest", FunctionVersion: "2" }],
+  ["invoke", { FunctionName: "worker", Payload: new Uint8Array([0, 255, 128, 10]) }],
   ["deleteFunction", { FunctionName: "worker", Qualifier: "stable" }],
 ] as const;
 
@@ -22,7 +23,7 @@ type Request = {
   path: string;
   query: Record<string, string>;
   headers: Record<string, string>;
-  body?: string;
+  body?: string | Uint8Array;
 };
 
 test.skipIf(!process.env.DISTILLED_REAL_MODELS || !existsSync(blood))(
@@ -42,7 +43,7 @@ test.skipIf(!process.env.DISTILLED_REAL_MODELS || !existsSync(blood))(
       const { sign } = await import(join(root, "packages/aws4signer/src/index.ts"));
       const model = load("aws", "lambda.stable");
       expect(render([{ model, pick: ["listFunctions"] }]).source).toContain("aws_rest_send");
-      expect(() => render([{ model, pick: ["invoke"] }])).toThrow(/payload|stream/);
+      expect(() => render([{ model, pick: ["invokeWithResponseStream"] }])).toThrow(/stream/);
       const dir = join(tmp, "sdk");
       writePackage(dir, render([{ model, pick: cases.map((c) => c[0]) }]));
       const checks: string[] = [];
@@ -66,9 +67,9 @@ test.skipIf(!process.env.DISTILLED_REAL_MODELS || !existsSync(blood))(
           }),
         );
         checks.push(`        if method == "${req.method}" && path == "${path}" {
-            assert std.text.from_utf8_lossy(data) == r#"${req.body ?? ""}"#
+            ${req.body instanceof Uint8Array ? `assert data == [${[...req.body].join(", ")}]` : `assert std.text.from_utf8_lossy(data) == r#"${req.body ?? ""}"#`}
             assert client.authorization == "${signed.headers.authorization}"
-            return WireResponse { status: ${name === "deleteFunction" ? 204 : 200}, body: std.bytes.of_str(r#"${name === "deleteFunction" ? "" : '{"NextMarker":"ok","AliasArn":"ok"}'}"#) }
+            ${name === "invoke" ? 'return WireResponse { status: 200, body: [0, 254, 127], headers: [Header { name: "x-amz-executed-version", value: "test" }] }' : `return WireResponse { status: ${name === "deleteFunction" ? 204 : 200}, body: std.bytes.of_str(r#"${name === "deleteFunction" ? "" : '{"NextMarker":"ok","AliasArn":"ok"}'}"#) }`}
         }`);
       }
       writeFileSync(
@@ -92,6 +93,9 @@ test "REST requests use the modeled verb, path labels, query, headers and JSON b
         assert found.configuration is .None
         let alias = create_alias(client, .{ function_name: "worker", name: "latest", function_version: "2" })?
         assert alias.alias_arn == .Some("ok")
+        let response = invoke(client, .{ function_name: "worker", payload: .Some([0, 255, 128, 10]) })?
+        assert response.payload == .Some([0, 254, 127])
+        assert response.executed_version == .Some("test")
         let deleted = delete_function(client, .{ function_name: "worker", qualifier: .Some("stable") })?
         assert deleted.status_code == .Some(204)
     }

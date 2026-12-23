@@ -1,3 +1,7 @@
+import { xmlRoot, xmlElement } from "./aws-xml.ts";
+import type { QueryCodecs } from "./aws-query.ts";
+import { endpointFor } from "./endpoint.ts";
+import { binaryMember } from "./response.ts";
 import { bracketQuery, formBody } from "./form.ts";
 import { fieldName, kindOf, nullable, type Shapes } from "./decode.ts";
 import { enumText } from "./enum.ts";
@@ -8,6 +12,8 @@ function text(model: Model, target: string, type: string, value: string) {
     case "string":
       return value;
     case "timestamp":
+      if (type === "AwsTimestamp")
+        return "url_number(std.json.encode(" + value + ".epoch_seconds))";
       if (type === "JsonDateTime") return "std.time.format_rfc3339(" + value + ".value)";
       throw new Unsupported("timestamp binding: " + target);
     case "intEnum":
@@ -27,10 +33,42 @@ function text(model: Model, target: string, type: string, value: string) {
   }
 }
 
-export function request(model: Model, op: Operation, prefix: string, fn: string, shapes: Shapes) {
+export function request(
+  model: Model,
+  op: Operation,
+  prefix: string,
+  fn: string,
+  shapes: Shapes,
+  xml?: QueryCodecs,
+  glacierVersion?: string,
+) {
   const method = op.method;
-  const uri =
-    ["gcp", "google"].includes(model.provider) && !op.uri.startsWith("/") ? "/" + op.uri : op.uri;
+  const aws = model.provider === "aws";
+  const restli = model.provider === "linkedin" && /^\/(rest|v2)\//.test(op.uri);
+  const [route, fixed] = aws || restli ? op.uri.split("?") : [op.uri];
+  if (
+    (aws || restli) &&
+    (op.uri.split("?").length > 2 ||
+      (fixed !== undefined && !/^[\w.~-]+(?:=[\w.~-]*)?(?:&[\w.~-]+(?:=[\w.~-]*)?)*$/.test(fixed)))
+  )
+    throw new Unsupported("nonstandard route");
+  const traits = model.shapes[op.id]?.traits ?? {};
+  const upload =
+    model.provider === "google"
+      ? (traits["com.gcp.protocols#mediaUpload"] as { root: string; path: string } | undefined)
+      : undefined;
+  if (
+    upload &&
+    (!/^https:\/\/[a-z0-9.-]+\.googleapis\.com\/$/.test(upload.root) ||
+      !upload.path.startsWith("upload/") ||
+      !upload.path.endsWith(op.uri))
+  )
+    throw new Unsupported("unrecognized media endpoint");
+  const uri = upload
+    ? upload.path.slice("upload".length)
+    : ["gcp", "google"].includes(model.provider) && !op.uri.startsWith("/")
+      ? "/" + op.uri
+      : route;
   if (
     !/^(GET|HEAD|POST|PUT|PATCH|DELETE)$/.test(method) ||
     !/^\/(?!\/)/.test(uri) ||
@@ -45,8 +83,17 @@ export function request(model: Model, op: Operation, prefix: string, fn: string,
     params: string[] = [],
     body: string[] = [],
     headers: string[] = [];
-  const traits = model.shapes[op.id]?.traits ?? {};
   const http = (traits["smithy.api#http"] ?? {}) as Record<string, unknown>;
+  const endpoint = upload
+    ? {
+        type: "GoogleMediaClient",
+        code: "",
+        labels: new Set<string>(),
+        resolve: "google_media_client(endpoint, " + quote(upload.root.slice(0, -1)) + ")",
+      }
+    : endpointFor(model, op, http);
+  const azureDate =
+    model.provider === "azure" && http.apiVersionHeader === "x-ms-version" && !!http.apiVersion;
   const contentType = http.contentType ?? traits["com.distilled.openapi#contentType"];
   const form = formBody(model, op);
   const multipart = contentType === "multipart" && method !== "GET" && method !== "HEAD";
@@ -60,9 +107,29 @@ export function request(model: Model, op: Operation, prefix: string, fn: string,
   const rawBytes = Object.values(input?.members ?? {}).some(
     (m) => m.traits?.["smithy.api#httpPayload"] !== undefined && kindOf(model, m.target) === "blob",
   );
-  if ((http.bodyMediaType && !rawBytes) || http.xmlRoot || http.rawDownload || http.storage)
+  const rawMember = Object.values(input?.members ?? {}).find(
+    (m) => m.traits?.["smithy.api#httpPayload"] !== undefined,
+  );
+  const media =
+    rawMember &&
+    (http.bodyMediaType ??
+      (aws ? model.shapes[rawMember.target]?.traits?.["smithy.api#mediaType"] : undefined));
+  const rawText =
+    rawMember &&
+    (aws || !!media) &&
+    kindOf(model, rawMember.target) === "string" &&
+    !nullable(rawMember);
+  const download = Object.values(model.shapes[op.output]?.members ?? {}).some((m) =>
+    binaryMember(model, m),
+  );
+  if (
+    (http.bodyMediaType && !rawBytes && !rawText) ||
+    http.xmlRoot ||
+    (http.rawDownload && !download) ||
+    http.storage
+  )
     throw new Unsupported("non-JSON media");
-  if (traits["com.linkedin#restliMethod"]) throw new Unsupported("LinkedIn REST.li");
+
   if (http.tokenExchange || http.authScheme) throw new Unsupported("custom credentials");
   const literalHeader = (key: string, value: unknown) =>
     headers.push(
@@ -72,7 +139,20 @@ export function request(model: Model, op: Operation, prefix: string, fn: string,
     params.push(
       "    append_query_param(mut path, " + quote(key) + ", " + quote(String(value)) + ")",
     );
-  if (model.provider === "azure" && http.apiVersion) {
+  const restliMethod = traits["com.linkedin#restliMethod"];
+  if (restliMethod !== undefined) {
+    if (!restli || typeof restliMethod !== "string" || !/^[A-Z_]+$/.test(restliMethod))
+      throw new Unsupported("LinkedIn REST.li method");
+    literalHeader("X-RestLi-Method", restliMethod);
+  }
+  if (glacierVersion) literalHeader("X-Amz-Glacier-Version", glacierVersion);
+  if (fixed)
+    for (const pair of fixed.split("&")) {
+      const [key, value] = pair.split("=");
+      if (value) literalQuery(key, value);
+      else params.push("    append_query_param(mut path, " + quote(key) + ', "")');
+    }
+  if (model.provider === "azure" && !azureDate && http.apiVersion) {
     if (http.apiVersionHeader) literalHeader(String(http.apiVersionHeader), http.apiVersion);
     else literalQuery("api-version", http.apiVersion);
   }
@@ -82,13 +162,35 @@ export function request(model: Model, op: Operation, prefix: string, fn: string,
   if (http.accept) literalHeader("Accept", http.accept);
   let nextLink: string | undefined;
   let rootBody: string | undefined;
-  let canFail = form || multipart;
+  let canFail = form || multipart || !!upload;
+  let mediaField: string | undefined, mimeField: string | undefined;
+  const isMerge = (traits: Record<string, unknown>) =>
+    Object.keys(traits).some((k) => k.endsWith("#mergePatch"));
+  const patch =
+    method === "PATCH" && Object.values(input?.members ?? {}).some((m) => isMerge(m.traits ?? {}));
+  let patchType: string | undefined;
+  let mergeFields = 0;
   const seen = new Set<string>();
   const pattern = /\{(\+?)([\w-]+)(\+?)\}/g;
   const expected = new Map([...uri.matchAll(pattern)].map((m) => [m[2], m[0]]));
   if (/[{}]/.test(uri.replace(pattern, ""))) throw new Unsupported("unrecognized path template");
   for (const [key, member] of Object.entries(input?.members ?? {})) {
     const t = member.traits ?? {};
+    if (endpoint?.labels.has(key)) continue;
+    if (upload && ("com.gcp.protocols#media" in t || "com.gcp.protocols#mediaContentType" in t)) {
+      const bytes = "com.gcp.protocols#media" in t;
+      if (
+        "smithy.api#required" in t ||
+        (bytes ? mediaField : mimeField) ||
+        kindOf(model, member.target) !== (bytes ? "blob" : "string")
+      )
+        throw new Unsupported("unsupported media field: " + key);
+      const prop = "r#" + fieldName(key, seen);
+      fields.push("    pub " + prop + ": Option<" + (bytes ? "Vec<u8>" : "str") + "> = .None,");
+      if (bytes) mediaField = prop;
+      else mimeField = prop;
+      continue;
+    }
     const label = "smithy.api#httpLabel" in t;
     const query = t["smithy.api#httpQuery"];
     const header = t["smithy.api#httpHeader"];
@@ -114,8 +216,10 @@ export function request(model: Model, op: Operation, prefix: string, fn: string,
       fields.push("    pub " + nextLink + ": Option<str> = .None,");
       continue;
     }
-    if (Object.keys(t).some((k) => k.endsWith("#mergePatch")))
-      literalHeader("Content-Type", "application/merge-patch+json");
+    if (isMerge(t)) {
+      if (!patch) throw new Unsupported("unexpected merge patch");
+      mergeFields++;
+    }
     const deep = t["com.cloudflare.protocols#deepQuery"];
     const complex = Object.keys(t).find((k) =>
       /#(?:formdata|queryparams|httpqueryparams|deepquery|multipart|rawbody|binary|httpcookie|stringencoded|httpprefixheaders)/i.test(
@@ -132,11 +236,22 @@ export function request(model: Model, op: Operation, prefix: string, fn: string,
         part &&
         (complex.endsWith("#stringEncoded") || (byFilename && complex.endsWith("#formDataFile")))
       ) &&
+      !(
+        complex === "distilled.protocols#stringEncoded" &&
+        (query || (kindOf(model, member.target) === "boolean" && !payload && !label && !header))
+      ) &&
       !deep &&
       !(query && expand && complex.endsWith("#queryParams"))
     )
       throw new Unsupported("unsupported binding " + complex + ": " + key);
-    if (!deep && !label && !query && !header && (method === "GET" || method === "HEAD"))
+    // Distilled sends ordinary GET body members only when populated.
+    if (
+      !deep &&
+      !label &&
+      !query &&
+      !header &&
+      (method === "HEAD" || (method === "GET" && payload))
+    )
       throw new Unsupported("unbound read argument: " + key);
     const kind = kindOf(model, member.target);
     const element = model.shapes[member.target]?.member;
@@ -149,17 +264,40 @@ export function request(model: Model, op: Operation, prefix: string, fn: string,
     const bytes = rawBytes && payload && kindOf(model, member.target) === "blob";
     if (bytes && (nullable(member) || label || query || header || form))
       throw new Unsupported("conflicting binary payload binding");
-    const valueType = files
-      ? "Vec<Upload>"
-      : file
-        ? "Upload"
-        : bytes
-          ? "Vec<u8>"
-          : shapes.resolve(model, member.target);
+    const stamp =
+      t["smithy.api#timestampFormat"] ??
+      model.shapes[member.target]?.traits?.["smithy.api#timestampFormat"] ??
+      (header ? "http-date" : "date-time");
+    const time = aws && kind === "timestamp" && (label || query || header);
+    if (
+      time &&
+      stamp !== "date-time" &&
+      stamp !== "epoch-seconds" &&
+      !(header && stamp === "http-date")
+    )
+      throw new Unsupported("timestamp binding: " + key);
+    const valueType = time
+      ? stamp !== "epoch-seconds"
+        ? "JsonDateTime"
+        : "AwsTimestamp"
+      : files
+        ? "Vec<Upload>"
+        : file
+          ? "Upload"
+          : bytes
+            ? "Vec<u8>"
+            : shapes.resolve(model, member.target);
     const type =
       nullable(member) && !label && !query && !header ? "Option<" + valueType + ">" : valueType;
     const prop = "r#" + fieldName(key, seen);
-    fields.push("    pub " + prop + ": " + (need ? type : "Option<" + type + "> = .None") + ",");
+    const defaultAccount = glacierVersion && label && key === "accountId" && type === "str";
+    fields.push(
+      "    pub " +
+        prop +
+        ": " +
+        (defaultAccount ? 'str = "-"' : need ? type : "Option<" + type + "> = .None") +
+        ",",
+    );
     const v = need ? "input." + prop : "v";
     const optional = (line: string) =>
       "    " + (need ? line : "if input." + prop + " is .Some(v) { " + line + " }");
@@ -206,7 +344,16 @@ export function request(model: Model, op: Operation, prefix: string, fn: string,
         const add = "append_query_param(mut path, " + name + ", " + value + ")";
         params.push(optional(required ? add : "if " + access + " is .Some(item) { " + add + " }"));
       }
+    } else if (restli && query) {
+      params.push(
+        optional(
+          "restli_query(mut path, " + quote(String(query)) + ", std.json.encode(" + v + "))?",
+        ),
+      );
+      canFail = true;
     } else if (query || header) {
+      if (patch && need && kind === "enum" && String(header).toLowerCase() === "content-type")
+        patchType = enumText(type, v);
       const item = model.shapes[member.target]?.member;
       const keyText = quote(String(query || header));
       const serialize = (value: string) =>
@@ -240,8 +387,29 @@ export function request(model: Model, op: Operation, prefix: string, fn: string,
             ".clone()) }; " +
             serialize('std.text.join(values, ",")');
         } else line = "for item in " + v + " { " + serialize(scalar) + " }";
-      } else line = serialize(text(model, member.target, type, v));
+      } else
+        line = serialize(
+          time && stamp === "http-date"
+            ? "http_date(" + v + ".value)"
+            : text(model, member.target, type, v),
+        );
       (query ? params : headers).push(optional(line));
+    } else if (xml) {
+      if (payload && !["structure", "union"].includes(kind))
+        throw new Unsupported("AWS XML raw request");
+      const call = xml.writeXml(member, v);
+      const root = xmlRoot(model, op, payload ? member : undefined);
+      if (payload) {
+        if (body.length || rootBody) throw new Unsupported("mixed XML payload");
+        rootBody = '""';
+        body.push(
+          optional("body.push(" + root.open + "); " + call + "; body.push(" + root.close + ")"),
+        );
+      } else {
+        if (rootBody) throw new Unsupported("mixed XML payload");
+        body.push(optional(xmlElement(model, member, key, call)));
+      }
+      canFail = true;
     } else if (payload) {
       if (rootBody) throw new Unsupported("multiple payloads");
       if (bytes) {
@@ -250,30 +418,63 @@ export function request(model: Model, op: Operation, prefix: string, fn: string,
           : "if input." + prop + " is .Some(v) { v.clone() } else { [] }";
         continue;
       }
+      const encoded = rawText ? v + ".clone()" : "std.json.encode(" + v + ")";
+      const empty = aws && kind === "structure" ? '"{}"' : '""';
       rootBody = need
-        ? "std.json.encode(" + v + ")"
-        : "if input." + prop + ' is .Some(v) { std.json.encode(v) } else { "" }';
+        ? encoded
+        : "if input." + prop + " is .Some(v) { " + encoded + " } else { " + empty + " }";
     } else {
       const name = quote(String(t["smithy.api#jsonName"] ?? key));
-      body.push(optional("add_member(mut body, " + name + ", std.json.encode(" + v + "))"));
+      const encoded =
+        "distilled.protocols#stringEncoded" in t
+          ? nullable(member)
+            ? "if " + v + ' is .Some(b) { std.json.encode(std.json.encode(b)) } else { "null" }'
+            : "std.json.encode(std.json.encode(" + v + "))"
+          : "std.json.encode(" + v + ")";
+      body.push(optional("add_member(mut body, " + name + ", " + encoded + ")"));
     }
   }
   if (expected.size) throw new Unsupported("missing path label");
-  if (rootBody && body.length) throw new Unsupported("mixed body bindings");
+  const finalBody: string[] = [];
+  if (patch && !patchType) literalHeader("Content-Type", "application/merge-patch+json");
+  if (!xml && rootBody && body.length) {
+    if (
+      !patchType ||
+      mergeFields !== body.length ||
+      !rawMember ||
+      kindOf(model, rawMember.target) !== "document"
+    )
+      throw new Unsupported("mixed body bindings");
+    canFail = true;
+    finalBody.push(
+      "    let patch = " + rootBody,
+      "    if !patch.is_empty() {",
+      "        if body.len() != 2 { fail .InvalidRequest }",
+      "        body = move patch",
+      "    } else if " + patchType + ' != "application/merge-patch+json" { fail .InvalidRequest }',
+    );
+  }
+  if (!xml && method === "GET" && body.length)
+    finalBody.push('    if body.len() == 2 { body = "" }');
   if (form) literalHeader("Content-Type", "application/x-www-form-urlencoded");
-  if (rawBytes) {
+  if (rawBytes || rawText) {
     if (!rootBody || form || nextLink || http.jsonContentType)
       throw new Unsupported("mixed binary bindings");
-    const media = quote(String(http.bodyMediaType ?? "application/octet-stream"));
+    const mime = quote(String(media ?? (rawText ? "text/plain" : "application/octet-stream")));
     headers.push(
       "    let typed = false",
       '    for h in headers { if std.text.eq_ignore_ascii_case(h.name, "content-type") { typed = true } }',
-      '    if !typed { headers.push(Header { name: "Content-Type", value: ' + media + " }) }",
+      '    if !typed { headers.push(Header { name: "Content-Type", value: ' + mime + " }) }",
     );
   }
   if (multipart && (nextLink || rootBody || body.length || http.jsonContentType))
     throw new Unsupported("mixed multipart body");
-  const requestType = rawBytes || multipart ? "BytesRequest" : "Request";
+  const root = xml && body.length && !rootBody ? xmlRoot(model, op) : undefined;
+  if (upload && (!mediaField || !mimeField || rawBytes || rawText || multipart || form || nextLink))
+    throw new Unsupported("conflicting media fields");
+  const bytesRequest = rawBytes || multipart || !!upload;
+  const withHeaders = !!upload || multipart || headers.length > 0;
+  const requestType = bytesRequest ? "BytesRequest" : "Request";
   const code = [
     "pub struct " + prefix + "Request {",
     ...fields,
@@ -287,30 +488,59 @@ export function request(model: Model, op: Operation, prefix: string, fn: string,
       requestType +
       (canFail ? " fails { TransportError }" : "") +
       " {",
-    "    let path = " + quote(uri),
+    "    let path = " +
+      (upload
+        ? "if input." +
+          mediaField +
+          " is .Some(_) { " +
+          quote("/" + upload.path) +
+          " } else { " +
+          quote(uri) +
+          " }"
+        : quote(uri)),
     ...labels,
     ...params,
-    ...(multipart || headers.length ? ["    let headers: Vec<Header> = []", ...headers] : []),
+    ...(withHeaders ? ["    let headers: Vec<Header> = []", ...headers] : []),
     ...(multipart
       ? [
           "    let parts: Vec<FormPart> = []",
           ...parts,
           "    let body = multipart_body(parts, mut headers)?",
         ]
-      : body.length
-        ? ['    let body = "{"', ...body, '    body.push("}")']
-        : ["    let body = " + (rootBody ?? (form ? '"{}"' : '""'))]),
+      : xml && body.length
+        ? [
+            "    let body = " + (root?.open ?? '""'),
+            ...body,
+            ...(root ? ["    body.push(" + root.close + ")"] : []),
+          ]
+        : body.length
+          ? ['    let body = "{"', ...body, '    body.push("}")']
+          : ["    let body = " + (rootBody ?? (form ? '"{}"' : '""'))]),
+    ...finalBody,
     ...(form ? ['    body = form_body(if body.is_empty() { "{}" } else { body.clone() })?'] : []),
+    ...(upload
+      ? [
+          "    let payload = google_media_request(mut path, body, input." +
+            mediaField +
+            ", input." +
+            mimeField +
+            ", mut headers)?",
+        ]
+      : []),
     "    " +
       requestType +
-      " { path: move path, body: move body" +
-      (multipart || headers.length ? ", headers: move headers" : "") +
+      " { path: move path, body: move " +
+      (upload ? "payload" : "body") +
+      (withHeaders ? ", headers: move headers" : "") +
       " }",
     "}",
   ].join("\n");
   return {
     code,
-    rawBytes: rawBytes || multipart,
+    endpoint,
+    rawBytes: bytesRequest,
+    azureDate: azureDate ? String(http.apiVersion) : undefined,
+    rawText: !!rawText,
     canFail,
     nextLink,
     apiVersion: http.apiVersion && !http.apiVersionHeader ? String(http.apiVersion) : "",

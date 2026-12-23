@@ -75,7 +75,7 @@ test("unsupported AWS protocols, auth and endpoint overrides fail before renderi
   }
   for (const traits of [
     { "smithy.api#optionalAuth": {} },
-    { "smithy.api#auth": [] },
+    { "smithy.api#auth": ["smithy.api#httpBasicAuth"] },
     { "smithy.api#endpoint": { hostPrefix: "{AccountId}." } },
     { "aws.api#clientDiscoveredEndpoint": { required: true } },
     { "smithy.api#requestCompression": { encodings: ["unknown"] } },

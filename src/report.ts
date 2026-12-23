@@ -107,6 +107,12 @@ export function report(sha: string, release: boolean) {
     "",
     "Each SDK declaration appears once. Skipped operations have a reason in their manifest and no function. Open data counts operations referencing a Smithy Document or additional properties. Unmatched counts operations with at least one unhandled error rule. Both columns overlap the emitted total. A custom response decoder may still reject data outside its schema. See the project guide for protocol restrictions.",
     "",
+    ...(groups.has("modal")
+      ? [
+          "Modal uses one shared Blood gRPC package. Each counted method has a matching Distilled RPC path. The package exposes native Protobuf types and gRPC status errors. Additional methods in the schema mirror are excluded.",
+          "",
+        ]
+      : []),
     "| Generator | Matched | Emitted | Skipped | Open data | Unmatched | Checked |",
     "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
     ...[["**All**", totals] as const, ...groups].map(

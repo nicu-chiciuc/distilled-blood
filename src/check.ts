@@ -1,3 +1,4 @@
+import { modalWorkspace } from "./grpc.ts";
 import { createHash } from "node:crypto";
 import {
   existsSync,
@@ -34,8 +35,9 @@ type Result = { checked: boolean; hash: string; error?: string };
 export async function checkPackage(
   dir: string,
   blood: string,
-  workspaceMember = false,
+  workspaceMember: boolean | "modal" = false,
 ): Promise<Result> {
+  const member = workspaceMember === "modal" ? "modal" : "sdk";
   let hash = "";
   let tmp: string | undefined;
   try {
@@ -54,12 +56,12 @@ export async function checkPackage(
     // Hash and compile the same bytes, even if the caller updates its tree.
     const inputs = files.map((name) => {
       return {
-        name: workspaceMember ? join("sdk", name) : name,
+        name: workspaceMember ? join(member, name) : name,
         bytes: readFileSync(join(dir, name)),
       };
     });
     if (workspaceMember) {
-      const workspace = httpWorkspace(files);
+      const workspace = workspaceMember === "modal" ? modalWorkspace() : httpWorkspace(files);
       inputs.push(
         { name: "workspace.blood", bytes: Buffer.from(workspace.manifest) },
         { name: "package.lock", bytes: workspace.lock },
@@ -73,7 +75,7 @@ export async function checkPackage(
 
     mkdirSync(checks, { recursive: true });
     tmp = mkdtempSync(join(checks, "run-"));
-    if (workspaceMember) mkdirSync(join(tmp, "sdk"));
+    if (workspaceMember) mkdirSync(join(tmp, member));
     for (const { name, bytes } of inputs) writeFileSync(join(tmp, name), bytes);
     if (workspaceMember || files.includes("package.lock")) fetchHttp(tmp, compiler);
     const stdout = join(tmp, "result.json"),

@@ -50,6 +50,7 @@ export async function sync(args: string[]) {
     const totals = providers.length
       ? await generate(["--all", ...(check ? ["--check"] : [])], {
           models,
+          repo,
           revision,
           out,
           providers,

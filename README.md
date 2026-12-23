@@ -16,7 +16,7 @@ pub fn find_bucket(client: sdk.Client, request: sdk.GetBucketRequest) -> Option<
 }
 ```
 
-Selected clients use [Blood’s first-party HTTP package](https://github.com/anomalyco/blood/blob/v0.0.19/pkg/http/README.md). The application supplies the endpoint, credentials and HTTP policy. This example uses a test token.
+Selected REST clients use [Blood’s first-party HTTP package](https://github.com/anomalyco/blood/blob/v0.0.19/pkg/http/README.md). The application supplies the endpoint, credentials and HTTP policy. This example uses a test token.
 
 ```blood
 let client = sdk.Client {
@@ -53,7 +53,7 @@ bun run generate --select cloudflare 'pages.stable#createDeployment' 'ai.stable#
 bun run demo --anonymous
 ```
 
-- For an existing workspace use `--workspace` and add the result as the `sdk` member. Blood requires the workspace owner to grant access to the transitive HTTP dependencies. The blood-http example includes the workspace grants, the app manifest and a complete consumer. Run `blood pkg lock` at the workspace root. The integration test builds this layout and exercises R2, raw uploads, typed errors and multipart files on loopback.
+- For an existing REST workspace use `--workspace` and add the result as the `sdk` member. Blood requires the workspace owner to grant access to the transitive HTTP dependencies. The blood-http example includes the workspace grants, the app manifest and a complete consumer. Run `blood pkg lock` at the workspace root. The integration test builds this layout and exercises R2, raw uploads, typed errors and multipart files on loopback.
 - The full service catalog uses a transport-neutral core. The compiler can check every binding without installing a separate copy of the HTTP stack in thousands of directories. Use `--select` to include an HTTP provider in a working client. GraphQL clients include Blood HTTP.
 - The anonymous demo sends one read-only request to Cloudflare over Blood TLS and expects a typed rejection. Its executable has no environment access. The credentialed demo uses `--live` with the optional curl adapter, reads the first page of accounts, zones, R2 buckets and Workers, and requires a scoped CLOUDFLARE_API_TOKEN. Its optional `--wrangler` flag reads an existing login. The demos never modify resources.
 
@@ -62,6 +62,16 @@ bun run demo --anonymous
 The `Transport.exchange` service takes a byte vector and returns a `WireResponse`. Custom transports must preserve bytes, duplicate response headers and non-success status codes. Text operations decode the body as UTF-8. RPC v2 CBOR keeps success and error bodies binary. A successful `sdk.get_object` returns the R2 object in `body: Vec<u8>` alongside typed metadata such as `etag` and `content_length`. A missing key still yields `GetObjectError.NoSuchKey`.
 
 For uploads, raw payload members take `Vec<u8>`. A multipart file takes `sdk.Upload { filename: "a.bin", data: [0, 255] }`. The SDK encodes field names and file lists according to the model, checks for boundary collisions, and rejects newlines in part headers. The encoder is independent of Cloudflare. [Blood's URL functions](https://github.com/anomalyco/blood/blob/v0.0.19/std/url/codec_query.blood) handle component and URL-encoded form escaping. The first-party HTTP client handles body framing and delivery.
+
+## Choosing the client
+
+The first argument selects where the SDK sends credentials. Each generated operation declares the client type it needs.
+
+- Azure operations with host labels have a service-specific client. For example, `AzureIotcentralDataClient { subdomain: "example", authorization: "Bearer $token" }` resolves to the IoT Central API. Supply a full URL for a URL placeholder such as a Key Vault base URL. DNS labels inside an authority reject path separators. Pagination links stay under the configured base. Supply authorization explicitly. SAS query strings in the endpoint are rejected.
+- `UnifiClient` takes an API key and a console location. Use `.Local("https://console.example")` for a console origin or `.Remote("console-id")` for the [cloud connector](https://developer.ui.com/network/v10.5.67/connectorget).
+- LinkedIn REST operations take `LinkedInClient` with an explicit six-digit API version and authorization. The client encodes nested [Rest.li](https://linkedin.github.io/rest.li/) lists, records and keys. The OAuth token exchange stays separate. Existing LinkedIn callers should update their client argument.
+- For Kubernetes and Grafana patches, choose a content type and supply one representation. Typed merge fields require the merge-patch media type. The upstream Document field accepts a raw patch. Mixing the two fails before sending.
+- `GoogleMediaClient` uses the model's upload origin by default. Pass bytes as `media` and optionally set `media_content_type`. A metadata body selects [multipart/related](https://developers.google.com/drive/api/guides/manage-uploads). Omitting media uses the ordinary JSON route. These are buffered, single-request uploads. Resumable sessions and chunking are unavailable.
 
 ## Calling AWS
 
@@ -83,8 +93,22 @@ for user in page.users {
 The caller supplies the service host, signing region, credentials and any idempotency tokens. The example above also needs `std.sys.Stdio` and propagates write errors. The mixed AWS example uses Blood's HTTP stub and dummy credentials. Run it and the wire comparisons with `DISTILLED_REAL_MODELS=1 bun test --test-name-pattern 'AWS Query|mixed SDK'` after syncing the development snapshot.
 
 - [AWS Query](https://smithy.io/2.0/aws/protocols/aws-query-protocol.html) and [EC2 Query](https://smithy.io/2.0/aws/protocols/aws-ec2-query-protocol.html) encode the action, service version and modeled fields as form data. Generated readers consume [Blood XML](https://github.com/anomalyco/blood/blob/v0.0.19/pkg/xml/README.md) tokens and construct typed results. Query timestamps use `JsonDateTime`. The XML reader rejects declarations, mismatched tags, extra roots and nesting past 128 elements. [SimpleDB](https://docs.aws.amazon.com/AmazonSimpleDB/latest/DeveloperGuide/HMACAuth.html) uses SigV2. The STS SAML and web identity exchanges take `sdk.AwsPublicClient` with only a host.
+- [REST-XML](https://smithy.io/2.0/aws/protocols/aws-restxml-protocol.html) uses Blood XML for CloudFront and Route 53. The generated codecs bind XML elements separately from HTTP headers. REST-JSON supports fixed query parameters, timestamp bindings and explicit payloads, including Lambda invocation with binary input and output. Signed requests use the actual body bytes.
+- Operations with an empty auth list take `AwsPublicClient`. Bearer services take `AwsBearerClient` with a host and token. For Glacier, the SDK sets the version header and defaults the account ID to `-`. Operations requiring a tree checksum are skipped.
 - Services advertising both AWS JSON and RPC v2 CBOR use the JSON protocol selected by Distilled. CloudWatch and SQS send the Query compatibility header. CloudWatch compresses metric requests of at least 10 KiB with Blood’s gzip implementation before signing.
 - [RPC v2 CBOR](https://smithy.io/2.0/additional-specs/protocols/smithy-rpc-v2.html) uses [Blood CBOR](https://github.com/anomalyco/blood/blob/v0.0.19/pkg/cbor/README.md) to encode and decode binary data directly. Bytes stay bytes. Timestamp tag 1 carries epoch seconds. Unsupported shape kinds block generation.
+
+## Modal over HTTP/2
+
+Modal uses [Blood gRPC](https://github.com/anomalyco/blood/blob/v0.0.19/pkg/grpc/README.md). Sync reads the exact schema mirror commit recorded by Distilled, builds [bproto](https://github.com/anomalyco/blood/blob/v0.0.19/apps/bproto/README.md) once from checksum-pinned Blood sources, and generates the Protobuf messages, client methods and stream receivers. The first run downloads the compiler source archive, the mirror's two service schemas and five pinned Protobuf imports. The SDK has no generation or JavaScript dependency at runtime.
+
+```sh
+bun run generate --select modal 'app.stable#appCountLogs' --workspace --check
+```
+
+The Modal loopback example shows the workspace layout. Add the generated member as `modal`. A selection narrows the operation index and keeps the linked Protobuf package together. Each operation is matched to a generated method by its full RPC path. Methods present only in the mirror are excluded from the count. The generated `_with` methods accept call options with metadata from `modal.call_options`.
+
+The caller opens and closes a reusable channel, chooses TLS roots and sets timeouts. The example permits cleartext only for a local fixture. The public interface uses native Protobuf message types and `grpc.Status`. Distilled's JSON view, provider-specific TypeScript errors, token exchange and retry policies are separate. The HTTP/2 fixture covers unary success and failure. Server streaming has compiler coverage only.
 
 ## Follow upstream
 
@@ -122,8 +146,8 @@ An operation has one error enum. A modeled case such as `NoSuchBucket` carries a
 The report command writes a filterable CSV of skipped operations into each checked snapshot with the provider, module, operation and exact reason. The development and release coverage reports separate matched declarations, emitted calls, compiler checks, open data, unmatched error rules and skipped operations. A compiler check establishes that a package type-checks. Only fixture comparisons and live reads verify behavior for particular cases.
 
 - The ordinary path handles JSON, URL-encoded forms, path labels, query styles, headers and selected response envelopes. Supply the correct base URL, API version headers and credentials. OAuth refresh, endpoint discovery, provider-specific transformations, retries and automatic pagination are incomplete or absent. Pass page tokens explicitly. Continuations stay within the configured base URL.
-- [AWS JSON](https://smithy.io/2.0/aws/protocols/aws-json-1_1-protocol.html) 1.0 and 1.1 use `POST /` and an operation target header. [REST-JSON](https://smithy.io/2.0/aws/protocols/aws-restjson1-protocol.html) uses each operation’s HTTP bindings. The shared SigV4 signer signs the serialized body, encoded path, sorted query pairs, host and modeled headers. Supply the host, signing region, credentials and stable idempotency tokens. Static host prefixes apply before signing. Explicit REST payloads, input-dependent host prefixes, custom checksums and REST-XML remain unsupported. Tencent Cloud TC3 supports the default service domain.
-- Uploads and downloads are buffered, with a 16 MiB response limit. Streaming, gRPC, some whole-body multipart mappings, dynamic endpoints and some complex error matchers remain unsupported. The first-party client supplies timeout and network policy. The curl adapter has a 30-second timeout and 256 KiB header limit. Neither default follows redirects.
+- [AWS JSON](https://smithy.io/2.0/aws/protocols/aws-json-1_1-protocol.html) 1.0 and 1.1 use `POST /` and an operation target header. [REST-JSON](https://smithy.io/2.0/aws/protocols/aws-restjson1-protocol.html) uses each operation’s HTTP bindings. The shared SigV4 signer signs the serialized body, encoded path, sorted query pairs, host and modeled headers. Supply the host, signing region, credentials and stable idempotency tokens. Static host prefixes apply before signing. S3 endpoint resolution and signing, input-dependent AWS host prefixes and custom checksums still block some operations. Tencent Cloud TC3 supports the default service domain.
+- The REST transport buffers uploads and downloads with a 16 MiB response limit. REST streaming, some whole-body multipart mappings, storage XML and some complex error matchers remain unsupported. The first-party client supplies timeout and network policy. The curl adapter has a 30-second timeout and 256 KiB header limit. Neither default follows redirects.
 - GraphQL supports typed root arguments and typed scalar results where specified. Composite roots need a selection string and a caller-supplied result type. The server validates field names. Use a full document for nested variables. No subscriptions, automatic page traversal or complete upstream redaction behavior.
 - The package workflow has been tested with a local Blood workspace dependency. Remote installation and end-to-end compatibility across providers remain unverified.
 

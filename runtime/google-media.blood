@@ -1,0 +1,46 @@
+namespace sdk
+
+pub struct GoogleMediaClient {
+    pub authorization: str,
+    pub origin: str = "",
+    pub headers: Vec<Header> = [],
+}
+
+priv fn google_media_client(endpoint: GoogleMediaClient, origin: str) -> Client fails { TransportError } {
+    let base = if endpoint.origin.is_empty() { origin.clone() } else { endpoint_url(endpoint.origin, true)? }
+    Client { base_url: move base, authorization: endpoint.authorization.clone(), headers: endpoint.headers.clone() }
+}
+
+// One buffered request. Media and metadata are distinct MIME parts, without
+// form fields or Content-Disposition. Preserve the original binary data.
+priv fn google_media_request(mut path: str, body: str, data: Option<Vec<u8>>, media: Option<str>,
+    mut headers: Vec<Header>) -> Vec<u8> fails { TransportError } {
+    let .Some(bytes) = data else {
+        if media is .Some(_) { fail .InvalidRequest }
+        return std.bytes.of_str(body)
+    }
+    let kind = media ?? "application/octet-stream"
+    if kind.is_empty() || !valid_header_value(kind) { fail .InvalidRequest }
+    if body.is_empty() {
+        append_query_param(mut path, "uploadType", "media")
+        headers.push(Header { name: "Content-Type", value: kind.clone() })
+        return bytes.clone()
+    }
+    append_query_param(mut path, "uploadType", "multipart")
+    let parts: Vec<FormPart> = [
+        FormPart { head: "Content-Type: application/json; charset=UTF-8", data: std.bytes.of_str(body) },
+        FormPart { head: "Content-Type: $kind", data: bytes.clone() },
+    ]
+    let boundary = form_boundary(parts)?
+    let out = std.bytes.Bytes.new()
+    for part in parts {
+        out.push_str("--$boundary\r\n")
+        out.push_str(part.head)
+        out.push_str("\r\n\r\n")
+        out.push_bytes(part.data)
+        out.push_str("\r\n")
+    }
+    out.push_str("--$boundary--")
+    headers.push(Header { name: "Content-Type", value: "multipart/related; boundary=$boundary" })
+    std.bytes.Bytes.into_vec(move out)
+}

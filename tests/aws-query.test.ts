@@ -30,6 +30,7 @@ function checkProtocolChoices(aws: string) {
     ec2: "AwsProtocolsEc2Query",
     cbor: "SmithyProtocolsRpcv2Cbor",
     rest: "AwsProtocolsRestJson1",
+    xml: "AwsProtocolsRestXml",
   };
   const seen = new Set<string>();
   const base = join(cache, "native", revision, "models", "aws");
@@ -38,7 +39,10 @@ function checkProtocolChoices(aws: string) {
     const model = load("aws", file.slice(0, -5));
     const service = Object.values(model.shapes).find((s) => s.type === "service");
     const traits = Object.keys(service?.traits ?? {});
-    if (!traits.some((key) => /#(?:awsQuery|awsQueryCompatible|ec2Query|rpcv2Cbor)$/.test(key)))
+    if (
+      !["cloudfront", "route-53"].includes(model.resource) &&
+      !traits.some((key) => /#(?:awsQuery|awsQueryCompatible|ec2Query|rpcv2Cbor)$/.test(key))
+    )
       continue;
     const source = readFileSync(
       join(aws, model.tier === "stable" ? "services" : "unstable-services", model.resource + ".ts"),
@@ -54,12 +58,12 @@ function checkProtocolChoices(aws: string) {
     const skipped = render([{ model }]).operations.filter((o) => o.skipped || o.unmatched);
     expect(skipped, file).toEqual([]);
   }
-  expect([...seen].sort()).toEqual(["1.0", "1.1", "cbor", "ec2", "query"]);
+  expect([...seen].sort()).toEqual(["1.0", "1.1", "cbor", "ec2", "query", "xml"]);
 }
 
 type Case = {
   module: string;
-  protocol: "aws-query" | "ec2-query" | "aws-json" | "rpcv2-cbor";
+  protocol: "aws-query" | "ec2-query" | "aws-json" | "rpcv2-cbor" | "rest-xml";
   name: string;
   host: string;
   signing?: string;
@@ -70,6 +74,35 @@ type Case = {
 };
 
 const cases: Case[] = [
+  {
+    module: "cloudfront",
+    protocol: "rest-xml",
+    name: "createInvalidation",
+    host: "cloudfront",
+    signing: "cloudfront",
+    input: {
+      DistributionId: "D1",
+      InvalidationBatch: { Paths: { Quantity: 2, Items: ["/a&b", "/c"] }, CallerReference: "test" },
+    },
+    call: 'create_invalidation(client, .{ distribution_id: "D1", invalidation_batch: .{ paths: .{ quantity: 2, items: .Some(["/a&b", "/c"]) }, caller_reference: "test" } })',
+    response:
+      '<Invalidation xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Id>I1</Id><Status>InProgress</Status><CreateTime>2026-01-01T00:00:00Z</CreateTime><InvalidationBatch><Paths><Quantity>2</Quantity><Items><Path>/a&amp;b</Path><Path>/c</Path></Items></Paths><CallerReference>test</CallerReference></InvalidationBatch></Invalidation>',
+    check:
+      'let inv = result.invalidation ?? fail query_bad()\n        assert inv.id == "I1"\n        assert inv.invalidation_batch.paths.items == .Some(["/a&b", "/c"])\n        assert result.location == .Some("/example")',
+  },
+  {
+    module: "route-53",
+    protocol: "rest-xml",
+    name: "createHostedZone",
+    host: "route53",
+    signing: "route53",
+    input: { Name: "example.com", CallerReference: "test" },
+    call: 'create_hosted_zone(client, .{ name: "example.com", caller_reference: "test" })',
+    response:
+      "<CreateHostedZoneResponse><HostedZone><Name>example.com</Name><Id>Z1</Id><CallerReference>test</CallerReference></HostedZone><ChangeInfo><Id>C1</Id><Status>PENDING</Status><SubmittedAt>2026-01-01T00:00:00Z</SubmittedAt></ChangeInfo></CreateHostedZoneResponse>",
+    check:
+      'assert result.location == "/example"\n        assert result.hosted_zone.id == "Z1"\n        assert result.change_info.id == "C1"',
+  },
   {
     module: "iam",
     protocol: "aws-query",
@@ -237,7 +270,7 @@ const awsClient = (host: string) =>
   `AwsClient { host: "${host}.amazonaws.com", signing_region: "us-east-1", access_key_id: "AKIDEXAMPLE", secret_access_key: "dummy-secret", session_token: "token+/=" }`;
 
 test.skipIf(!process.env.DISTILLED_REAL_MODELS || !existsSync(blood))(
-  "generated AWS Query, EC2 Query, JSON and CBOR clients match upstream offline",
+  "generated AWS Query, EC2 Query, REST-XML, JSON and CBOR clients match upstream offline",
   async () => {
     const tmp = mkdtempSync(join(cache, "aws-query-"));
     try {
@@ -268,8 +301,15 @@ test.skipIf(!process.env.DISTILLED_REAL_MODELS || !existsSync(blood))(
       const tests: string[] = [];
       for (const [i, c] of cases.entries()) {
         const sdk = await import(join(aws, "services", c.module + ".ts"));
-        const protocol = await import(join(aws, "protocols", c.protocol + ".ts"));
+        const protocol = await import(
+          join(
+            c.protocol === "rest-xml" ? join(root, "packages/s3/src") : aws,
+            "protocols",
+            c.protocol + ".ts",
+          )
+        );
         const serializer =
+          protocol.restXmlProtocol ??
           protocol.rpcv2CborProtocol ??
           protocol.awsQueryProtocol ??
           protocol.ec2QueryProtocol ??
@@ -335,7 +375,7 @@ test.skipIf(!process.env.DISTILLED_REAL_MODELS || !existsSync(blood))(
         let expected: Vec<u8> = ${expected}
         assert data == expected
         assert client.authorization == "${authorization}"
-        return WireResponse { status: 200, body: ${reply} }
+        return WireResponse { status: 200, body: ${reply}${c.protocol === "rest-xml" ? ', headers: [Header { name: "location", value: "/example" }]' : ""} }
     }
 }
 

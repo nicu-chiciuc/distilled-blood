@@ -1,3 +1,4 @@
+import type { QueryCodecs } from "./aws-query.ts";
 import { fieldName, kindOf, nullable, type Shapes } from "./decode.ts";
 import { pascal, quote, Unsupported, type Member, type Model, type Operation } from "./model.ts";
 
@@ -55,7 +56,13 @@ function scalar(model: Model, member: Member, type: string) {
 
 // A bound response is not a JSON object. Only ordinary body fields use the
 // indexed JSON reader. Header names are matched independently of JSON keys.
-export function response(model: Model, op: Operation, shapes: Shapes, prefix = pascal(op.name)) {
+export function response(
+  model: Model,
+  op: Operation,
+  shapes: Shapes,
+  prefix = pascal(op.name),
+  xml?: QueryCodecs,
+) {
   const output = model.shapes[op.output];
   if (output?.type !== "structure") throw new Unsupported("unresolved response shape");
   if (output.traits?.["com.distilled.openapi#additionalProperties"] !== undefined)
@@ -67,7 +74,7 @@ export function response(model: Model, op: Operation, shapes: Shapes, prefix = p
     values: string[] = [],
     prepare: string[] = [];
   let payload = false;
-  let bound = false;
+  let bound = !!xml;
   let binary = false;
 
   for (const [key, member] of Object.entries(output.members ?? {})) {
@@ -76,7 +83,8 @@ export function response(model: Model, op: Operation, shapes: Shapes, prefix = p
       (k) => k in t,
     );
     if (binding.length > 1) throw new Unsupported("conflicting response bindings: " + key);
-    if (Object.keys(t).some((k) => /#xml/i.test(k))) throw new Unsupported("XML response body");
+    if (Object.keys(t).some((k) => /#xml/i.test(k) && (!xml || k !== "smithy.api#xmlName")))
+      throw new Unsupported("XML response body");
     const bytes = binaryMember(model, member);
     if (!bytes && kindOf(model, member.target) === "blob")
       throw new Unsupported("binary response body without raw binding");
@@ -118,9 +126,29 @@ export function response(model: Model, op: Operation, shapes: Shapes, prefix = p
         "    }",
       );
       read = `if ${map}.is_empty() { ${absent} } else { ${scalarValue("move " + map)} }`;
+    } else if (xml) {
+      const whole = "smithy.api#httpPayload" in t;
+      if (whole) {
+        if (payload) throw new Unsupported("multiple response payloads");
+        payload = true;
+        const decoded = xml.readXml(member, "0");
+        read = optional ? "if nodes.is_empty() { .None } else { .Some(" + decoded + ") }" : decoded;
+      } else {
+        const wire = String(t["smithy.api#xmlName"] ?? key);
+        if (keys.has(wire)) throw new Unsupported("duplicate XML element");
+        keys.add(wire);
+        read =
+          "if query_one(nodes, 0, " +
+          quote(wire) +
+          ")? is .Some(pos) { " +
+          present(xml.readXml(member, "pos")) +
+          " } else { " +
+          (optional ? ".None" : "fail query_bad()") +
+          " }";
+      }
     } else if (payloads.some((k) => k in t)) {
       if (payload) throw new Unsupported("multiple response payloads");
-      payload = true;
+      payload = bound = true;
       // Raw text must survive byte for byte, even if it is itself valid JSON.
       const value =
         base === "str" && !nullable(member)
@@ -144,7 +172,24 @@ export function response(model: Model, op: Operation, shapes: Shapes, prefix = p
   }
   if (!bound) throw new Unsupported("response has no HTTP bindings");
   if (keys.size && payload) throw new Unsupported("mixed response body bindings");
-  if (keys.size)
+  if (xml && !binary && (keys.size || payload)) {
+    const empty =
+      payload &&
+      Object.values(output.members ?? {}).some(
+        (m) =>
+          m.traits?.["smithy.api#httpPayload"] !== undefined &&
+          m.traits?.["smithy.api#required"] === undefined,
+      );
+    prepare.push(
+      "    let nodes = " +
+        (empty
+          ? "if payload.is_empty() { [] } else { query_document(payload)? }"
+          : "query_document(payload)?"),
+    );
+    prepare.push(
+      '    if !nodes.is_empty() && (query_named(nodes[0], "Error") || query_named(nodes[0], "ErrorResponse")) { fail query_bad() }',
+    );
+  } else if (keys.size)
     prepare.push(
       "    let bytes = std.bytes.of_str(payload)",
       "    let at: u64 = 0",

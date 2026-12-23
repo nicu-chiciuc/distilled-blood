@@ -1,6 +1,6 @@
 // One type graph per generated package. A transaction may add many shared
 // shapes. Roll all of them back if a wire binding cannot be represented.
-import { isQuery } from "./aws.ts";
+import { usesXml } from "./aws.ts";
 import { linksFor, referenceCode } from "./recursive.ts";
 import { enumCode } from "./enum.ts";
 import { structCode } from "./struct.ts";
@@ -95,7 +95,7 @@ export class Shapes {
     if (kind === "timestamp") {
       const fmt =
         model.shapes[id]?.traits?.["smithy.api#timestampFormat"] ??
-        (model.provider === "aws" && !isQuery(model) ? "epoch-seconds" : "date-time");
+        (model.provider === "aws" && !usesXml(model) ? "epoch-seconds" : "date-time");
       if (fmt === "date-time") return "JsonDateTime";
       if (model.provider === "aws" && fmt === "epoch-seconds") return "AwsTimestamp";
       throw new Unsupported("timestamp format: " + fmt);

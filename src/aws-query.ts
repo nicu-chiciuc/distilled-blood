@@ -1,3 +1,4 @@
+import { xmlWriter } from "./aws-xml.ts";
 import { ShapeCodecs } from "./aws-codecs.ts";
 import { type Member, type Operation, quote, Unsupported } from "./model.ts";
 import { fieldName, kindOf } from "./decode.ts";
@@ -20,6 +21,14 @@ function wireName(member: Member, fallback: string, ec2: boolean) {
 export class QueryCodecs extends ShapeCodecs {
   protected readonly prefix = "query";
   private ec2 = false;
+  private xml = false;
+  writeXml(member: Member, value: string): string {
+    this.xml = true;
+    return this.codec(member.target, true) + "(" + value + ", mut body)?";
+  }
+  readXml(member: Member, index: string) {
+    return this.read(member, index);
+  }
   operation(op: Operation, ec2: boolean, version: string, empty: boolean) {
     this.ec2 = ec2;
     const action = op.id.split("#")[1];
@@ -39,6 +48,8 @@ export class QueryCodecs extends ShapeCodecs {
   }
 
   protected definition(id: string, fn: string, type: string, kind: string, writing: boolean) {
+    if (writing && this.xml)
+      return xmlWriter(this.model, id, fn, type, kind, (m, v) => this.writeXml(m, v));
     const collection = kind === "list" || kind === "map";
     const header = writing
       ? `priv fn ${fn}(v: ${type}, key: str, mut form: str${collection ? ", flat: bool" : ""}) {`

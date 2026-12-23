@@ -130,6 +130,14 @@ test "custom scalars retain typed maps, unions, extensions and enum values" {
         assert color(api())? is .RED
     }
     provide { Fixture(200, r#"{"data":{"color":"BLUE"}}"#) } {
+        let future = color(api())?
+        assert future is .Unknown(_)
+        assert std.json.encode(future) == "\\"BLUE\\""
+        let vars = GraphqlVariables {}
+        vars.set("color", future)
+        assert vars.encode() == "{\\"color\\":\\"BLUE\\"}"
+    }
+    provide { Fixture(200, r#"{"data":{"color":42}}"#) } {
         assert (try color(api())) is .Err(.Decode)
     }
 }

@@ -189,7 +189,9 @@ test "bare arrays and object payloads keep headers outside the body" {
 }
 
 test "typed header and body parsing rejects malformed or ambiguous values" {
-    for bad in ["now", "2147483648"] {
+    let wide = Response { status: 200, body: "{\"id\":\"ok\"}", headers: [Header { name: "Retry-After", value: "2147483648" }] }
+    assert ReadResponse.decode(wide, wide.body)?.retry_after == .Some(2147483648)
+    for bad in ["now", "9223372036854775808", "-9223372036854775809"] {
         let res = Response { status: 200, body: "{\"id\":\"ok\"}", headers: [Header { name: "Retry-After", value: bad.clone() }] }
         assert (try ReadResponse.decode(res, res.body)) is .Err(_)
     }

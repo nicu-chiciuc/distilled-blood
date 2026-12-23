@@ -29,6 +29,8 @@ function build(dir: string, sha: string) {
       "createProjectsSecrets",
       "deleteProjectsSecrets",
     ],
+    [google, "drive_v3.stable", "createFiles"],
+    [google, "retail_v2.stable", "getAttributesConfigProjectsLocationsCatalogs"],
     [google, "storage_v1.stable", "getObjects", "testIamPermissionsBuckets"],
     [google, "datastore_v1.stable", "allocateIdsProjects"],
     [google, "groupssettings_v1.stable", "getGroups"],

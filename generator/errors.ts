@@ -1,4 +1,4 @@
-import { pascal, type Model, type Operation } from "./model.ts";
+import { pascal, wireProvider, type Model, type Operation } from "./model.ts";
 
 type Rule = { variant: string; terms: string[]; message: boolean; body: boolean };
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -137,7 +137,8 @@ export function checks(
   const tencent = model.provider === "tencentcloud";
   const zerossl = model.provider === "zerossl";
   const awsTags = new Map<string, string>();
-  const code = codeExpr(model.provider);
+  const provider = wireProvider(model.provider);
+  const code = codeExpr(provider);
   const cases: Rule[] = [];
   const unmatched = new Set<string>();
   const variants = new Map<string, string>();
@@ -190,7 +191,7 @@ export function checks(
       continue;
     }
     for (const matcher of matchers) {
-      const compiled = compileMatcher(matcher, model.provider, variant);
+      const compiled = compileMatcher(matcher, provider, variant);
       if (!compiled) {
         unmatched.add(id + ": unsupported matcher");
         continue;
@@ -216,17 +217,17 @@ export function checks(
     ...(awsTags.size
       ? [
           protocol === "cbor"
-            ? "        let tag = cbor_error(res)?"
+            ? '        let tag = cbor_error(res) ?? ""'
             : protocol === "xml"
-              ? "        let tag = query_error(res.body)?"
-              : "        let tag = fault_aws_code(res)?",
+              ? '        let tag = query_error(res.body) ?? ""'
+              : "        let tag = fault_aws_code(res)",
           ...Array.from(
             awsTags,
             ([tag, variant]) => `        if tag == ${literal(tag)} { fail .${variant} }`,
           ),
         ]
       : []),
-    ...(hasMessage ? ["        let message = " + messageExpr(model.provider)] : []),
+    ...(hasMessage ? ["        let message = " + messageExpr(provider)] : []),
     ...cases.map((c) => "        if " + c.terms.join(" && ") + " { fail ." + c.variant + " }"),
     ...(tencent
       ? [

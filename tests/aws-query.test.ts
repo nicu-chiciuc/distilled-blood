@@ -285,14 +285,14 @@ test.skipIf(!process.env.DISTILLED_REAL_MODELS || !existsSync(blood))(
       const { encodeCborOrThrow } = await import(join(aws, "protocols/cbor.ts"));
       const { signV2 } = await import(join(aws, "sigv2.ts"));
       const dir = join(tmp, "sdk");
+      const extraOperations: Record<string, string[]> = {
+        cloudwatch: ["putMetricData"],
+        cloudfront: ["associateAlias"],
+        ec2: ["describeVpcPeeringConnections"],
+      };
       const modules = cases.map((c) => ({
         model: load("aws", c.module + ".stable"),
-        pick:
-          c.module === "cloudwatch"
-            ? [c.name, "putMetricData"]
-            : c.module === "ec2"
-              ? [c.name, "describeVpcPeeringConnections"]
-              : [c.name],
+        pick: [c.name, ...(extraOperations[c.module] ?? [])],
       }));
       const result = render(modules);
       expect(result.operations.every((o) => o.fn && !o.documents)).toBe(true);
@@ -395,6 +395,16 @@ ${tests.join("\n\n")}
 
 test "XML errors select the modeled variants, malformed successes fail decoding" {
     let client = ${awsClient("iam")}
+    let cf = ${awsClient("cloudfront")}
+    provide { Fixture(204, ""), std.sys.Clock.Fixed } {
+        let _ = associate_alias(cf, .{ target_distribution_id: "id", alias: "example.org" })?
+    }
+    provide { Fixture(503, "gateway unavailable"), std.sys.Clock.Fixed } {
+        assert (try associate_alias(cf, .{ target_distribution_id: "id", alias: "example.org" })) is .Err(.Service(.ServiceUnavailable, 503, 0))
+    }
+    provide { Fixture(503, "gateway unavailable"), std.sys.Clock.Fixed } {
+        assert (try list_users(client, .{})) is .Err(.Service(.ServiceUnavailable, 503, 0))
+    }
     provide { Fixture(500, "<ErrorResponse><Error><Code>ServiceFailure</Code></Error></ErrorResponse>"), std.sys.Clock.Fixed } {
         assert (try list_users(client, .{})) is .Err(.ServiceFailureException)
     }
@@ -428,6 +438,9 @@ test "CBOR errors and malformed responses" {
     provide { CborFailure(400, [${encodeCborOrThrow({ __type: "com.amazonaws.eventbridgev2#AccessDeniedException" }).join(",")}]), std.sys.Clock.Fixed } {
         assert (try list_event_buses(client, .{})) is .Err(.AccessDeniedException)
     }
+    provide { CborFailure(503, [161]), std.sys.Clock.Fixed } {
+        assert (try list_event_buses(client, .{})) is .Err(.Service(.ServiceUnavailable, 503, 0))
+    }
     provide { CborFailure(200, [161]), std.sys.Clock.Fixed } {
         assert (try list_event_buses(client, .{})) is .Err(.Decode)
     }
@@ -435,6 +448,7 @@ test "CBOR errors and malformed responses" {
 
 pub layer GzipFixture: Transport {
     fn exchange(client: Client, method: str, path: str, data: Vec<u8>) -> WireResponse fails { TransportError } {
+        validate_wire(client, method, path, !data.is_empty())?
         assert client.authorization.contains("content-encoding;")
         let raw = try { std.compress.gzip.decompress(data, 20000)? } catch { _ => fail .InvalidRequest }
         assert std.text.from_utf8_lossy(raw).contains(std.text.repeat("x", 10240))
@@ -442,6 +456,12 @@ pub layer GzipFixture: Transport {
     }
 }
 test "compress CloudWatch before signing" {
+    provide { Fixture(200, "{}"), std.sys.Clock.Fixed } {
+        let header = Header { name: "Content-Encoding", value: "gzip" }
+        let client = Client { base_url: "https://example.org", headers: [header] }
+        assert (try send_bytes(client, "POST", "/", [1], [])) is .Err(.InvalidRequest)
+        let _ = put_metric_data(${awsClient("monitoring.us-east-1")}, .{r#namespace: "small"})?
+    }
     provide { GzipFixture, std.sys.Clock.Fixed } {
         let _ = put_metric_data(${awsClient("monitoring.us-east-1")}, .{r#namespace: std.text.repeat("x", 10240)})?
     }
@@ -469,7 +489,7 @@ test.skipIf(!process.env.DISTILLED_REAL_MODELS || !existsSync(blood))(
       const result = render(
         ["iam", "cloudwatch", "eventbridgev2"].map((service, i) => ({
           model: load("aws", service + ".stable"),
-          pick: [["listUsers", "listMetrics", "listEventBuses"][i]],
+          pick: [["listUsers"], ["listMetrics", "putMetricData"], ["listEventBuses"]][i],
         })),
       );
       writePackage(sdk, result, "sdk", "workspace");

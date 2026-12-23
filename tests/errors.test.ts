@@ -3,7 +3,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { checks } from "../generator/errors.ts";
 import { blood } from "../generator/generate.ts";
-import { httpFiles, httpPackage } from "../generator/native-http.ts";
+import { coreFiles } from "../generator/native-http.ts";
 import { snake, type Model, type Operation } from "../generator/model.ts";
 import { cache } from "../generator/upstream.ts";
 import { fixtures } from "./blood.ts";
@@ -89,6 +89,13 @@ test("unsupported constraints do not widen into a status-only error", () => {
   expect(aws.unmatched).toEqual([]);
 });
 
+test("Google's release and development names select the same nested error message", () => {
+  const rules = { TermsRejected: [{ status: 400, message: { includes: "terms" } }] };
+  const dev = compile("google", "ReadRetail", rules);
+  expect(dev.code).toContain('fault_text(details, ["/error/message"])');
+  expect(compile("gcp", "ReadRetail", rules)).toEqual(dev);
+});
+
 const testSource = String.raw`namespace sdk
 
 ${bucket.code}
@@ -153,6 +160,13 @@ test "headers are matched case-insensitively, with exact values" {
 test "AWS JSON prioritizes headers and understands short and fully qualified names" {
     assert (try read_aws(.{ status: 400, body: "{\"__type\":\"com.amazonaws.dynamodb#InvalidEndpointException\"}" })) is .Err(.InvalidEndpointException)
     assert (try read_aws(.{ status: 400, body: "{\"code\":\"Throttling\"}" })) is .Err(.ThrottlingException)
+    let binary = as_text(WireResponse { status: 503, body: [255] })?
+    assert (try read_aws(binary)) is .Err(.Service(.ServiceUnavailable, 503, 0))
+    assert (try as_text(WireResponse { status: 200, body: [255] })) is .Err(.InvalidResponse)
+    assert (try read_aws(.{ status: 503, body: "<html>unavailable</html>" })) is .Err(.Service(.ServiceUnavailable, 503, 0))
+    assert (try read_aws(.{ status: 418, body: "proxy error" })) is .Err(.Http(418, 0))
+    assert (try read_aws(.{ status: 200, body: "bad json" })) is .Err(.Decode)
+    assert (try read_aws(.{ status: 400, body: "bad json", headers: [Header { name: "X-Amzn-Errortype", value: "Throttling" }] })) is .Err(.ThrottlingException)
     let h: Vec<Header> = [Header { name: "X-Amz-Errortype", value: "ThrottlingException" }, Header { name: "X-Amzn-Errortype", value: " team#InvalidEndpoint:extra, second" }]
     assert (try read_aws(.{ status: 400, body: "{\"__type\":\"ThrottlingException\"}", headers: move h })) is .Err(.InvalidEndpointException)
     assert (try read_aws(.{ status: 400, body: "{\"__type\":\"InvalidEndpointOops\"}" })) is .Err(.Http(400, 0))
@@ -177,9 +191,9 @@ test("compiled Blood selects typed operation failures without exposing response 
   mkdirSync(cache, { recursive: true });
   const dir = mkdtempSync(join(cache, "error-test-"));
   try {
-    for (const file of [...httpFiles, "errors.blood"])
+    for (const file of [...coreFiles, "errors.blood"])
       copyFileSync(join(import.meta.dir, "..", "packages/core", file), join(dir, file));
-    writeFileSync(join(dir, "package.blood"), httpPackage());
+    writeFileSync(join(dir, "package.blood"), 'Package { name: "sdk" }\n');
     writeFileSync(join(dir, "error_test.blood"), testSource);
     fixtures(blood, dir, 9);
   } finally {

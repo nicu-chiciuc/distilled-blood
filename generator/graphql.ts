@@ -644,24 +644,33 @@ export function renderGraphql(schema: Schema, path: string, revision = pinned) {
       const list = enumValues.get(name)!;
       if (list.some((v) => !/^[_a-zA-Z]\w*$/.test(v)))
         throw Error(name + ": invalid GraphQL enum value");
+      // Only result enums need to preserve new values sent by the server.
+      // Keep input-only enums closed and retain every upstream variant name.
+      const open = outputEnums.has(type);
+      let other = "Unknown";
+      while (list.includes(other)) other += "Value";
+      const variants = list.map((v) => "r#" + v);
+      if (open) variants.push(other + "(str)");
       blocks.push(
-        "@derive(Copy)",
-        `pub enum ${type} { ${list.map((v) => "r#" + v).join(", ")} }`,
+        ...(open ? [] : ["@derive(Copy)"]),
+        `pub enum ${type} { ${variants.join(", ")} }`,
         `impl GraphqlWire for ${type} {`,
         `    fn wire(x: ${type}, mut out: str) {`,
         "        out.push(match x {",
         ...list.map((v) => `            .r#${v} => ${text(JSON.stringify(v))},`),
+        ...(open ? [`            .${other}(v) => std.json.encode(v),`] : []),
         "        })",
         "    }",
         "}",
         "",
       );
-      if (outputEnums.has(type))
+      if (open)
         blocks.push(
           `impl std.Json for ${type} {`,
           `    fn to_json(x: ${type}, mut out: [u8], mut at: u64) {`,
           "        let value = match x {",
           ...list.map((v) => `            .r#${v} => ${text(v)},`),
+          `            .${other}(v) => v.clone(),`,
           "        }",
           "        std.Json.to_json(value, mut out, mut at)",
           "    }",
@@ -672,11 +681,10 @@ export function renderGraphql(schema: Schema, path: string, revision = pinned) {
           `        fail std.json.Bad { at: 0, expected: "${type}", found: .Missing }`,
           "    }",
           `    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> ${type} fails { std.json.Bad } {`,
-          "        let start = at",
           "        let value: str = std.Json.from_json_at(bytes, mut at, depth)?",
           "        match value {",
           ...list.map((v) => `            ${text(v)} => .r#${v},`),
-          `            _ => fail std.json.Bad { at: start, expected: "${type}", found: .Str },`,
+          `            _ => .${other}(move value),`,
           "        }",
           "    }",
           "}",

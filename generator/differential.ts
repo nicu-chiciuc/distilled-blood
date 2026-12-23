@@ -173,6 +173,25 @@ const cases: Case[] = [
   },
   {
     provider: "github",
+    service: "actions",
+    operation: "getArtifact",
+    input: { owner: "example", repo: "sdk", artifact_id: 4294967297 },
+    body: {
+      id: 4294967297,
+      node_id: "artifact",
+      name: "sdk",
+      size_in_bytes: 2147483648,
+      url: "https://api.github.com/repos/example/sdk/actions/artifacts/4294967297",
+      archive_download_url:
+        "https://api.github.com/repos/example/sdk/actions/artifacts/4294967297/zip",
+      expired: false,
+      created_at: "2026-01-01T00:00:00Z",
+      expires_at: "2026-02-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    },
+  },
+  {
+    provider: "github",
     service: "gitignore",
     operation: "getTemplate",
     input: { name: "C++" },

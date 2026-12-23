@@ -22,6 +22,7 @@ test.skipIf(!process.env.DISTILLED_REAL_MODELS || !existsSync(blood))(
         ["aws", "codecatalyst", "createAccessToken"],
         ["aws", "glacier", "listVaults"],
         ["azure", "cosmos-tables", "DeleteTable"],
+        ["github", "actions", "getArtifact"],
         ["google", "drive_v3", "createFiles"],
         ["unifi", "network", "getInfo"],
         ["linkedin", "linkedin", "batchGetPosts", "findPostsByAuthor", "getPost"],
@@ -47,6 +48,17 @@ layer Inspect(move url: str, move target: str, move auth: str, move key: str): T
             assert response_header(headers, "X-RestLi-Method") == .Some("BATCH_GET")
         }
         fail .Unavailable
+    }
+}
+
+test "GitHub artifact IDs and byte counts survive both directions" {
+    let input = GetArtifactRequest { owner: "a", repo: "b", artifact_id: 4294967297 }
+    let req = prepare_get_artifact(input)?
+    assert req.path == "/repos/a/b/actions/artifacts/4294967297"
+    provide { Fixture(200, r#"{"id":4294967297,"node_id":"n","name":"artifact","size_in_bytes":2147483648,"url":"u","archive_download_url":"a","expired":false,"created_at":null,"expires_at":null,"updated_at":null}"#) } {
+        let item = get_artifact(.{ base_url: "https://api.github.com" }, input)?
+        assert item.id == input.artifact_id
+        assert item.size_in_bytes == 2147483648
     }
 }
 
@@ -169,7 +181,7 @@ test "Kubernetes sends one media type and exactly one patch representation" {
 }
 `,
       );
-      fixtures(blood, dir, 8);
+      fixtures(blood, dir, 9);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

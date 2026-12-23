@@ -5,9 +5,14 @@ pub struct Header {
     pub value: str,
 }
 
+// Only the body encoder can construct this proof. A plain caller-supplied
+// Content-Encoding header must never change how a request is interpreted.
+pub struct BodyEncoding { priv name: str }
+
 pub struct Client {
     pub base_url: str,
     pub authorization: str = "",
+    pub body_encoding: Option<BodyEncoding> = .None,
     pub headers: Vec<Header> = [],
 }
 
@@ -49,15 +54,19 @@ pub layer Fixture(move status: u64, move body_text: str): Transport {
 priv fn as_text(move wire: WireResponse) -> Response fails { TransportError } {
     let WireResponse { status, body, headers } = move wire
     let text = try { std.text.from_utf8(body)? } catch {
-        std.Malformed { .. } => fail .InvalidResponse
+        std.Malformed { .. } => {
+            if status >= 200 && status < 300 { fail .InvalidResponse }
+            // Preserve the status and headers of a binary gateway error.
+            ""
+        }
     }
     Response { status, body: move text, headers: move headers }
 }
 
 priv fn with_headers(client: Client, extra: Vec<Header>) -> Client {
-    let headers = client.headers.clone()
-    for header in extra { headers.push(header.clone()) }
-    Client { base_url: client.base_url.clone(), authorization: client.authorization.clone(), headers: move headers }
+    let merged = client.clone()
+    for header in extra { merged.headers.push(header.clone()) }
+    merged
 }
 
 pub fn send_headers(client: Client, method: str, path: str, body: str, extra: Vec<Header>) -> Response
@@ -146,7 +155,11 @@ priv fn validate_wire(client: Client, method: str, path: str, has_body: bool) fa
     let names: Vec<str> = []
     for header in client.headers {
         let name = std.text.ascii_lower_str(header.name)
-        if !valid_header_name(name) || !valid_header_value(header.value) || names.contains(name) { fail .InvalidRequest }
+        if !valid_header_value(header.value) || names.contains(name) { fail .InvalidRequest }
+        if name == "content-encoding" {
+            let .Some(encoding) = client.body_encoding else { fail .InvalidRequest }
+            if !has_body || header.value != encoding.name { fail .InvalidRequest }
+        } else if !valid_header_name(name) { fail .InvalidRequest }
         names.push(move name)
     }
     if method == "HEAD" && has_body { fail .InvalidRequest }

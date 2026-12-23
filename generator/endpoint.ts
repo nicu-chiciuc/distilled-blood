@@ -1,12 +1,20 @@
 import { fieldName, kindOf } from "./decode.ts";
-import { pascal, quote, snake, Unsupported, type Model, type Operation } from "./model.ts";
+import {
+  pascal,
+  wireProvider,
+  quote,
+  snake,
+  Unsupported,
+  type Model,
+  type Operation,
+} from "./model.ts";
 
 // Only offer a bearer-token shortcut for known service origins. Callers can
 // always supply Client directly for custom endpoints and other auth schemes.
 export function defaultClient(model: Model) {
   if (model.provider === "cloudflare")
     return { name: "cloudflare", url: "https://api.cloudflare.com/client/v4" };
-  if (!["google", "gcp"].includes(model.provider)) return;
+  if (wireProvider(model.provider) !== "google") return;
   const url = model.metadata?.baseUrl;
   if (!url || !/^https:\/\/[a-zA-Z0-9.-]+\.googleapis\.com\/[\w./-]*$/.test(url)) return;
   return { name: "google_" + snake(model.resource), url: url.replace(/\/$/, "") };

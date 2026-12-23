@@ -5,7 +5,7 @@ import { binaryMember } from "./response.ts";
 import { bracketQuery, formBody } from "./form.ts";
 import { fieldName, kindOf, nullable, type Shapes } from "./decode.ts";
 import { enumText } from "./enum.ts";
-import { quote, Unsupported, type Model, type Operation } from "./model.ts";
+import { quote, wireProvider, Unsupported, type Model, type Operation } from "./model.ts";
 
 function text(model: Model, target: string, type: string, value: string) {
   switch (kindOf(model, target)) {
@@ -44,7 +44,7 @@ export function request(
 ) {
   const method = op.method;
   const aws = model.provider === "aws";
-  const google = model.provider === "google" || model.provider === "gcp";
+  const google = wireProvider(model.provider) === "google";
   const restli = model.provider === "linkedin" && /^\/(rest|v2)\//.test(op.uri);
   const [route, fixed] = aws || restli ? op.uri.split("?") : [op.uri];
   if (
@@ -54,10 +54,9 @@ export function request(
   )
     throw new Unsupported("nonstandard route");
   const traits = model.shapes[op.id]?.traits ?? {};
-  const upload =
-    model.provider === "google"
-      ? (traits["com.gcp.protocols#mediaUpload"] as { root: string; path: string } | undefined)
-      : undefined;
+  const upload = google
+    ? (traits["com.gcp.protocols#mediaUpload"] as { root: string; path: string } | undefined)
+    : undefined;
   if (
     upload &&
     (!/^https:\/\/[a-z0-9.-]+\.googleapis\.com\/$/.test(upload.root) ||

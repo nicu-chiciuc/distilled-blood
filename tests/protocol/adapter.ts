@@ -133,6 +133,21 @@ export function nativeErrors(bin: string) {
       page: undefined,
     });
   }
+  for (const [message, expected] of [
+    ["Project hasn't accepted Retail data use terms.", "RetailDataUseTermsNotAccepted"],
+    ["Unrelated validation error", "Http"],
+  ]) {
+    const { sent, result } = execute(
+      bin,
+      {
+        op: "getAttributesConfigProjectsLocationsCatalogs",
+        input: { name: "projects/p/locations/global/catalogs/c/attributesConfig" },
+      },
+      { status: 400, body: JSON.stringify({ error: { message } }) },
+    );
+    ok(sent);
+    equal(result, expected);
+  }
   for (const status of [200, 404]) {
     const { sent, result } = execute(
       bin,
@@ -177,10 +192,18 @@ export function googleUrls(bin: string) {
       "https://secretmanager.googleapis.com/v1/projects/%C3%A9/secrets/a%3f%25q%25?alt=json",
     ],
   ];
+  const upload = execute(bin, { op: "createFiles", input: {} }, { body: "{}" });
+  equal(upload.sent?.method, "POST");
+  equal(
+    upload.sent.url,
+    "https://www.googleapis.com/upload/drive/v3/files?alt=json&uploadType=media",
+  );
+  equal(upload.sent.headers["content-type"], "application/octet-stream");
+  equal(upload.sent.body, "file contents");
   for (const [op, input, url] of cases) {
     const { sent } = execute(bin, { op, input }, { body: "{}" });
     equal(sent?.method, "GET");
     equal(sent.url, url);
   }
-  return cases.map(([op]) => op);
+  return [...cases.map(([op]) => op), "createFiles"];
 }

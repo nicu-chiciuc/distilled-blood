@@ -31,6 +31,11 @@ export interface Model {
   operations: Operation[];
 }
 
+// Keep original names in the catalog, but share wire behavior across renames.
+export function wireProvider(provider: string) {
+  return provider === "gcp" ? "google" : provider;
+}
+
 export function snake(s: string) {
   return s
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2")

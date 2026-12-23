@@ -86,6 +86,9 @@ export class Shapes {
   }
   resolve(model: Model, id: string): string {
     const kind = kindOf(model, id);
+    // Distilled's OpenAPI converter collapses integer formats into Integer,
+    // including IDs and byte counts beyond 2^31. AWS Smithy Integer is signed 32-bit.
+    if (kind === "integer" && model.provider !== "aws") return "i64";
     const scalar = scalars.get(kind);
     if (scalar) return scalar;
     if (kind === "document") {

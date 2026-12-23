@@ -67,7 +67,7 @@ export function emit(
     model,
     op,
     prefix,
-    !special && !wire,
+    !special && !wire && !(xml && empty),
     binary,
     query || xml ? "xml" : cbor ? "cbor" : undefined,
   );
@@ -174,9 +174,15 @@ export function emit(
       call +
       ") { .Ok(v) => v, .Err(e) => fail .Transport(e) }",
     ...(req?.nextLink ? ["    }"] : []),
-    "    try {",
-    ...[...errors.lines, ...(wire?.decode ?? decode)].map((line) => "    " + line),
-    "    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }",
+    // REST-XML operations with no output never parse a successful response.
+    // Error tags are optional, so Blood rejects a catch for a decoder that cannot fail.
+    ...(xml && empty && !special
+      ? [...errors.lines, ...decode]
+      : [
+          "    try {",
+          ...[...errors.lines, ...(wire?.decode ?? decode)].map((line) => "    " + line),
+          "    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }",
+        ]),
     "}",
   ].join("\n");
   return { fn, code, endpoint: req?.endpoint, unmatched: errors.unmatched };

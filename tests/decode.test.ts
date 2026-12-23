@@ -8,6 +8,23 @@ function decode(shapes: Record<string, Shape>) {
   return { type, code: graph.code(), documents: [...graph.documents] };
 }
 
+test("converted integers keep large IDs while AWS Smithy retains its declared widths", () => {
+  const graph = new Shapes(new Set());
+  for (const provider of ["aws", "github", "google", "gcp"]) {
+    const model: Model = {
+      provider,
+      resource: "counts",
+      tier: "stable",
+      operations: [],
+      shapes: { Count: { type: "integer" } },
+    };
+    for (const id of ["smithy.api#Integer", "smithy.api#PrimitiveInteger", "Count"])
+      expect(graph.resolve(model, id)).toBe(provider === "aws" ? "i32" : "i64");
+    expect(graph.resolve(model, "smithy.api#Long")).toBe("i64");
+    expect(graph.resolve(model, "smithy.api#Short")).toBe("i16");
+  }
+});
+
 const required = { "smithy.api#required": {} };
 const name = { target: "smithy.api#String", traits: required };
 

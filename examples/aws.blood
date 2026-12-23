@@ -25,8 +25,21 @@ pub fn main() -> u8 {
         let .Ok(buses) = (try sdk.list_event_buses(events, .{})) else { return 5 }
         if buses.next_token != .Some("ok") { return 6 }
 
+        // Size the complete serialized request one byte below and exactly at
+        // the CloudWatch compression threshold. Include non-ASCII text.
+        let envelope = sdk.ModelPutMetricDataInput { r#namespace: "é" }
+        let overhead = std.bytes.of_str(std.json.encode(envelope)).len()
+        let padding = std.text.repeat("x", 10239 - overhead)
+        let .Ok(_) = (try sdk.put_metric_data(monitoring, .{ r#namespace: "é$padding" })) else { return 12 }
+        let .Ok(_) = (try sdk.put_metric_data(monitoring, .{ r#namespace: "é${padding}x" })) else { return 13 }
+
         let sent = http.ClientStubCtrl.requests()
-        if sent.len() != 3 { return 7 }
+        if sent.len() != 5 { return 7 }
+        if sent[3].headers.contains("Content-Encoding") { return 14 }
+        if sent[4].headers.get("Content-Encoding") != .Some("gzip") { return 15 }
+        let .Bytes { data } = sent[4].body else { return 16 }
+        let raw = std.compress.gzip.decompress(data, 10240) ?? return 17
+        if raw.len() != 10240 { return 18 }
         if sent[0].headers.get("Accept") != .Some("application/xml") { return 8 }
         if sent[1].headers.get("x-amzn-query-mode") != .Some("true") { return 9 }
         if sent[2].headers.get("Content-Type") != .Some("application/cbor") { return 10 }

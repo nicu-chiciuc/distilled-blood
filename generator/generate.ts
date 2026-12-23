@@ -23,7 +23,7 @@ import {
   fetchHttp,
   type Backend,
 } from "./native-http.ts";
-import { snake } from "./model.ts";
+import { snake, wireProvider } from "./model.ts";
 import { CborCodecs } from "./aws-cbor.ts";
 import { QueryCodecs } from "./aws-query.ts";
 import { emit } from "./emit.ts";
@@ -58,7 +58,7 @@ export function render(modules: { model: Model; pick?: string[] }[], sha = revis
       ? ["paging.blood"]
       : []),
     "datetime.blood",
-    ...(modules.some((m) => ["google", "gcp"].includes(m.model.provider)) ? ["google.blood"] : []),
+    ...(modules.some((m) => wireProvider(m.model.provider) === "google") ? ["google.blood"] : []),
     ...(modules.some((m) => m.model.provider === "tencentcloud") ? ["tencent.blood"] : []),
     ...(modules.some((m) => m.model.provider === "aws") ? ["aws-json.blood"] : []),
   ];

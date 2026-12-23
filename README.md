@@ -8,11 +8,10 @@ Typed [Blood](https://blood-lang.org/) clients generated from [Distilled](https:
 
 Each provider lists the Blood namespace and Git path for each service. Services are separate packages so that an application can install just R2, or combine it with Zones. Choose a stable service unless you need an unstable API. Large services may have several parts. Their provider pages list the methods in each part.
 
-Start with the [standalone R2 app](examples/installed/). Copy that directory into an empty folder. Its [package manifest](examples/installed/package.blood) points at the [R2 service](packages/cloudflare/src/services/r2/) via Git and includes the grants for Blood's HTTP and TLS packages. Git needs read access to this repository. Run these commands from the app directory.
+Start with the [standalone R2 app](examples/installed/). Copy that directory into an empty folder, including its lockfile. Its [package manifest](examples/installed/package.blood) points at the [R2 service](packages/cloudflare/src/services/r2/) via Git and includes the grants for Blood's HTTP and TLS packages. Git needs read access to this repository. Run these commands from the app directory.
 
 ```sh
-blood pkg lock
-blood pkg fetch
+blood pkg fetch --frozen
 blood run
 blood test --engine native
 ```
@@ -27,7 +26,7 @@ provide { cloudflare.r2.Live } {
 }
 ```
 
-For an existing project copy the dependency and grants from the manifest. In a workspace, put the grants in the workspace manifest. Blood pins the resolved Git commit in the application's lockfile. Commit that lockfile and use `blood pkg update` when you want to move it forward. If you already have R2 installed you can add Zones alongside it.
+For an existing project, copy the dependency and grants from the manifest. In a workspace, put the grants in the workspace manifest. Run `blood pkg lock` and `blood pkg fetch` from that project. Blood pins the resolved Git commit in the application's lockfile. Commit that lockfile and use `blood pkg update` when you want to move it forward. If you already have R2 installed you can add Zones alongside it.
 
 ```sh
 blood pkg add https://github.com/nicu-chiciuc/distilled-blood.git --branch main \
@@ -210,7 +209,7 @@ The report command writes a filterable CSV of skipped operations into each check
 - [AWS JSON](https://smithy.io/2.0/aws/protocols/aws-json-1_1-protocol.html) 1.0 and 1.1 use `POST /` and an operation target header. [REST-JSON](https://smithy.io/2.0/aws/protocols/aws-restjson1-protocol.html) uses each operation’s HTTP bindings. The shared SigV4 signer signs the serialized body, encoded path, sorted query pairs, host and modeled headers. Supply the host, signing region, credentials and stable idempotency tokens. Static host prefixes apply before signing. S3 endpoint resolution and signing, input-dependent AWS host prefixes and custom checksums still block some operations. Tencent Cloud TC3 supports the default service domain.
 - The REST transport buffers uploads and downloads with a 16 MiB response limit. REST streaming, some whole-body multipart mappings, storage XML and some complex error matchers remain unsupported. The first-party client supplies timeout and network policy. The curl adapter has a 30-second timeout and 256 KiB header limit. Neither default follows redirects.
 - GraphQL supports typed root arguments and typed scalar results where specified. Composite roots need a selection string and a caller-supplied result type. The server validates field names. Use a full document for nested variables. No subscriptions, automatic page traversal or complete upstream redaction behavior.
-- The installation test imports two Cloudflare services by Git path. The full catalog has not been tested end to end.
+- The installation test imports R2 and Zones together by Git path. A separate clean install from GitHub fetched just the four R2 files from this repository, plus Git metadata and Blood dependencies. The full catalog has not been tested end to end.
 
 ## What the tests prove
 

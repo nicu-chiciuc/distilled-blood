@@ -2,7 +2,7 @@
 
 Typed [Blood](https://blood-lang.org/) clients generated from [Distilled](https://github.com/alchemy-run/distilled). Install a service with Blood 0.0.19 and Git. Your app sends requests through Blood’s HTTP client. Bun is used to generate the SDKs and run comparison tests.
 
-**[Browse all providers](packages/)** · [Cloudflare](packages/cloudflare/) · [AWS](packages/aws/) · [Convex](packages/convex/) · [Google](packages/google/) · [GitHub](packages/github/) · [Stripe](packages/stripe/)
+**[Browse all providers](packages/)** · [Cloudflare](packages/cloudflare/) · [AWS](packages/aws/) · [Convex](packages/convex/) · [Google](packages/google/) · [GitHub](packages/github/) · [Stripe](packages/stripe/) · [Apache 2.0](LICENSE)
 
 ## Current status
 
@@ -258,3 +258,7 @@ bun run report --both
 ```
 
 The size survey counts direct fields separately from distinct reachable structures across every possible branch. The width check exercises the largest real schemas with sparse values. The comparison harness executes hand-written Blood calls and the pinned TypeScript SDK on synthetic data. The TypeScript side uses mock HTTP and dummy credentials. It checks request paths, payloads, selected headers, decoded values and typed failures for Cloudflare, Resend, GitHub and Stripe. Separate native tests cover AWS and Tencent signing. The AWS fixtures compare generated requests with Distilled’s serializers and signers using a fixed clock, then exercise response decoding with synthetic payloads. They do not contact AWS.
+
+## License
+
+Distilled Blood is licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) for attribution. Third-party components retain their own licenses.

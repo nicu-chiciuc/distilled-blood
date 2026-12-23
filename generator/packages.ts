@@ -129,6 +129,9 @@ async function assemble(snapshot: string, sha: string, out: string) {
   )
     throw Error("Run a full sync with --check first");
   const providers = new Map<string, Provider>();
+  // Blood fetches only the selected Git subdirectory, excluding the repository root.
+  const license = read(join(root, "LICENSE"));
+  const notice = read(join(root, "NOTICE"));
   const names = new Set<string>(),
     paths = new Set<string>();
   function add(p: Provider, entry: Entry) {
@@ -230,6 +233,10 @@ async function assemble(snapshot: string, sha: string, out: string) {
   ];
   for (const provider of [...providers.keys()].sort()) {
     const { entries, skipped } = providers.get(provider)!;
+    for (const { dir } of entries) {
+      writeFileSync(join(out, dir, "LICENSE"), license);
+      writeFileSync(join(out, dir, "NOTICE"), notice);
+    }
     const calls = entries.reduce((n, e) => n + e.calls, 0);
     index.push(
       "| [" +

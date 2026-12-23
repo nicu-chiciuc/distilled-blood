@@ -143,6 +143,10 @@ test("an independent Blood app imports two service packages by Git path", async 
       expect(why.chains.some((c: { nodes: string[] }) => c.nodes.join("/") === "app/" + name)).toBe(
         true,
       );
+      const installed = join(app, ".blood/pkgs", why.source.hash.replace(/^blake3:/, ""));
+      for (const file of ["LICENSE", "NOTICE"]) {
+        expect(read(join(installed, file))).toBe(read(join(root, file)));
+      }
     }
     writeFileSync(
       join(app, "zones_tests.blood"),

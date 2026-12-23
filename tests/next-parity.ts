@@ -1,38 +1,18 @@
 // Offline comparison. Only import the audited snapshot, never a candidate release.
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { deepStrictEqual, equal, ok } from "node:assert/strict";
-import { parseSync, Visitor } from "oxc-parser";
+import { paginationSuite, trusted } from "./vitest/run.ts";
+import { drive } from "./vitest/transport.ts";
 import { Effect, Stream, Layer, Redacted } from "effect";
 import * as Http from "effect/http/HttpClient";
 import * as Res from "effect/http/HttpClientResponse";
 import { blood } from "../generator/generate.ts";
-import { git, revision, cache } from "../generator/upstream.ts";
+import { revision, cache } from "../generator/upstream.ts";
 import { repository, unpack } from "../generator/snapshot.ts";
 import { build } from "../generator/next/build.ts";
 
-const trusted = "ebc61927b9e227464cc09bad4ed161171bae63ed";
-const suite = git(repository, "show", trusted + ":packages/cloudflare/test/pagination.test.ts");
-const parsed = parseSync("pagination.test.ts", suite);
-equal(parsed.errors.length, 0);
-const bodies: string[] = [];
-for (const node of parsed.program.body) {
-  if (node.type !== "VariableDeclaration") continue;
-  const id = node.declarations[0].id;
-  if (id.type === "Identifier" && ["names", "secret"].includes(id.name))
-    bodies.push(suite.slice(node.start, node.end));
-}
-equal(bodies.length, 2);
-new Visitor({
-  CallExpression(node) {
-    if (node.callee.type === "Identifier" && node.callee.name === "test")
-      bodies.push(suite.slice(node.start, node.end));
-  },
-}).visit(parsed.program);
-equal(bodies.length, 9);
-
-type Info = (page: number, items: string[]) => Record<string, number> | undefined;
 const dir = mkdtempSync(join(cache, "next-check-"));
 try {
   equal(revision, trusted, "Review new reference SDK before executing it");
@@ -60,108 +40,100 @@ try {
   const { listZones } = await import(join(root, "services/zones.ts"));
   const credentials = auth.fromApiToken({ apiToken: Redacted.make("fixture") });
 
-  const run = async (
-    pages: string[][],
-    info: Info,
-    input: { perPage?: number },
-    make: (name: string) => object,
-    zones = false,
-  ) => {
-    const paths: string[] = [],
-      responses: Record<string, string> = {};
-    const requested: number[] = [];
+  const traces = paginationSuite(ref);
+  // The original tests sometimes only assert the total count. Also compare
+  // the entire ordered request sequence and every decoded name to TypeScript.
+  for (const { input, exchanges, names } of traces) {
+    let i = 0;
     const mock = Http.make((req, url) => {
-      ok(paths.length < pages.length + 2, "reference didn't stop");
+      const actual = exchanges[i++];
+      ok(actual, "Blood stopped before the reference");
       equal(req.method, "GET");
-      equal(url.origin, "https://api.cloudflare.com");
-      equal(req.headers.authorization, "Bearer fixture");
-      const path = url.pathname.slice("/client/v4".length) + url.search;
-      const page = Number(url.searchParams.get("page"));
-      const items = pages[page - 1] ?? [];
-      requested.push(page);
-      paths.push(path);
-      const value = {
-        success: true,
-        errors: [],
-        messages: [],
-        result: items.map(make),
-        result_info: info(page, items),
-      };
-      responses[path] = JSON.stringify(value);
-      return Effect.succeed(Res.fromWeb(req, Response.json(value)));
+      equal(url.href, "https://api.cloudflare.com/client/v4" + actual.path);
+      return Effect.succeed(
+        Res.fromWeb(
+          req,
+          new Response(actual.body, {
+            status: actual.status,
+            headers: { "content-type": "application/json" },
+          }),
+        ),
+      );
     });
-    const stream = zones
-      ? listZones.items({ account: { id: "abc" }, ...input })
-      : listSecrets.items({ accountId: "account", storeId: "store", ...input });
     const result = await Effect.runPromise(
-      Stream.runCollect(stream).pipe(
+      Stream.runCollect(listSecrets.items(input)).pipe(
         Effect.provide(Layer.merge(credentials, Layer.succeed(Http.HttpClient, mock))),
       ) as Effect.Effect<Array<{ name: string }>>,
     );
-    const lines = execFileSync(bin, [], {
-      cwd,
-      env: {},
-      encoding: "utf8",
-      timeout: 5000,
-      input: JSON.stringify({ zones, responses, per_page: input.perPage ?? null }),
-    })
-      .trimEnd()
-      .split("\n");
-    const names: string[] = JSON.parse(lines.pop()!);
-    deepStrictEqual(lines, paths);
+    equal(i, exchanges.length);
     deepStrictEqual(
       names,
       Array.from(result, (item) => item.name),
     );
-    return { requested, names };
-  };
-  const suiteFile = join(dir, "cases.ts");
-  writeFileSync(
-    suiteFile,
-    `export default ({test,expect,run})=>{
- const list=(pages,info,input={})=>run(pages,info,input,secret);
- ${bodies.join(";\n")}
- }`,
-  );
-  const callbacks = new Map<string, () => Promise<void>>();
-  (await import(suiteFile)).default({
-    test: (name: string, fn: () => Promise<void>) => callbacks.set(name, fn),
-    expect: (actual: unknown[]) => ({
-      toEqual: (expected: unknown) => deepStrictEqual(actual, expected),
-      toHaveLength: (n: number) => equal(actual.length, n),
-    }),
-    run,
-  });
-  equal(callbacks.size, 7);
-  for (const [title, test] of callbacks) {
-    await test();
-    console.log("matched", title);
   }
+  console.log("matched all seven native request sequences and item names");
   const date = "2025-01-01T00:00:00Z";
-  const zones = await run(
-    [10, 10, 5].map((size, p) => Array.from({ length: size }, (_, i) => `z${p}-${i}.example.com`)),
-    (page, items) => ({ page, per_page: 20, count: items.length, total_count: 25 }),
-    { perPage: 20 },
-    (name) => ({
-      id: name,
-      name,
-      account: { id: "abc" },
-      activated_on: null,
-      created_on: date,
-      modified_on: date,
-      development_mode: 0,
-      meta: {},
-      name_servers: ["ns.example.com"],
-      original_dnshost: null,
-      original_name_servers: null,
-      original_registrar: null,
-      owner: {},
-      plan: {},
+  const pages = [10, 10, 5].map((size, p) =>
+    Array.from({ length: size }, (_, i) => {
+      const name = `z${p}-${i}.example.com`;
+      return {
+        id: name,
+        name,
+        account: { id: "abc" },
+        activated_on: null,
+        created_on: date,
+        modified_on: date,
+        development_mode: 0,
+        meta: {},
+        name_servers: ["ns.example.com"],
+        original_dnshost: null,
+        original_name_servers: null,
+        original_registrar: null,
+        owner: {},
+        plan: {},
+      };
     }),
-    true,
   );
-  equal(zones.names.length, 25);
-  deepStrictEqual(zones.requested, [1, 2, 3]);
+  const paths: string[] = [],
+    requested: number[] = [];
+  const mock = Http.make((req, url) => {
+    ok(paths.length < 4, "reference didn't stop");
+    equal(req.method, "GET");
+    equal(req.headers.authorization, "Bearer fixture");
+    const page = Number(url.searchParams.get("page"));
+    requested.push(page);
+    paths.push(url.href);
+    return Effect.succeed(Res.fromWeb(req, Response.json(response(page))));
+  });
+  function response(page: number) {
+    const result = pages[page - 1] ?? [];
+    return {
+      success: true,
+      result,
+      result_info: { page, count: result.length, per_page: 20, total_count: 25 },
+    };
+  }
+  const result = await Effect.runPromise(
+    Stream.runCollect(listZones.items({ account: { id: "abc" }, perPage: 20 })).pipe(
+      Effect.provide(Layer.merge(credentials, Layer.succeed(Http.HttpClient, mock))),
+    ) as Effect.Effect<Array<{ name: string }>>,
+  );
+  deepStrictEqual(requested, [1, 2, 3]);
+  let count = 0;
+  const zones = await drive(
+    bin,
+    { operation: "listZones", account_id: "abc", store_id: null, per_page: 20 },
+    async (path) => {
+      equal("https://api.cloudflare.com/client/v4" + path, paths[count]);
+      return { status: 200, body: JSON.stringify(response(requested[count++])) };
+    },
+  );
+  equal(count, 3);
+  equal(zones.length, 25);
+  deepStrictEqual(
+    zones.map((z) => z.name),
+    Array.from(result, (z) => z.name),
+  );
   console.log("matched listZones, 25 populated results across 3 pages");
 } finally {
   rmSync(dir, { recursive: true, force: true });

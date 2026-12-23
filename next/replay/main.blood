@@ -1,48 +1,65 @@
 namespace replay
 
-// The fixture driver has no network or environment authority. Report the actual
-// paths the SDK used so an extra request cannot pass a result-only assertion.
+// The child receives a single call and has only standard I/O authority.
+// The test fixture cannot choose the next request on the SDK's behalf.
 @derive(std.Json)
-struct Scenario {
-    pub responses: Map<str, str>,
-    pub per_page: Option<u64>,
-    pub zones: bool,
+struct Call {
+    operation: str,
+    account_id: str,
+    store_id: Option<str>,
+    per_page: Option<u64>,
 }
 
-layer Replay(move responses: Map<str, str>): sdk.Transport needs { std.sys.Stdio } {
+@derive(std.Json)
+struct Reply {
+    status: u64,
+    body: str,
+}
+
+fn receive() -> str needs { std.sys.Stdio } fails { sdk.TransportError } {
+    // Strict request/reply. The parent never queues a second line.
+    let reader = std.io.StdinLineReader.new(std.io.Options.bounded(1048576))
+    let line = reader.next_line() ?? fail .InvalidResponse
+    line ?? fail .InvalidResponse
+}
+
+layer MockHttp: sdk.Transport needs { std.sys.Stdio } {
     fn exchange(client: sdk.Client, method: str, path: str, data: Vec<u8>) -> sdk.WireResponse fails { sdk.TransportError } {
-        assert method == "GET" && data.is_empty() && client.authorization == "Bearer fixture"
-        let body = responses.get_cloned_str(path) ?? fail .InvalidRequest
-        if (try std.sys.Stdio.write_out("$path\n")) is .Err(_) { fail .InvalidRequest }
-        sdk.WireResponse { status: 200, body: std.bytes.of_str(body) }
+        if client.base_url != "https://api.cloudflare.com/client/v4" || method != "GET" ||
+            !data.is_empty() || client.authorization != "Bearer token" { fail .InvalidRequest }
+        if (try std.sys.Stdio.write_out("GET $path\n")) is .Err(_) { fail .InvalidRequest }
+        let reply = std.json.decode<Reply>(receive()?) ?? fail .InvalidResponse
+        sdk.WireResponse { status: reply.status, body: std.bytes.of_str(reply.body) }
     }
 }
 
 pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
-    let bytes = std.sys.Stdio.read_all_bytes(1048576)?
-    let scenario = std.json.decode_bytes<Scenario>(bytes) ?? return 2
-    let names: Vec<str> = []
-    provide { Replay(move scenario.responses), cloudflare.Bearer(sdk.Redacted.new("fixture")), sdk.Default, std.sys.Clock.Fixed } {
-        if scenario.zones {
-            let zones = cloudflare.zones.list_zones_items(.{
-                account: .Some(.{ id: .Some("abc") }), per_page: scenario.per_page
-            })
-            loop {
-                let next = zones.next() ?? return 3
-                let .Some(zone) = move next else { break }
-                names.push(move zone.name)
-            }
-        } else {
-            let secrets = cloudflare.unstable.secrets_store.list_secrets_items(.{
-                account_id: "account", store_id: "store", per_page: scenario.per_page
-            })
-            loop {
-                let next = secrets.next() ?? return 4
-                let .Some(secret) = move next else { break }
-                names.push(move secret.name)
-            }
+    let line = receive() ?? return 2
+    let input = std.json.decode<Call>(line) ?? return 2
+    provide { MockHttp, cloudflare.Bearer(sdk.Redacted.new("token")), sdk.Default, std.sys.Clock.Fixed } {
+        match input.operation {
+            "listSecrets" => {
+                let items = cloudflare.unstable.secrets_store.list_secrets_items(.{
+                    account_id: move input.account_id, store_id: input.store_id ?? return 2, per_page: input.per_page
+                })
+                loop {
+                    let next = items.next() ?? return 3
+                    let .Some(secret) = move next else { break }
+                    std.sys.Stdio.write_out("ITEM ${std.json.encode(secret)}\n")?
+                }
+            },
+            "listZones" => {
+                let items = cloudflare.zones.list_zones_items(.{
+                    account: .Some(.{ id: .Some(move input.account_id) }), per_page: input.per_page
+                })
+                loop {
+                    let next = items.next() ?? return 3
+                    let .Some(zone) = move next else { break }
+                    std.sys.Stdio.write_out("ITEM ${std.json.encode(zone)}\n")?
+                }
+            },
+            _ => return 2,
         }
     }
-    std.sys.Stdio.write_out("${std.json.encode(names)}\n")?
     0
 }

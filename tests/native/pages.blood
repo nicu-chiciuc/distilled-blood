@@ -1,0 +1,23 @@
+namespace conformance
+
+layer CappedPages: sdk.Transport {
+    fn exchange(client: sdk.Client, method: str, path: str, data: Vec<u8>) -> sdk.WireResponse fails { sdk.TransportError } {
+        let text = match path {
+            "/accounts?page=1&per_page=50" => r#"{"result":[{"id":"a","name":"First","type":"standard"}],"result_info":{"page":1,"total_count":2}}"#,
+            "/accounts?page=2&per_page=50" => r#"{"result":[{"id":"b","name":"Second","type":"standard"}],"result_info":{"page":2,"total_count":2}}"#,
+            _ => fail .InvalidRequest,
+        }
+        sdk.WireResponse { status: 200, body: std.bytes.of_str(text) }
+    }
+}
+
+test "a caller-supplied page size cannot end a listing before total_count" {
+    provide { CappedPages, cloudflare.Bearer(sdk.Redacted.new("fixture")), sdk.Once, std.sys.Clock.Fixed } {
+        let items = cloudflare.accounts.list_accounts_items(.{ per_page: .Some(50) })
+        let .Some(first) = items.next()? else { assert false; return }
+        assert first.id == "a"
+        let .Some(second) = items.next()? else { assert false; return }
+        assert second.id == "b"
+        assert items.next()? is .None
+    }
+}

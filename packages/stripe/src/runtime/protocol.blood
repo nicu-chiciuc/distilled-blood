@@ -1,0 +1,49 @@
+namespace stripe
+
+pub service Credentials {
+    fn key() -> sdk.Redacted from {} fails { MissingCredentials };
+}
+pub struct MissingCredentials {}
+pub layer ApiKey(move value: sdk.Redacted): Credentials {
+    fn key() -> sdk.Redacted { value.clone() }
+}
+
+pub enum Kind { Card, Idempotency, InvalidRequest, Api, Unknown }
+pub struct Failure {
+    pub kind: Kind,
+    pub status: u64,
+    pub message: sdk.Redacted,
+}
+
+pub bundle Runtime = { Credentials, sdk.Transport, sdk.Policy }
+pub struct Decode {}
+
+/// Form writes require an explicit idempotency key and never replay automatically.
+pub fn post_form(operation: str, version: str, request: sdk.Request) -> str
+    needs { Runtime } fails { MissingCredentials, sdk.TransportError, Failure } {
+    let key = sdk.Redacted.reveal(Credentials.key()?)
+    if key.is_empty() { fail MissingCredentials {} }
+    let client = sdk.Client {
+        base_url: "https://api.stripe.com", authorization: "Bearer $key",
+        headers: [
+            .{ name: "Stripe-Version", value: version.clone() },
+            .{ name: "Content-Type", value: "application/x-www-form-urlencoded" },
+        ]
+    }
+    let response = sdk.send_headers(client, "POST", request.path, sdk.form(request.body)?, request.headers)?
+    let status = response.status
+    sdk.Policy.observe(.{ operation: operation.clone(), status, number: 1, code: 0, retry: false })
+    if status >= 200 && status < 300 { return move response.body }
+    let json = std.json.Value.parse(response.body) ?? .Null
+    let error = json.get("error") ?? .Null
+    let tag = (error.get("type") ?? .Null).as_str() ?? ""
+    let message = (error.get("message") ?? .Null).as_str() ?? ""
+    let kind: Kind = match tag {
+        "card_error" => .Card,
+        "idempotency_error" => .Idempotency,
+        "invalid_request_error" => .InvalidRequest,
+        "api_error" => .Api,
+        _ => .Unknown,
+    }
+    fail Failure { kind, status, message: sdk.Redacted.new(move message) }
+}

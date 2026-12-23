@@ -1,0 +1,30 @@
+namespace conformance
+
+// These exercise the public Blood API without the Vitest converters.
+test "KV returns a typed NamespaceNotFound even on HTTP success" {
+    let body = r#"{"success":false,"errors":[{"code":10013,"message":"missing namespace"}]}"#
+    provide { sdk.Fixture(200, move body), cloudflare.Bearer(sdk.Redacted.new("fixture")), sdk.Once, std.sys.Clock.Fixed } {
+        try {
+            let _ = cloudflare.kv.get_namespace(.{ account_id: "alpha", namespace_id: "missing" })?
+            assert false
+        } catch {
+            cloudflare.kv.GetNamespaceError.NamespaceNotFound(e) => {
+                assert e.status == 200 && e.code == .Some(10013)
+                assert sdk.Redacted.reveal(e.message) == "missing namespace"
+            },
+            _ => ?
+        }
+    }
+}
+
+test "KV preserves a false optional flag and its exact JSON key" {
+    let body = r#"{"result":{"id":"id-24","title":"logs","supports_url_encoding":false}}"#
+    provide { sdk.Fixture(200, move body), cloudflare.Bearer(sdk.Redacted.new("fixture")), sdk.Once, std.sys.Clock.Fixed } {
+        let result = cloudflare.kv.get_namespace(.{ account_id: "alpha", namespace_id: "id-24" })?
+        assert result.id == "id-24" && result.title == "logs"
+        assert result.supports_url_encoding == .Some(false)
+        let json = std.json.Value.parse(std.json.encode(result))?
+        assert json.get("supports_url_encoding")?.as_bool() == .Some(false)
+        assert json.len() == 3
+    }
+}

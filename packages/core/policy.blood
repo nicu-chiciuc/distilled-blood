@@ -1,0 +1,89 @@
+namespace sdk
+
+/// No raw requests, responses, parameter values or authorization in observation events.
+pub struct Attempt {
+    pub operation: str,
+    pub number: u64,
+    pub status: u64,
+    pub code: i64,
+    pub retry: bool,
+}
+
+pub service Policy {
+    fn attempts() -> u64;
+    fn observe(event: Attempt);
+}
+
+pub layer Default: Policy {
+    fn attempts() -> u64 { 3 }
+    fn observe(_event: Attempt) {}
+}
+
+pub layer Once: Policy {
+    fn attempts() -> u64 { 1 }
+    fn observe(_event: Attempt) {}
+}
+
+/// The provider owns retry classification. Nothing below this layer retries.
+/// Only replay safe reads. A hint beyond the wait budget is a reason to stop.
+pub struct Budget {
+    priv driver: schedule.Driver,
+    priv random: std.rand.Rng,
+}
+
+pub fn Budget.start(method: str) -> Budget needs { Policy, std.sys.Clock } {
+    let attempts = if method == "GET" || method == "HEAD" { Policy.attempts() } else { 1u64 }
+    let now = std.sys.Clock.now()
+    let config = http.RetryConfig.backoff(.{ attempts })
+    Budget { driver: schedule.Schedule.start_at(config.schedule, now), random: std.rand.seeded(now) }
+}
+
+pub fn retry_after_secs(response: Response) -> Option<u64> {
+    let .Some(raw) = response_header(response, "Retry-After") else { return .None }
+    http.parse_retry_after_secs(raw)
+}
+
+pub fn Budget.wait(mut budget: Budget, response: Response) -> bool needs { std.sys.Clock } {
+    let hint: Option<u64> = .None
+    if response_header(response, "Retry-After") is .Some(raw) {
+        let .Some(seconds) = http.parse_retry_after_secs(raw) else { return false }
+        if seconds > 30 { return false }
+        hint = .Some(schedule.secs(seconds))
+    }
+    let word = std.rand.Rng.next(mut budget.random)
+    match schedule.Driver.step(mut budget.driver, std.sys.Clock.now(), word, hint) {
+        .Done => false,
+        .Continue { delay_ns, .. } => {
+            if delay_ns > 0 { std.sys.Clock.sleep(std.time.nanos(delay_ns)) }
+            true
+        },
+    }
+}
+
+/// Protect diagnostic output. Not a zeroizing container.
+pub struct Redacted { priv text: str }
+pub fn Redacted.new(move text: str) -> Redacted { Redacted { text: move text } }
+pub fn Redacted.reveal(value: Redacted) -> str { value.text.clone() }
+impl std.Show for Redacted {
+    fn show(_value: Self, mut out: str) { out.push("<redacted>") }
+}
+impl std.Json for Redacted {
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, expected: "secret", found: .Missing }
+    }
+    fn to_json(_value: Self, mut out: [u8], mut at: u64) {
+        std.Json.to_json("<redacted>", mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        std.Json.from_json_at<Redacted>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        Redacted.new(std.Json.from_json_at<str>(bytes, mut at, depth)?)
+    }
+}
+
+pub fn query(mut path: str, name: str, value: str) { append_query_param(mut path, name, value) }
+pub fn field(mut body: str, name: str, encoded: str) { add_member(mut body, name, encoded) }
+pub fn unwrap(body: str) -> Page<str> fails { std.json.Bad } { envelope(body)? }
+pub fn success(body: str) -> bool fails { std.json.Bad } { succeeded(body)? }
+pub fn form(body: str) -> str fails { TransportError } { form_body(body)? }

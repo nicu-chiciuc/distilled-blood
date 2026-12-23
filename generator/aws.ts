@@ -1,4 +1,4 @@
-import { type Model, type Operation, type Shape, quote, Unsupported } from "./model.ts";
+import { type Model, type Operation, type Shape, Unsupported } from "./model.ts";
 
 type Service = {
   service: string;
@@ -88,7 +88,12 @@ function checkWireTraits(shape: Pick<Shape, "traits">) {
   const traits = shape.traits ?? {};
   if ("smithy.api#streaming" in traits) throw new Unsupported("AWS event or byte stream");
   const format = traits["smithy.api#timestampFormat"];
-  if (format !== undefined && format !== "epoch-seconds" && format !== "date-time")
+  if (
+    format !== undefined &&
+    format !== "epoch-seconds" &&
+    format !== "date-time" &&
+    format !== "http-date"
+  )
     throw new Unsupported("AWS unsupported timestamp format");
   return format;
 }
@@ -183,7 +188,10 @@ export function awsProtocol(model: Model, op: Operation) {
         // Collection and union codecs resolve their target directly. Don't
         // silently ignore a member that changes that target's wire format.
         const inherited = target?.traits?.["smithy.api#timestampFormat"] ?? "epoch-seconds";
-        if (format !== inherited && !(shape.type === "structure" && format === "date-time"))
+        if (
+          format !== inherited &&
+          !(shape.type === "structure" && (format === "date-time" || format === "http-date"))
+        )
           throw new Unsupported("AWS unsupported timestamp member override");
       }
       visit(member.target);
@@ -210,45 +218,14 @@ export function usesXml(model: Model) {
   );
 }
 
-export function awsCall(
-  aws: ReturnType<typeof awsProtocol>,
-  op: Operation,
-  binary: boolean,
-  rawBytes: boolean,
-  rawText: boolean,
-) {
-  const client = aws.hostPrefix ? `aws_prefixed(client, ${quote(aws.hostPrefix)})` : "client";
-  if (aws.bearer || (aws.unsigned && aws.version !== "query")) {
-    if (binary || rawBytes || rawText) throw new Unsupported("AWS unsigned raw payload");
-    if (aws.version === "rest")
-      return `aws_public_rest(client.host, ${aws.bearer ? ".Some(client.token.clone())" : ".None"}, ${quote(op.method)}, req)`;
-    return `aws_public_rpc(client, ${quote(aws.target)}, ${quote(aws.version)}, std.json.encode(input))`;
+// AWS JSON 1.0 and 1.1 always use Smithy member names, including when a
+// model shared with REST-JSON carries a jsonName override.
+export function usesAwsJson(model: Model) {
+  if (model.provider !== "aws") return false;
+  let info = services.get(model);
+  if (!info) {
+    info = serviceFor(model);
+    services.set(model, info);
   }
-  const service = quote(aws.service);
-  switch (aws.version) {
-    case "cbor": {
-      const path = "/service/" + aws.target.replace(".", "/operation/");
-      return `aws_cbor_send(client, ${service}, ${quote(path)}, data)`;
-    }
-    case "query":
-    case "ec2":
-      if (aws.unsigned) return "aws_unsigned_query_send(client, form)";
-      if (aws.sigV2) return "aws_query_v2_send(client, form)";
-      return `aws_query_send(client, ${service}, form)`;
-    case "xml":
-      if (rawBytes || rawText) throw new Unsupported("AWS XML raw request");
-      return `aws_xml_${binary ? "download" : "send"}(${client}, ${service}, ${quote(op.method)}, req)`;
-    case "rest":
-      if (binary || rawBytes || rawText) {
-        const data = rawBytes ? "req.body" : "std.bytes.of_str(req.body)";
-        return `aws_rest_${binary ? "download" : "upload"}(${client}, ${service}, ${quote(op.method)}, req.path, ${data}, req.headers, ${!rawBytes && !rawText})`;
-      }
-      return `aws_rest_send(${client}, ${service}, ${quote(op.method)}, req)`;
-    default: {
-      const args = [aws.service, aws.target, aws.version].map(quote).join(", ");
-      if (aws.compatible || aws.gzip)
-        return `aws_rpc_send(${client}, ${!!aws.compatible}, ${!!aws.gzip}, ${args}, std.json.encode(input))`;
-      return `aws_json_send(${client}, ${args}, std.json.encode(input))`;
-    }
-  }
+  return typeof info !== "string" && (info.version === "1.0" || info.version === "1.1");
 }

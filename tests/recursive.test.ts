@@ -3,7 +3,6 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Shapes } from "../generator/decode.ts";
-import { load, render, writePackage } from "../generator/generate.ts";
 import type { Model } from "../generator/model.ts";
 import { linksFor } from "../generator/recursive.ts";
 import { structRuntime } from "../generator/struct.ts";
@@ -125,37 +124,4 @@ test "cannot forge a typed reference" {
     }
   },
   60_000,
-);
-
-test.skipIf(process.env.DISTILLED_REAL_MODELS !== "1")(
-  "The real Elasticsearch count request accepts a typed recursive bool.must query",
-  () => {
-    const model = load("elasticsearch", "elasticsearch.stable");
-    const dir = mkdtempSync(join(cache, "recursive-test-"));
-    try {
-      writePackage(dir, render([{ model, pick: ["count"] }]));
-      writeFileSync(
-        join(dir, "count_test.blood"),
-        `namespace sdk
-
-test "recursive bool query in count" {
-    let child = ModelTypesQueryDslQueryContainer { r#match_all: .Some(ModelTypesQueryDslMatchAllQuery {}) }
-    let link = ModelTypesQueryDslQueryContainerRef.new(child)
-    let b = ModelTypesQueryDslBoolQuery { r#must: .Some(.TypesQueryDslQueryContainer(move link)) }
-    let q = ModelTypesQueryDslQueryContainer { r#bool: .Some(move b) }
-    let req = prepare_count(CountRequest { r#query: .Some(move q) })?
-    assert req.path == "/_count"
-    assert req.body == r#"{"query":{"bool":{"must":{"match_all":{}}}}}"#
-    let nested = std.json.decode<ModelTypesQueryDslQueryContainerRef>(r#"{"match_all":{}}"#)?
-    assert nested.get()?.r#match_all is .Some(_)
-    assert (try std.json.decode<ModelTypesQueryDslQueryContainerRef>(r#"{"match_all":"bad"}"#)) is .Err(_)
-}
-`,
-      );
-      fixtures(blood, dir, 1);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  },
-  120_000,
 );

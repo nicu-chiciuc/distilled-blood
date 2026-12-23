@@ -1,0 +1,40 @@
+namespace aws
+
+/// The application supplies an endpoint and signing region together.
+/// Resolve for every call, including temporary credentials with session tokens.
+pub service Credentials {
+    fn resolve() -> sdk.AwsClient from {} fails { MissingCredentials };
+}
+pub struct MissingCredentials {}
+pub layer Static(move config: sdk.AwsClient): Credentials {
+    fn resolve() -> sdk.AwsClient { config.clone() }
+}
+pub bundle Runtime = { Credentials, sdk.Transport, sdk.Policy, std.sys.Clock }
+pub struct Decode {}
+pub struct Failure {
+    pub status: u64,
+    pub tag: str,
+    pub message: sdk.Redacted,
+}
+pub enum Service { Api(Failure) }
+
+/// RPC POSTs stay single-attempt until the model supplies replay safety.
+pub fn rpc(operation: str, service_name: str, target: str, version: str, body: str) -> str
+    needs { Runtime } fails { sdk.TransportError, MissingCredentials, Service } {
+    let response = sdk.aws_json_send(Credentials.resolve()?, service_name, target, version, body)?
+    let status = response.status
+    sdk.Policy.observe(.{ operation: operation.clone(), status, number: 1, code: 0, retry: false })
+    if status >= 200 && status < 300 {
+        if response.body.is_empty() { return "{}" }
+        return move response.body
+    }
+    let json = std.json.Value.parse(response.body) ?? .Null
+    let code = (json.get("code") ?? .Null).as_str() ?? ""
+    let kind = (json.get("__type") ?? .Null).as_str() ?? code
+    let coral = sdk.response_header(response, "x-amz-errortype") ?? kind
+    let tag = sdk.response_header(response, "x-amzn-errortype") ?? coral
+    if (try tag.split_once("#")) is .Ok(pair) { tag = pair.after.clone() }
+    if (try tag.split_once(":")) is .Ok(pair) { tag = pair.before.clone() }
+    let message = (json.get("message") ?? .Null).as_str() ?? ((json.get("Message") ?? .Null).as_str() ?? "")
+    fail .Api(Failure { status, tag: move tag, message: sdk.Redacted.new(move message) })
+}

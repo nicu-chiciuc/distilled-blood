@@ -1,0 +1,37 @@
+namespace cloudflare.zones
+
+// Consumer of the frozen pre-redesign package. It has no retry flag.
+@derive(std.Json)
+struct Sample {
+    status: u64,
+    body: str,
+}
+
+fn label(kind: ServiceError) -> str {
+    match kind {
+        .Forbidden => "Forbidden", .Unauthorized => "Unauthorized",
+        .TooManyRequests => "TooManyRequests", .InvalidRoute => "InvalidRoute",
+        .InternalServerError => "InternalServerError", .BadGateway => "BadGateway",
+        .ServiceUnavailable => "ServiceUnavailable", .GatewayTimeout => "GatewayTimeout",
+        .BadRequest => "BadRequest", .NotFound => "NotFound", .Conflict => "Conflict",
+        .UnprocessableEntity => "UnprocessableEntity", .Locked => "Locked",
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let reader = std.io.StdinLineReader.new(std.io.Options.bounded(1048576))
+    let line = reader.next_line() ?? return 2
+    let reply = std.json.decode<Sample>(line ?? return 2) ?? return 2
+    let client = Client { base_url: "https://api.cloudflare.com/client/v4", authorization: "Bearer fixture" }
+    provide { Fixture(reply.status, move reply.body) } {
+        try {
+            let _ = list_zones(client, .{})?
+            return 3
+        } catch {
+            ListZonesError.Service(kind, _, _) => { std.sys.Stdio.write_out("${label(kind)}\n")? },
+            ListZonesError.Http(_, _) => { std.sys.Stdio.write_out("UnknownCloudflareError\n")? },
+            _ => return 4
+        }
+    }
+    0
+}

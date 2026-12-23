@@ -308,12 +308,7 @@ if (import.meta.main) {
   const root = resolve(import.meta.dir, "../generated");
   mkdirSync(root, { recursive: true });
   const base = join(cache, "native", pinned);
-  const { revision, smithy } = scanSmithy(
-    resolve(
-      process.argv[2] ??
-        (existsSync(join(base, "coverage.json")) ? join(base, "models") : join(cache, "models")),
-    ),
-  );
+  const { revision, smithy } = scanSmithy(resolve(process.argv[2] ?? join(base, "models")));
   const packages = resolve(process.argv[3] ?? join(root, "releases", revision, "packages"));
   let typescript;
   if (process.argv[3] || existsSync(packages)) typescript = scanServices(packages, revision);

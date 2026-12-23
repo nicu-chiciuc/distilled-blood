@@ -5,7 +5,6 @@ import { cache, git } from "./upstream.ts";
 
 const remote = "https://github.com/alchemy-run/distilled.git";
 
-export const releaseRoot = resolve(import.meta.dir, "../generated/releases");
 export const repository = resolve(process.env.DISTILLED_REPO ?? join(cache, "distilled.git"));
 
 export async function latest() {

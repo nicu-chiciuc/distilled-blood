@@ -81,7 +81,7 @@ function fixture() {
   }
   provider("widgets", "/widgets");
   const sync = (revision: string, ...flags: string[]) =>
-    nativeSync(["--ref", revision, ...flags], { repo, root, seed: join(dir, "empty") });
+    nativeSync(["--ref", revision, ...flags], { repo, root });
   const report = (sha: string) =>
     JSON.parse(readFileSync(join(root, sha, "coverage.json"), "utf8"));
   const model = (sha: string) => join(root, sha, "models/widgets/api.stable.json");

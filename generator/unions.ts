@@ -1,3 +1,4 @@
+import { usesAwsJson } from "./aws.ts";
 // Smithy describes a union but providers do not all put a tag on the wire.
 // Keep its Blood representation the same in either case, with one payload per
 // variant. Do not use std.Json's default {"Variant":{"0":...}} layout.
@@ -237,7 +238,7 @@ export function unionCode(
     const type = resolve(member.target);
     const variant = unionVariant(key, names);
     return {
-      key: String(member.traits?.["smithy.api#jsonName"] ?? key),
+      key: usesAwsJson(model) ? key : String(member.traits?.["smithy.api#jsonName"] ?? key),
       name: variant,
       shape,
       kind: kind(shape.type),
@@ -260,8 +261,15 @@ export function unionCode(
   });
   const decode = external
     ? [
-        `let .Some(field) = c.next_field()? else { ${bad} }`,
-        `let selected: ${name} = ` +
+        `let result: Option<${name}> = .None`,
+        "loop {",
+        "    let .Some(field) = c.next_field()? else { break }",
+        ...(arms.some((a) => a.key === "__type")
+          ? []
+          : ['    if field.key_eq("__type") { continue }']),
+        "    if field.value.kind()? is .Null { continue }",
+        `    if result is .Some(_) { ${bad} }`,
+        `    let selected: ${name} = ` +
           arms
             .map(
               (a) =>
@@ -269,9 +277,10 @@ export function unionCode(
             )
             .join(" else ") +
           ` else { ${bad} }`,
-        `if c.next_field()? is .Some(_) { ${bad} }`,
+        "    result = .Some(move selected)",
+        "}",
         "at = end",
-        "move selected",
+        `move result ?? ${bad}`,
       ]
     : untagged(model, arms, name, bad);
   return `pub enum ${name} {
@@ -294,8 +303,7 @@ impl std.Json for ${name} {
         let end = at
         std.json.skip_value_at(bytes, mut end, depth)?
         let c = std.json.Cursor.new(bytes[at..end])
-        ${decode.join("\n        ")}
-        ${external ? "" : bad}
+        ${(external ? decode : [...decode, bad]).join("\n        ")}
     }
 }`;
 }

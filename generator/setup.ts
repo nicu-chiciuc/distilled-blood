@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { cache } from "./upstream.ts";
-import { blood } from "./generate.ts";
+import { blood, selection } from "./generate.ts";
 import { nativeSync } from "./native-sync.ts";
 
 const version = "0.0.19";
@@ -54,5 +54,18 @@ function setupBlood() {
 mkdirSync(cache, { recursive: true });
 setupBlood();
 if (process.argv[2] === "--compiler-only") process.exit(0);
+// Blood 0.0.19 needs a local workspace receipt before --frozen can
+// validate official package paths on a fresh machine. Reject lock drift.
+const workspace = join(cache, "..");
+const lock = join(workspace, "package.lock");
+const pinnedLock = readFileSync(lock);
+execFileSync(process.env.BLOOD_BIN ? blood : join(cache, "blood/blood"), ["pkg", "fetch"], {
+  cwd: join(workspace, "tests/native"),
+  stdio: "inherit",
+  timeout: 120000,
+});
+if (!readFileSync(lock).equals(pinnedLock))
+  throw Error("Blood dependency lock changed during setup");
 const providers = process.argv.slice(2);
-await nativeSync(providers.length ? providers : ["cloudflare"]);
+const selectedProviders = new Set(Object.keys(selection).map((key) => key.split("/")[0]));
+await nativeSync(providers.length ? providers : [...selectedProviders]);

@@ -36,21 +36,11 @@ layer MockHttp: sdk.Transport needs { std.sys.Stdio } {
 
 pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     let line = receive() ?? return 2
-    if (try std.json.decode<NamespaceCall>(line)) is .Ok(call) { return run_namespace(move call)? }
+    if (try std.json.decode<TestCall>(line)) is .Ok(call) { return dispatch(move call)? }
     if (try std.json.decode<Reply>(line)) is .Ok(reply) { return failure(move reply)? }
     let input = std.json.decode<Call>(line) ?? return 2
     provide { MockHttp, cloudflare.Bearer(sdk.Redacted.new("token")), sdk.Default, std.sys.Clock.Fixed } {
         match input.operation {
-            "listSecrets" => {
-                let items = cloudflare.unstable.secrets_store.list_secrets_items(.{
-                    account_id: move input.account_id, store_id: input.store_id ?? return 2, per_page: input.per_page
-                })
-                loop {
-                    let next = items.next() ?? return 3
-                    let .Some(secret) = move next else { break }
-                    std.sys.Stdio.write_out("ITEM ${std.json.encode(secret)}\n")?
-                }
-            },
             "listZones" => {
                 let items = cloudflare.zones.list_zones_items(.{
                     account: .Some(.{ id: .Some(move input.account_id) }), per_page: input.per_page

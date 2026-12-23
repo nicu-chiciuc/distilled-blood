@@ -1,6 +1,6 @@
 # Distilled Blood
 
-Native Blood clients for [Distilled](https://github.com/alchemy-run/distilled). This branch implements **eight operations across Cloudflare, Stripe and AWS**. The full catalog remains on [main](https://github.com/nicu-chiciuc/distilled-blood/tree/main). Its generation percentage measures a different implementation.
+Native Blood clients for [Distilled](https://github.com/alchemy-run/distilled). This branch implements **ten operations across Cloudflare, Stripe and AWS**. The full catalog remains on [main](https://github.com/nicu-chiciuc/distilled-blood/tree/main). Its generation percentage measures a different implementation.
 
 ## Try the Zones client
 
@@ -37,7 +37,7 @@ bun run setup
 bun run verify
 ```
 
-The [selection](generator/generate.ts) controls which operations become clients. Extraction counts all operations found in the selected providers. Only the eight below become callable here. Run `bun run generate` after changing the selection or generator. Verification checks that committed output matches a fresh render, runs the generator and [native tests](tests/native/tests.blood), exercises the example and [compares both SDKs](tests/parity.ts) using mocked HTTP. No provider credentials are required.
+The [selection](generator/generate.ts) controls which operations become clients. Extraction counts all operations found in the selected providers. Only the ten below become callable here. Run `bun run generate` after changing the selection or generator. Verification checks that committed output matches a fresh render, runs the generator and [native tests](tests/native/tests.blood), exercises the example and [compares both SDKs](tests/parity.ts) using mocked HTTP. No provider credentials are required.
 
 CI also runs `bun run mutations` to confirm the tests [catch ten deliberate regressions](packages/cloudflare/README.md#how-we-check-the-adapters) in a temporary copy of the Blood SDK.
 
@@ -49,7 +49,9 @@ The generator reads HTTP bindings and shapes from Distilled's converted Smithy m
 | --- | --- |
 | Cloudflare listZones | Single page, populated 10 + 10 + 5 traversal, omitted and invalid parameters, code 10001, token refresh, throttling and retry limits |
 | Cloudflare listAccounts | Starting at a caller-selected page and suppressing a repeated page |
-| Cloudflare getNamespace | 31 unchanged upstream protocol tests covering bearer authentication, request paths, response decoding, error details and retry hints |
+| Cloudflare getZone | Two upstream cases for declared error precedence and global fallbacks |
+| Cloudflare listNamespaces | Three upstream cases for query keys, page metadata and omitted result information |
+| Cloudflare getNamespace | 27 unchanged upstream protocol tests covering bearer authentication, request paths, response decoding, error details and retry hints |
 | Cloudflare listSecrets | Seven upstream page-mode cases including short pages with remaining items |
 | Cloudflare getBucket | Shared credentials, typed NoSuchBucket and precedence over a retryable HTTP status |
 | Cloudflare createTemporaryCredentials | Sensitive values redact on JSON encoding and require explicit reveal. POST does not replay |

@@ -1,8 +1,14 @@
+import operations from "./operations.json";
+const names = new Set(Object.values(operations).map((op) => op.name));
 import { parseSync, Visitor } from "oxc-parser";
 
 // The native client currently supports API tokens at the default endpoint and
 // typed decoding. Keep unsupported behavior visible when reviewing a new pin.
 const unsupported = new Set([
+  "strict mode fails a mismatched payload with CloudflareParseError",
+  "strict mode passes a matching payload",
+  "additionalProperties passes a payload key the schema does not model",
+  "strict ignores the envelope's own keys",
   "a global API key sends X-Auth-Key and X-Auth-Email instead",
   "OAuth credentials send the access token as Bearer",
   "a custom apiBaseUrl replaces the default host",
@@ -34,7 +40,7 @@ export function protocolTests(source: string) {
       } else if (
         current &&
         node.start < current.end &&
-        (name === "getNamespace" || name === "globalCase")
+        (names.has(name) || (name === "globalCase" && names.has("getNamespace")))
       ) {
         lines.add(current.line);
       }

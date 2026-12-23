@@ -135,5 +135,9 @@ export function render(model: Model, source: string, selection: string[], namesp
     shapes.begin();
     return operation(model, p, shapes);
   });
-  return { plans, source: [`namespace ${namespace}`, shapes.code(), ...code].join("\n\n") + "\n" };
+  return {
+    shapes,
+    plans,
+    source: [`namespace ${namespace}`, shapes.code(), ...code].join("\n\n") + "\n",
+  };
 }

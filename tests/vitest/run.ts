@@ -35,20 +35,22 @@ export function upstreamSuites(root: string): Trace[] {
   const suite = source(protocol);
   writeFileSync(join(root, protocol), suite);
   writeFileSync(
-    join(root, "kv-adapter.ts"),
+    join(root, "api-adapter.ts"),
     `
+    export * from "./packages/core/src/api.ts";
     import * as Effect from "effect/Effect";
     import {retryableKey} from "@distilled.cloud/core/category";
+    import {ResponseValidation} from "@distilled.cloud/core/response-validation";
     import {Credentials} from "./packages/cloudflare/src/credentials.ts";
     import * as errors from "./packages/cloudflare/src/errors.ts";
-    import {NamespaceNotFound,InvalidObjectIdentifier,KeyNotFound} from "./packages/cloudflare/src/services/kv.ts";
-    import {bindNamespace} from "./kv.ts";
-    export {NamespaceNotFound, KeyNotFound};
-    export const getNamespace=bindNamespace(Effect.flatten(Credentials), {...errors, NamespaceNotFound,InvalidObjectIdentifier},retryableKey);
+    import {constructors} from "./cloudflare.ts";
+    export const {make, makePaginated} = constructors(
+      Effect.flatten(Credentials), Effect.service(ResponseValidation), errors, retryableKey
+    );
   `,
   );
   writeFileSync(join(root, "vitest.config.ts"), source("vitest.config.ts"));
-  for (const file of ["transport.ts", "secrets.ts", "kv.ts", "check-native.ts"])
+  for (const file of ["transport.ts", "cloudflare.ts", "operations.json", "check-native.ts"])
     copyFileSync(join(import.meta.dir, file), join(root, file));
   writeFileSync(
     join(root, "blood.config.ts"),
@@ -58,8 +60,7 @@ export function upstreamSuites(root: string): Trace[] {
  export default {
     ...upstream,
     resolve: { ...upstream.resolve, alias: [
-      { find: "../src/services/kv.ts", replacement: resolve("kv-adapter.ts") },
-      { find: "../src/unstable-services/secrets_store.ts", replacement: resolve("secrets.ts") },
+      { find: "@distilled.cloud/core/api", replacement: resolve("api-adapter.ts") },
     ] },
     test: { ...upstream.test, setupFiles: [resolve("check-native.ts")] },
  };
@@ -69,15 +70,19 @@ export function upstreamSuites(root: string): Trace[] {
     console.log(config === "vitest" ? "Reference SDK" : "Native Blood SDK");
     execFileSync("node", vitestArgs(root, config), { cwd: root, stdio: "inherit", timeout: 60000 });
   }
-  const hits = readFileSync(join(root, "kv.jsonl"), "utf8")
+  const hits = readFileSync(join(root, "calls.jsonl"), "utf8")
     .trim()
     .split("\n")
-    .map((s) => JSON.parse(s));
-  ok(
-    new Set(hits).size >= 31,
-    "fewer distinct protocol tests reached Blood than at the audited pin",
+    .map((s) => JSON.parse(s) as { test: string; operation: string });
+  const tests = new Set(hits.map((h) => h.test));
+  ok(tests.size >= 32, "fewer distinct protocol tests reached Blood than at the audited pin");
+  console.log(
+    tests.size,
+    "distinct protocol tests made",
+    hits.length,
+    "native calls across",
+    [...new Set(hits.map((h) => h.operation))].join(", "),
   );
-  console.log(new Set(hits).size, "distinct protocol tests made", hits.length, "native KV calls");
   const traces = readFileSync(join(root, "native.jsonl"), "utf8")
     .trim()
     .split("\n")

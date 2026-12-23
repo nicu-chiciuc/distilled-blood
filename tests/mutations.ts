@@ -15,6 +15,7 @@ const authTest = "an API token sends a Bearer Authorization header";
 type Mutation = {
   file: string;
   from: string;
+  scope?: string;
   to: string;
   vitest?: [title: string, message: string];
   native?: string;
@@ -34,6 +35,7 @@ const mutations: Mutation[] = [
   },
   {
     file: kv,
+    scope: "ModelGetNamespaceResponse",
     from: 'depth, "title", start',
     to: 'depth, "id", start',
     vitest: ["struct outputs are read", "to deeply equal"],
@@ -65,9 +67,10 @@ const mutations: Mutation[] = [
   },
   {
     file: kv,
+    scope: "ModelGetNamespaceResponse",
     from: 'v.r#supports_url_encoding, "supports_url_encoding"',
     to: 'v.r#supports_url_encoding, "supportsUrlEncoding"',
-    vitest: ["struct outputs are read", "Unexpected native KV field supportsUrlEncoding"],
+    vitest: ["struct outputs are read", "Unexpected native field supportsUrlEncoding"],
     native: "KV preserves a false optional flag",
   },
   {
@@ -167,14 +170,18 @@ try {
   await unpack(repository, trusted, ref, ["core", "cloudflare", "s3"]);
   upstreamSuites(ref);
   nativeTests();
-  for (const { file, from, to, vitest, native } of mutations) {
+  for (const { file, from, to, vitest, native, scope } of mutations) {
     const path = join(sdk, file);
     const source = readFileSync(path, "utf8");
-    equal(source.split(from).length, 2, "Expected one mutation site for " + from);
+    const start = scope ? source.indexOf("pub struct " + scope + " {") : 0;
+    ok(start >= 0);
+    const end = scope ? source.indexOf("\npub ", start + 1) : source.length;
+    const region = source.slice(start, end < 0 ? undefined : end);
+    equal(region.split(from).length, 2, "Expected one mutation site for " + from);
     ok(vitest || native);
     writeFileSync(
       path,
-      source.replace(from, () => to),
+      source.replace(region, () => region.replace(from, () => to)),
     );
     try {
       if (vitest) upstreamTests(vitest);

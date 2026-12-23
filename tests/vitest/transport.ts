@@ -3,10 +3,7 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { once } from "node:events";
 
-type Call = { account_id: string; per_page: number | null } & (
-  | { operation: "listSecrets"; store_id: string }
-  | { operation: "listZones"; store_id: null }
-);
+type Call = { operation: "listZones"; account_id: string; store_id: null; per_page: number | null };
 export async function drive(
   bin: string,
   input: Call,

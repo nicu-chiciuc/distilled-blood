@@ -13,7 +13,16 @@ function description(value: unknown) {
 }
 
 function operation(model: Model, p: Plan, shapes: Shapes) {
-  const output = responseType(model, p.op, shapes);
+  const binary = p.kind === "cloudflare" ? p.binary : undefined;
+  const empty = p.kind === "cloudflare" && p.empty;
+  const discriminated = p.kind === "cloudflare" && p.byMetadata;
+  const output = discriminated
+    ? p.prefix + "Response"
+    : binary
+      ? p.prefix + "Response"
+      : empty
+        ? ""
+        : responseType(model, p.op, shapes);
   const { prefix, fn } = p;
   const type = p.pagination ? `sdk.Page<${output}>` : output;
   const err = prefix + "Error";
@@ -58,7 +67,7 @@ pub fn ${fn}(input: ${prefix}Request) -> ${type}
     (rule) =>
       `.{ name: ${quote(rule.name)}, code: ${rule.code}${rule.includes !== undefined ? ", includes: .Some(" + quote(rule.includes) + ")" : ""} }`,
   );
-  const spec = `.{ name: ${quote(p.span)}, method: ${quote(p.op.method)}${rules.length ? ", errors: [" + rules.join(", ") + "]" : ""} }`;
+  const spec = `.{ name: ${quote(p.span)}, method: ${quote(p.op.method)}${binary ? ", binary: true" : empty ? ", empty: true" : ""}${rules.length ? ", errors: [" + rules.join(", ") + "]" : ""} }`;
   const call = `cloudflare.execute(${spec}, prepare_${fn}(input)?)?`;
   const dispatch = variants.length
     ? `try { ${call} } catch {
@@ -78,38 +87,73 @@ ${variants.map((name) => `                if tag == ${quote(name)} { fail ${err}
   const failures = variants.length
     ? `/// Declared errors include ${variants.map((v) => err + "." + v).join(", ")}.\n`
     : "";
+  const branches = discriminated && {
+    plain: shapes.resolve(model, discriminated.plain),
+    tagged: shapes.resolve(model, discriminated.tagged),
+  };
+  const response = branches
+    ? `/// Selected by the request's with_metadata flag, even when no keys match.
+pub enum ${output} { Values(${branches.plain}), WithMetadata(${branches.tagged}) }
+
+`
+    : binary
+      ? `@derive(std.Json)
+pub struct ${output} {
+    pub body: Vec<u8>,
+${binary.map((h) => `    pub ${h.field}: Option<${h.number ? "i64" : "str"}>,`).join("\n")}
+}
+
+`
+      : "";
+  const check = p.validation
+    ? `if input.validation is .Strict { cloudflare.check_fields(${quote(p.span)}, page.value, [${p.validation.map(quote).join(", ")}])? }\n    `
+    : "";
+  const result = branches
+    ? `if input.with_metadata ?? false {
+        .WithMetadata(cloudflare.decode<${branches.tagged}>(${quote(p.span)}, page.value)?)
+    } else {
+        .Values(cloudflare.decode<${branches.plain}>(${quote(p.span)}, page.value)?)
+    }`
+    : binary
+      ? `${output} {
+${binary.map((h) => `        ${h.field}: cloudflare.${h.number ? "number_header(" + quote(p.span) + ", " : "header("}page, ${quote(h.wire)})${h.number ? "?" : ""},`).join("\n")}
+        body: move page.bytes,
+    }`
+      : empty
+        ? ""
+        : `${check}let value = cloudflare.decode<${output}>(${quote(p.span)}, page.value)?
+    ${p.pagination ? "sdk.Page { value: move value, info: move page.info }" : "move value"}`;
   const main = `${request}
 
-${declared}${summary}${paging}${failures}/// ${p.op.method} ${p.op.uri}
-pub fn ${fn}(input: ${prefix}Request) -> ${type}
+${response}${declared}${summary}${paging}${failures}/// ${p.op.method} ${p.op.uri}
+pub fn ${fn}(input: ${prefix}Request)${type ? " -> " + type : ""}
     ${effect} {
-    let page = ${dispatch}
-    let value = std.json.decode<${output}>(page.value) ?? fail cloudflare.Decode {}
-    ${p.pagination ? "sdk.Page { value: move value, info: move page.info }" : "move value"}
+    let ${empty ? "_" : "page"} = ${dispatch}${result ? "\n    " + result : ""}
 }`;
   if (!p.pagination) return main;
   const item = shapes.resolve(model, p.pagination.item);
+  const cursor = p.pagination.strategy === "cloudflare.Cursors";
   return (
     main +
     `
 
 pub struct ${prefix}Pages {
     priv input: ${prefix}Request,
-    priv state: cloudflare.Pages,
+    priv state: ${p.pagination.strategy},
 }
 
 /// Iterate over pages of ${fn}. Each next() fetches a page until pagination ends.
 pub fn ${fn}_pages(move input: ${prefix}Request) -> ${prefix}Pages {
-    let state = cloudflare.Pages.start(input.page, input.per_page)
+    let state = ${p.pagination.strategy}.start(${cursor ? "input.cursor" : "input.page, input.per_page"})
     ${prefix}Pages { input: move input, state }
 }
 
 pub fn ${prefix}Pages.next(mut pages: ${prefix}Pages) -> Option<${type}>
     ${effect} {
     if pages.state.done { return .None }
-    pages.input.page = .Some(pages.state.page)
+    ${cursor ? "pages.input.cursor = pages.state.cursor.clone()" : "pages.input.page = .Some(pages.state.page)"}
     let page = ${fn}(pages.input)?
-    if !cloudflare.Pages.accept(mut pages.state, page.info, page.value.len()) { return .None }
+    ${cursor ? "cloudflare.Cursors.accept(mut pages.state, page.info)" : "if !cloudflare.Pages.accept(mut pages.state, page.info, page.value.len()) { return .None }"}
     .Some(move page)
 }
 
@@ -126,11 +170,10 @@ pub fn ${fn}_items(move input: ${prefix}Request) -> ${prefix}Items {
 
 pub fn ${prefix}Items.next(mut items: ${prefix}Items) -> Option<${item}>
     ${effect} {
-    if items.index == items.values.len() {
+    while items.index == items.values.len() {
         let .Some(page) = ${prefix}Pages.next(mut items.pages)? else { return .None }
         items.values = move page.value
         items.index = 0
-        if items.values.is_empty() { return .None }
     }
     let value = items.values[items.index].clone()
     items.index += 1

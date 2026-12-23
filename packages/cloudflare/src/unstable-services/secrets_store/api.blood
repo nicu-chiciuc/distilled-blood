@@ -261,21 +261,29 @@ impl std.Json for ModelListSecretsRequestScope {
 }
 
 pub struct ListSecretsRequest {
+    /// Account identifier.
     pub r#account_id: str,
+    /// Store identifier.
     pub r#store_id: str,
+    /// Direction to sort objects.
     pub r#direction: Option<ModelListSecretsRequestDirection> = .None,
+    /// Page number.
     pub r#page: Option<u64> = .None,
+    /// Number of objects to return per page.
     pub r#per_page: Option<u64> = .None,
+    /// Search secrets using a filter string, filtering across name and comment.
     pub r#search: Option<str> = .None,
+    /// Order secrets by values in the given field.
     pub r#order: Option<ModelListSecretsRequestOrder> = .None,
+    /// Only secrets with the given scopes will be returned.
     pub r#scopes: Option<Vec<ModelListSecretsRequestScope>> = .None,
 }
 
-pub fn prepare_list_secrets(input: ListSecretsRequest) -> sdk.Request fails { sdk.TransportError } {
+pub fn prepare_list_secrets(input: ListSecretsRequest) -> sdk.BytesRequest fails { sdk.TransportError } {
     let path = "/accounts/{account_id}/secrets_store/stores/{store_id}/secrets"
-    if input.r#account_id.is_empty() { fail .InvalidRequest }
+    if input.r#account_id.is_empty() { fail .InvalidField("account_id") }
     path = path.replace("{account_id}", sdk.escape(input.r#account_id))
-    if input.r#store_id.is_empty() { fail .InvalidRequest }
+    if input.r#store_id.is_empty() { fail .InvalidField("store_id") }
     path = path.replace("{store_id}", sdk.escape(input.r#store_id))
     if input.r#direction is .Some(v) { sdk.query(mut path, "direction", ModelListSecretsRequestDirection.wire(v)) }
     if input.r#page is .Some(v) { if v == 0 { fail .InvalidRequest } }
@@ -287,7 +295,7 @@ pub fn prepare_list_secrets(input: ListSecretsRequest) -> sdk.Request fails { sd
     if input.r#scopes is .Some(v) { let values: Vec<str> = []; for item in v { values.push(ModelListSecretsRequestScope.wire(item).clone()) }; sdk.query(mut path, "scopes", std.text.join(values, ",")) }
     let headers: Vec<sdk.Header> = []
     let body = ""
-    sdk.Request { path: move path, body: move body, headers: move headers }
+    sdk.BytesRequest { path: move path, body: std.bytes.of_str(body), headers: move headers }
 }
 
 pub enum ListSecretsError { StoreNotFound(cloudflare.Failure), InvalidAccountId(cloudflare.Failure) }
@@ -308,7 +316,7 @@ pub fn list_secrets(input: ListSecretsRequest) -> sdk.Page<Vec<ModelSecretObject
         },
         _ => ?
     }
-    let value = std.json.decode<Vec<ModelSecretObject>>(page.value) ?? fail cloudflare.Decode {}
+    let value = cloudflare.decode<Vec<ModelSecretObject>>("ListSecrets", page.value)?
     sdk.Page { value: move value, info: move page.info }
 }
 
@@ -345,11 +353,10 @@ pub fn list_secrets_items(move input: ListSecretsRequest) -> ListSecretsItems {
 
 pub fn ListSecretsItems.next(mut items: ListSecretsItems) -> Option<ModelSecretObject>
     needs { cloudflare.Runtime } fails { sdk.TransportError, cloudflare.MissingCredentials, cloudflare.Service, cloudflare.Decode, ListSecretsError } {
-    if items.index == items.values.len() {
+    while items.index == items.values.len() {
         let .Some(page) = ListSecretsPages.next(mut items.pages)? else { return .None }
         items.values = move page.value
         items.index = 0
-        if items.values.is_empty() { return .None }
     }
     let value = items.values[items.index].clone()
     items.index += 1

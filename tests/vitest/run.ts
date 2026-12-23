@@ -110,7 +110,7 @@ export function upstreamSuites(root: string): Trace[] {
     "Missing native evidence",
   );
   ok(
-    required.length >= 39 && traces.length >= 7,
+    required.length >= 50 && traces.length >= 7,
     "Coverage fell below the audited Cloudflare baseline",
   );
   console.log(

@@ -1,11 +1,44 @@
 namespace cloudflare
 
+pub enum Authorization { Token(sdk.Redacted), OAuth(sdk.Redacted), GlobalKey { email: str, key: sdk.Redacted } }
+
+/// The endpoint travels with its credentials. Only provide a trusted origin.
+pub struct Access {
+    pub authorization: Authorization,
+    pub api_base_url: str = "https://api.cloudflare.com/client/v4",
+}
+
 pub service Credentials {
-    fn token() -> sdk.Redacted from {} fails { MissingCredentials };
+    fn resolve() -> Access from {} fails { MissingCredentials };
+}
+
+pub layer Static(move access: Access): Credentials {
+    fn resolve() -> Access { access.clone() }
 }
 pub struct MissingCredentials {}
 pub layer Bearer(move value: sdk.Redacted): Credentials {
-    fn token() -> sdk.Redacted { value.clone() }
+    fn resolve() -> Access { Access { authorization: .Token(value.clone()) } }
+}
+
+priv fn bearer(base: str, secret: sdk.Redacted) -> sdk.Client fails { MissingCredentials } {
+    let token = sdk.Redacted.reveal(secret)
+    if token.is_empty() { fail MissingCredentials {} }
+    sdk.Client { base_url: base.clone(), authorization: "Bearer $token" }
+}
+
+priv fn client_for(access: Access) -> sdk.Client fails { MissingCredentials } {
+    match access.authorization {
+        .Token(value) => bearer(access.api_base_url, value)?,
+        .OAuth(value) => bearer(access.api_base_url, value)?,
+        .GlobalKey { email, key } => {
+            let raw = sdk.Redacted.reveal(key)
+            if email.is_empty() || raw.is_empty() { fail MissingCredentials {} }
+            sdk.Client { base_url: access.api_base_url.clone(), headers: [
+                .{ name: "X-Auth-Key", value: move raw },
+                .{ name: "X-Auth-Email", value: email.clone() },
+            ] }
+        }
+    }
 }
 
 pub struct Rule {
@@ -16,6 +49,8 @@ pub struct Rule {
 pub struct Operation {
     pub name: str,
     pub method: str,
+    pub binary: bool = false,
+    pub empty: bool = false,
     pub errors: Vec<Rule> = [],
 }
 
@@ -138,23 +173,82 @@ priv fn problem(res: sdk.Response, rules: Vec<Rule>) -> Failure {
 }
 
 pub bundle Runtime = { Credentials, sdk.Transport, sdk.Policy, std.sys.Clock }
-pub struct Decode {}
-pub fn execute(operation: Operation, req: sdk.Request) -> sdk.Page<str>
+pub enum Validation { AllowAdditional, Strict }
+
+/// The location of a malformed response. Never stores the reply or credentials.
+pub struct Decode {
+    pub operation: str,
+    pub field: Option<str> = .None,
+    pub expected: str,
+}
+
+pub fn decode<T: std.Json>(operation: str, payload: str) -> T fails { Decode } {
+    try { std.json.decode<T>(payload)? } catch {
+        e => fail Decode { operation: operation.clone(), field: move e.field, expected: move e.expected }
+    }
+}
+
+/// Strict validation only inspects the payload, never the envelope.
+pub fn check_fields(operation: str, payload: str, known: Vec<str>) fails { Decode } {
+    let fields = std.json.Cursor.new(payload)
+    try {
+        loop {
+            let .Some(field) = fields.next_field()? else { return }
+            let name = field.key_str()?
+            if !known.contains(name) {
+                fail Decode { operation: operation.clone(), field: .Some(move name), expected: "declared field" }
+            }
+        }
+    } catch {
+        std.json.Bad { .. } => fail Decode { operation: operation.clone(), expected: "object" },
+        _ => ?
+    }
+}
+
+pub struct Payload {
+    pub value: str = "",
+    pub info: Option<sdk.PageInfo> = .None,
+    pub bytes: Vec<u8> = [],
+    pub headers: Vec<sdk.Header> = [],
+}
+
+pub fn header(payload: Payload, name: str) -> Option<str> {
+    for h in payload.headers {
+        if std.text.eq_ignore_ascii_case(h.name, name) { return .Some(h.value.clone()) }
+    }
+    .None
+}
+
+pub fn number_header(operation: str, payload: Payload, name: str) -> Option<i64> fails { Decode } {
+    let .Some(raw) = header(payload, name) else { return .None }
+    let value = std.num.parse_i64(raw) ?? fail Decode { operation: operation.clone(), field: .Some(name.clone()), expected: "integer header" }
+    .Some(value)
+}
+
+pub fn execute(operation: Operation, req: sdk.BytesRequest) -> Payload
     needs { Runtime } fails { sdk.TransportError, MissingCredentials, Service, Decode } {
     let budget = sdk.Budget.start(operation.method)
     let number = 0u64
     loop {
         number += 1
-        let token = sdk.Redacted.reveal(Credentials.token()?)
-        if token.is_empty() { fail MissingCredentials {} }
-        let client = sdk.Client { base_url: "https://api.cloudflare.com/client/v4", authorization: "Bearer $token" }
-        let res = sdk.send_headers(client, operation.method, req.path, req.body, req.headers)?
+        let client = client_for(Credentials.resolve()?)?
+        let (res, bytes) = if operation.binary {
+            sdk.download(client, operation.method, req.path, req.body, req.headers)?
+        } else {
+            let empty: Vec<u8> = []
+            (sdk.send_bytes(client, operation.method, req.path, req.body, req.headers)?, move empty)
+        }
         let status = res.status
         if status >= 200 && status < 300 {
-            let ok = sdk.success(res.body) ?? fail Decode {}
+            if operation.binary || (operation.empty && res.body.is_empty()) {
+                sdk.Policy.observe(.{ operation: operation.name.clone(), number, status, code: 0, retry: false })
+                return Payload { bytes: move bytes, headers: move res.headers }
+            }
+            let ok = sdk.success(res.body) ?? fail Decode { operation: operation.name.clone(), expected: "JSON response" }
             if ok {
                 sdk.Policy.observe(.{ operation: operation.name.clone(), number, status, code: 0, retry: false })
-                return sdk.unwrap(res.body) ?? fail Decode {}
+                let page = sdk.unwrap(res.body) ?? fail Decode { operation: operation.name.clone(), expected: "Cloudflare envelope" }
+                return Payload { value: move page.value, info: move page.info }
             }
         }
         let detail = problem(res, operation.errors)

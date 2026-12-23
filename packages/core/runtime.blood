@@ -13,6 +13,7 @@ pub struct Client {
     pub base_url: str,
     pub authorization: str = "",
     pub body_encoding: Option<BodyEncoding> = .None,
+    pub max_response_bytes: u64 = 16777216,
     pub headers: Vec<Header> = [],
 }
 
@@ -30,8 +31,12 @@ pub fn response_header(response: Response, name: str) -> Option<str> {
     .None
 }
 
-@derive(Copy)
-pub enum TransportError { InvalidRequest, Unavailable, Network(i32), InvalidResponse, ResponseTooLarge }
+pub enum TransportError {
+    InvalidRequest,
+    InvalidField(str),
+    OutOfRange { field: str, min: u64, max: u64 },
+    Unavailable, Network(i32), InvalidResponse, ResponseTooLarge,
+}
 
 /// HTTP bodies stay byte-oriented until the operation selects a decoder.
 pub struct WireResponse {
@@ -90,6 +95,8 @@ pub fn send_bytes(client: Client, method: str, path: str, data: Vec<u8>, extra: 
 pub fn download(client: Client, method: str, path: str, data: Vec<u8>, extra: Vec<Header>) -> (Response, Vec<u8>)
     needs { Transport } fails { TransportError } {
     let merged = with_headers(client, extra)
+    // Allow KV values up to 25 MiB without relaxing the JSON response bound.
+    merged.max_response_bytes = 26214400
     let accept = false
     for h in merged.headers { if std.text.eq_ignore_ascii_case(h.name, "accept") { accept = true } }
     if !accept { merged.headers.push(Header { name: "Accept", value: "*/*" }) }

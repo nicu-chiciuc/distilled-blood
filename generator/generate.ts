@@ -38,7 +38,7 @@ export const selection = {
 
 const caps = "[.Clock, .Fs, .Net, .Process, .Random, .Scheduler]";
 export const sdkUrl = "https://github.com/nicu-chiciuc/distilled-blood.git";
-export const sdkBranch = "redesign/native-sdk";
+export const sdkBranch = "main";
 
 // An external app grants authority along a path starting at its first
 // direct dependency. The Cloudflare runtime and sdk arrive transitively.

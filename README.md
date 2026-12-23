@@ -2,20 +2,22 @@
 
 Native Blood clients for [Distilled](https://github.com/alchemy-run/distilled). Start with **Cloudflare KV namespace reads**. Your app calls typed Blood functions. Blood handles the request, pagination and errors. Bun and Node are only needed to work on the generator and tests.
 
+**Upgrading from the original catalog?** This SDK changes the calling convention and currently ships [ten operations](#evidence-and-limits). The [previous generator and its 162,980 type-checked operations](https://github.com/nicu-chiciuc/distilled-blood/tree/v0.1.0-experimental) remain available at `v0.1.0-experimental`. Keep your existing lockfile or replace `branch: "main"` with `tag: "v0.1.0-experimental"` in old Git dependencies to stay on that API.
+
 ## Run a standalone app
 
 With Blood 0.0.19, Git and a C toolchain, start in a directory outside this checkout. These commands download the [example](examples/kv/main.blood) and its [package manifest](examples/kv/package.blood). Blood fetches the SDK from Git and records the resolved commit in the app's lockfile.
 
 ```sh
 mkdir kv-demo && cd kv-demo
-base=https://raw.githubusercontent.com/nicu-chiciuc/distilled-blood/redesign/native-sdk/examples/kv
+base=https://raw.githubusercontent.com/nicu-chiciuc/distilled-blood/main/examples/kv
 curl -fsSLO "$base/package.blood"
 curl -fsSLO "$base/main.blood"
 blood pkg lock
 blood run
 ```
 
-You should see `events`. The default run uses a fixture and needs no credentials. Keep the lockfile to pin the SDK while the draft branch changes.
+You should see `events`. The default run uses a fixture and needs no credentials. Commit the lockfile to pin your app to the resolved SDK revision.
 
 ```blood
 let ns = cloudflare.kv.get_namespace(.{ account_id: "account", namespace_id: "ns" })?
@@ -76,9 +78,15 @@ CI also runs `bun run mutations` to confirm the tests [catch eleven deliberate r
 
 The generator reads HTTP bindings and shapes from Distilled's converted Smithy models. The [declaration reader](generator/contract.ts) inspects the TypeScript syntax tree at the same revision to find the factory, protocol, retry policy, errors and pagination strategy selected for each operation. It rejects unknown strategies and conflicting pagination metadata. The [printer](generator/emit.ts) turns the checked descriptions into Blood types and functions. Each generated service includes a JSON record of its inputs and known differences, used for review only.
 
+## Track upstream releases
+
+[Check Distilled releases](https://github.com/nicu-chiciuc/distilled-blood/actions/workflows/distilled.yml) runs daily at 07:19 UTC and on manual dispatch. Run `bun run check:release` locally to compare the latest `@distilled.cloud/core` version on npm with the [reviewed release](sdk.lock.json). A change produces a workflow warning and a comparison link. Set the repository variable `TRACK_DISTILLED_RELEASES` to `false` to disable the daily check.
+
+The [source revision used for generation](generator/upstream.ts) is pinned separately. The release check leaves it untouched and never executes a new release's converters.
+
 ## Evidence and limits
 
-This draft implements **ten operations**. The full catalog on [main](https://github.com/nicu-chiciuc/distilled-blood/tree/main) uses the previous generator. Its generation percentage measures a different implementation.
+These **ten operations** use one shared Blood core. The previous catalog's compilation percentage applies only to the archived implementation.
 
 | Operation | What is exercised |
 | --- | --- |
@@ -97,7 +105,7 @@ The default policy permits three attempts for classified Cloudflare GET failures
 
 All POSTs currently execute once. DynamoDB GetItem uses POST despite being a read. Its upstream retry budget is visible in the contract but disabled until replay safety is established. AWS callers provide a resolved host and signing region. Stripe callers supply a nonempty idempotency key. Cloudflare jurisdiction is available per request. The event hook reports operation, status, code, attempt and retry decision. It does not implement full tracing. Redaction protects ordinary JSON and display output, not in-memory copies or the trusted transport.
 
-The KV example depends on the draft Git branch. There is no tagged release yet. The tests use mocked HTTP. Cursor pagination, a general credential chain and complete provider error tables remain open.
+The KV example resolves `main` through Git. The tests use mocked HTTP. Cursor pagination, a general credential chain and complete provider error tables remain open.
 
 ## License
 

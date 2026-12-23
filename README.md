@@ -1,8 +1,8 @@
 # Distilled Blood
 
-Native Blood clients for [Distilled](https://github.com/alchemy-run/distilled). Start with **Cloudflare KV namespace reads**. Your app calls typed Blood functions. Blood handles the request, pagination and errors. Bun and Node are only needed to work on the generator and tests.
+Native Blood clients for [Distilled](https://github.com/alchemy-run/distilled). Start with **Cloudflare Workers KV**. The SDK covers all 14 operations in [Distilled’s pinned KV service](https://github.com/alchemy-run/distilled/blob/ebc61927b9e227464cc09bad4ed161171bae63ed/packages/cloudflare/src/services/kv.ts). Your app calls typed Blood functions. Blood handles the request, pagination and errors. Bun and Node are only needed to work on the generator and tests.
 
-**Upgrading from the original catalog?** This SDK changes the calling convention and currently ships [ten operations](#evidence-and-limits). The [previous generator and its 162,980 type-checked operations](https://github.com/nicu-chiciuc/distilled-blood/tree/v0.1.0-experimental) remain available at `v0.1.0-experimental`. Keep your existing lockfile or replace `branch: "main"` with `tag: "v0.1.0-experimental"` in old Git dependencies to stay on that API.
+**Upgrading from the original catalog?** This SDK changes the calling convention and currently ships [22 operations](#evidence-and-limits). The [previous generator and its 162,980 type-checked operations](https://github.com/nicu-chiciuc/distilled-blood/tree/v0.1.0-experimental) remain available at `v0.1.0-experimental`. Keep your existing lockfile or replace `branch: "main"` with `tag: "v0.1.0-experimental"` in old Git dependencies to stay on that API.
 
 ## Run a standalone app
 
@@ -31,9 +31,32 @@ For an optional read from a test account, set `CLOUDFLARE_API_TOKEN` in the envi
 ```sh
 blood run -- --live ACCOUNT_ID
 blood run -- --live ACCOUNT_ID NAMESPACE_ID
+blood run -- --live ACCOUNT_ID NAMESPACE_ID KEY
 ```
 
-**What CI checks.** A separate app installs KV from the proposed Git changes and runs the example. Distilled's original tests exercise the installed SDK with mocked HTTP. Of 39 passing Cloudflare cases, 27 call `get_namespace` and three call `list_namespaces`. The seven iterator tests run through Secrets Store, which shares pagination logic. [See the test coverage and exclusions](packages/cloudflare/README.md#running-distilleds-tests-against-blood).
+These calls list namespaces, show a namespace title or report a key’s byte count. The example never prints the key’s value.
+
+## Use Cloudflare KV
+
+The following excerpt reads binary data and iterates over keys with a prefix. Use it with the [example’s live credentials and error handlers](examples/kv/main.blood).
+
+```blood
+let value = cloudflare.kv.get_key(.{
+    account_id: "account", namespace_id: "ns", key_name: "assets/logo"
+})?
+std.sys.Stdio.write_out("${value.body.len()} bytes\n")?
+let keys = cloudflare.kv.list_keys_items(.{
+    account_id: "account", namespace_id: "ns", prefix: .Some("assets/")
+})
+loop {
+    let .Some(key) = keys.next()? else { break }
+    std.sys.Stdio.write_out("${key.name}\n")?
+}
+```
+
+See the [KV guide](packages/cloudflare/README.md) for writes, metadata, bulk results, errors and the [runnable lifecycle](tests/live/main.blood). Downloads buffer up to 25 MiB. Blood validates the response against the return type and rejects malformed data.
+
+**How we check it.** CI installs the candidate SDK from Git. It runs 50 unchanged Cloudflare tests, compares 15 real loopback HTTP requests across all 13 current KV operations with Distilled’s encoder, and exercises KV pagination using 16 upstream scenarios. The deprecated bulk delete has an offline test. [Coverage and exclusions](packages/cloudflare/README.md#running-distilleds-tests-against-blood) explain each count.
 
 ## Explore pagination with Zones
 
@@ -70,11 +93,11 @@ bun run setup
 bun run verify
 ```
 
-The [selection](generator/generate.ts) controls which operations become clients. Extraction counts all operations found in the selected providers. Only the ten below become callable here. Run `bun run generate` after changing the selection or generator. Verification checks that committed output matches a fresh render, runs the generator and [native tests](tests/native/tests.blood), exercises the example and [compares both SDKs](tests/parity.ts) using mocked HTTP. No provider credentials are required.
+The [selection](generator/generate.ts) controls which operations become clients. Extraction counts all operations found in the selected providers. KV selects the entire service. New operations are included when the pin advances, and an unsupported contract stops generation. Other services select individual operations. Run `bun run generate` after changing the selection or generator. Verification checks that committed output matches a fresh render, runs the generator and [native tests](tests/native/tests.blood), exercises the example and [compares both SDKs](tests/parity.ts) using mocked HTTP. No provider credentials are required.
 
-Run `bun run smithy` to repeat the [AWS JSON conformance run](tests/smithy/README.md) on its own. It uses Distilled’s original runner, which builds temporary Smithy services for testing. Those services are separate from the ten SDK operations listed below.
+Run `bun run smithy` to repeat the [AWS JSON conformance run](tests/smithy/README.md) on its own. It uses Distilled’s original runner, which builds temporary Smithy services for testing. Those services are separate from the 22 SDK operations listed below.
 
-CI also runs `bun run mutations` to confirm the tests [catch eleven deliberate regressions](packages/cloudflare/README.md#how-we-check-the-adapters) in a temporary copy of the Blood SDK.
+CI also runs `bun run mutations` to confirm the tests [catch 15 deliberate regressions](packages/cloudflare/README.md#how-we-check-the-adapters) in a temporary copy of the Blood SDK.
 
 The generator reads HTTP bindings and shapes from Distilled's converted Smithy models. The [declaration reader](generator/contract.ts) inspects the TypeScript syntax tree at the same revision to find the factory, protocol, retry policy, errors and pagination strategy selected for each operation. It rejects unknown strategies and conflicting pagination metadata. The [printer](generator/emit.ts) turns the checked descriptions into Blood types and functions. Each generated service includes a JSON record of its inputs and known differences, used for review only.
 
@@ -86,15 +109,16 @@ The [source revision used for generation](generator/upstream.ts) is pinned separ
 
 ## Evidence and limits
 
-These **ten operations** use one shared Blood core. The previous catalog's compilation percentage applies only to the archived implementation.
+These **22 operations** use one shared Blood core. The previous catalog's compilation percentage applies only to the archived implementation.
 
 | Operation | What is exercised |
 | --- | --- |
 | Cloudflare listZones | Single page, populated 10 + 10 + 5 traversal, omitted and invalid parameters, code 10001, token refresh, throttling and retry limits |
 | Cloudflare listAccounts | Starting at a caller-selected page and suppressing a repeated page |
 | Cloudflare getZone | Two upstream cases for declared error precedence and global fallbacks |
-| Cloudflare listNamespaces | Three upstream cases for query keys, page metadata and omitted result information |
-| Cloudflare getNamespace | 27 unchanged upstream protocol tests covering bearer authentication, request paths, response decoding, error details and retry hints |
+| Cloudflare KV namespaces (5) | Create, read, rename, list and delete. 35 upstream cases exercise getNamespace and three exercise listNamespaces. |
+| Cloudflare KV keys (5) | Binary put and get, read metadata, list by cursor and delete. Three upstream cases cover reads. |
+| Cloudflare KV bulk (4) | Write, get with or without metadata, delete and the deprecated delete route. Partial failures are returned to the caller. |
 | Cloudflare listSecrets | Seven upstream page-mode cases including short pages with remaining items |
 | Cloudflare getBucket | Shared credentials, typed NoSuchBucket and precedence over a retryable HTTP status |
 | Cloudflare createTemporaryCredentials | Sensitive values redact on JSON encoding and require explicit reveal. POST does not replay |
@@ -103,9 +127,9 @@ These **ten operations** use one shared Blood core. The previous catalog's compi
 
 The default policy permits three attempts for classified Cloudflare GET failures. Each attempt resolves credentials again. The runtime uses Blood's schedule driver and respects integer Retry-After hints up to 30 seconds. Longer or unreadable hints stop replay. The Once layer disables retries. Transport errors currently propagate immediately. Custom transports are responsible for avoiding a second retry loop.
 
-All POSTs currently execute once. DynamoDB GetItem uses POST despite being a read. Its upstream retry budget is visible in the contract but disabled until replay safety is established. AWS callers provide a resolved host and signing region. Stripe callers supply a nonempty idempotency key. Cloudflare jurisdiction is available per request. The event hook reports operation, status, code, attempt and retry decision. It does not implement full tracing. Redaction protects ordinary JSON and display output, not in-memory copies or the trusted transport.
+POST, PUT and DELETE each execute once. DynamoDB GetItem uses POST despite being a read. Its upstream retry budget is visible in the contract but disabled until replay safety is established. AWS callers provide a resolved host and signing region. Stripe callers supply a nonempty idempotency key. Cloudflare jurisdiction is available per request. The event hook reports operation, status, code, attempt and retry decision. It does not implement full tracing. Redaction protects ordinary JSON and display output, not in-memory copies or the trusted transport.
 
-The KV example resolves `main` through Git. The tests use mocked HTTP. Cursor pagination, a general credential chain and complete provider error tables remain open.
+The KV example resolves `main` through Git. CI needs no provider credentials. The optional live check creates and removes a temporary namespace. Streaming downloads, automatic credential discovery and complete provider error tables remain open.
 
 ## License
 

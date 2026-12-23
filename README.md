@@ -2,6 +2,10 @@
 
 Typed [Blood](https://blood-lang.org/) clients generated from [Distilled](https://github.com/alchemy-run/distilled). Install a service with Blood 0.0.19 and Git. Your app sends requests through Blood’s HTTP client. Bun is used to generate the SDKs and run comparison tests.
 
+> **[Native SDK redesign · draft PR #1](https://github.com/nicu-chiciuc/distilled-blood/pull/1)**
+>
+> Eight operations across Cloudflare, Stripe and AWS now share a Blood core on the redesign branch. [Follow a Cloudflare request](https://github.com/nicu-chiciuc/distilled-blood/blob/redesign/native-sdk/packages/cloudflare/README.md) to see how we run Distilled’s own tests against both SDKs. The full generated catalog and installation instructions below apply to `main`.
+
 **[Browse all providers](packages/)** · [Cloudflare](packages/cloudflare/) · [AWS](packages/aws/) · [Convex](packages/convex/) · [Google](packages/google/) · [GitHub](packages/github/) · [Stripe](packages/stripe/) · [Apache 2.0](LICENSE)
 
 ## Current status

@@ -1,10 +1,17 @@
-import { type Model, type Operation, type Shape, Unsupported } from "./model.ts";
+import { type Model, type Operation, type Shape, quote, Unsupported } from "./model.ts";
 
-type Service = { service: string; name: string; version: "1.0" | "1.1" | "rest" };
+type Service = {
+  service: string;
+  name: string;
+  version: "1.0" | "1.1" | "rest" | "query" | "ec2" | "cbor";
+  apiVersion?: string;
+  compatible?: boolean;
+  sigV2?: boolean;
+};
 const services = new WeakMap<Model, Service | string>();
 
 function serviceFor(model: Model): Service | string {
-  if (model.provider !== "aws") return "AWS JSON requires an AWS service";
+  if (model.provider !== "aws") return "AWS protocol requires an AWS service";
   const entries = Object.entries(model.shapes).filter(([, s]) => s.type === "service");
   if (entries.length !== 1) return "ambiguous AWS service";
   const [id, shape] = entries[0];
@@ -12,18 +19,42 @@ function serviceFor(model: Model): Service | string {
   const v10 = "aws.protocols#awsJson1_0" in traits;
   const v11 = "aws.protocols#awsJson1_1" in traits;
   const rest = "aws.protocols#restJson1" in traits;
-  if ([v10, v11, rest].filter(Boolean).length !== 1)
-    return "AWS protocol other than JSON or REST-JSON";
-  if ("smithy.protocols#rpcv2Cbor" in traits) return "AWS RPCv2 CBOR";
-  if ("aws.protocols#awsQueryCompatible" in traits) return "AWS Query-compatible JSON";
-  const service = (traits["aws.auth#sigv4"] as { name?: string })?.name;
+  // Distilled selects an advertised JSON protocol ahead of RPCv2 CBOR
+  // and the legacy Query binding. Never infer JSON from CBOR alone.
+  const compatible = "aws.protocols#awsQueryCompatible" in traits;
+  const query = "aws.protocols#awsQuery" in traits && !(compatible && (v10 || v11));
+  const ec2 = "aws.protocols#ec2Query" in traits;
+  const cbor = "smithy.protocols#rpcv2Cbor" in traits && !v10 && !v11 && !rest;
+  if ([v10, v11, rest, query, ec2, cbor].filter(Boolean).length !== 1)
+    return "unsupported AWS protocol";
+  const sigV2 =
+    query &&
+    !("aws.auth#sigv4" in traits) &&
+    (traits["aws.auth#sigv2"] as { name?: string })?.name === "sdb";
+  const service = sigV2 ? "sdb" : (traits["aws.auth#sigv4"] as { name?: string })?.name;
   if (!service || !/^[a-z0-9][a-z0-9-]*$/.test(service) || !supportsSigV4(traits))
     return "AWS signing scheme";
   if (rest && ["s3", "glacier", "apigateway", "iotdevicegateway"].includes(service))
     return "AWS service-specific REST bindings";
   const name = id.split("#")[1];
   if (!name || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return "AWS service shape name";
-  return { name, service, version: rest ? "rest" : v10 ? "1.0" : "1.1" };
+  if (query || ec2) {
+    if (!shape.version || !/^\d{4}-\d{2}-\d{2}$/.test(shape.version))
+      return "AWS Query service version";
+    return {
+      name,
+      service,
+      version: ec2 ? "ec2" : "query",
+      apiVersion: shape.version,
+      ...(sigV2 ? { sigV2: true } : {}),
+    };
+  }
+  return {
+    name,
+    service,
+    ...(compatible ? { compatible: true } : {}),
+    version: cbor ? "cbor" : rest ? "rest" : v10 ? "1.0" : "1.1",
+  };
 }
 
 function supportsSigV4(traits: Record<string, unknown>): boolean {
@@ -45,7 +76,7 @@ function checkWireTraits(shape: Pick<Shape, "traits">) {
 
 // AWS JSON dispatches by the actual service shape name at POST /.
 // REST-JSON binds its verb, path and query from the operation's HTTP traits.
-export function awsJson(model: Model, op: Operation) {
+export function awsProtocol(model: Model, op: Operation) {
   let info = services.get(model);
   if (!info) {
     info = serviceFor(model);
@@ -53,9 +84,33 @@ export function awsJson(model: Model, op: Operation) {
   }
   if (typeof info === "string") throw new Unsupported(info);
   const traits = model.shapes[op.id]?.traits ?? {};
-  if (!supportsSigV4(traits)) throw new Unsupported("AWS operation auth override");
-  if ("smithy.api#requestCompression" in traits) throw new Unsupported("AWS compression");
-  if ("smithy.api#endpoint" in traits) throw new Unsupported("AWS endpoint prefix");
+  const auth = traits["smithy.api#auth"];
+  const unsigned =
+    info.version === "query" &&
+    "smithy.api#optionalAuth" in traits &&
+    Array.isArray(auth) &&
+    auth.length === 0;
+  if (!unsigned && !supportsSigV4(traits)) throw new Unsupported("AWS operation auth override");
+  const compression = traits["smithy.api#requestCompression"] as
+    | { encodings?: string[] }
+    | undefined;
+  if (
+    compression !== undefined &&
+    (!["1.0", "1.1"].includes(info.version) ||
+      !Array.isArray(compression?.encodings) ||
+      !compression.encodings.includes("gzip"))
+  )
+    throw new Unsupported("AWS compression");
+  const endpoint = traits["smithy.api#endpoint"] as { hostPrefix?: string } | undefined;
+  const hostPrefix = endpoint?.hostPrefix;
+  if (
+    endpoint !== undefined &&
+    (info.apiVersion ||
+      info.version === "cbor" ||
+      typeof hostPrefix !== "string" ||
+      !/^(?:[a-z0-9][a-z0-9-]*\.)*[a-z0-9][a-z0-9-]*[.-]$/.test(hostPrefix))
+  )
+    throw new Unsupported("AWS endpoint prefix");
   const discovery = traits["aws.api#clientDiscoveredEndpoint"] as { required?: boolean };
   if (discovery?.required) throw new Unsupported("AWS endpoint discovery");
   const name = op.id.split("#")[1];
@@ -117,5 +172,42 @@ export function awsJson(model: Model, op: Operation) {
   }
   visit(op.input);
   visit(op.output);
-  return { service: info.service, target: info.name + "." + name, version: info.version };
+  const { name: prefix, ...protocol } = info;
+  return {
+    ...protocol,
+    target: prefix + "." + name,
+    ...(unsigned ? { unsigned: true } : {}),
+    ...(hostPrefix ? { hostPrefix } : {}),
+    ...(compression ? { gzip: true } : {}),
+  };
+}
+
+export function isQuery(model: Model) {
+  if (model.provider !== "aws") return false;
+  const info = services.get(model) ?? serviceFor(model);
+  return typeof info !== "string" && (info.version === "ec2" || info.version === "query");
+}
+
+export function awsCall(aws: ReturnType<typeof awsProtocol>, op: Operation) {
+  const client = aws.hostPrefix ? `aws_prefixed(client, ${quote(aws.hostPrefix)})` : "client";
+  const service = quote(aws.service);
+  switch (aws.version) {
+    case "cbor": {
+      const path = "/service/" + aws.target.replace(".", "/operation/");
+      return `aws_cbor_send(client, ${service}, ${quote(path)}, data)`;
+    }
+    case "query":
+    case "ec2":
+      if (aws.unsigned) return "aws_unsigned_query_send(client, form)";
+      if (aws.sigV2) return "aws_query_v2_send(client, form)";
+      return `aws_query_send(client, ${service}, form)`;
+    case "rest":
+      return `aws_rest_send(${client}, ${service}, ${quote(op.method)}, req)`;
+    default: {
+      const args = [aws.service, aws.target, aws.version].map(quote).join(", ");
+      if (aws.compatible || aws.gzip)
+        return `aws_rpc_send(${client}, ${!!aws.compatible}, ${!!aws.gzip}, ${args}, std.json.encode(input))`;
+      return `aws_json_send(${client}, ${args}, std.json.encode(input))`;
+    }
+  }
 }

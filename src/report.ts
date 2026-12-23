@@ -43,6 +43,7 @@ export function report(sha: string, release: boolean) {
   const groups = new Map<string, number[]>(),
     reasons = new Map<string, number>();
   const totals = [0, 0, 0, 0, 0, 0];
+  const skipped = [["Provider", "Module", "Operation", "First reason", "Detail"]];
   for (const r of checks.modules as Row[]) {
     const manifest = read(join(dir, "sdk", r.provider, r.key, "operations.json"));
     const ops: Operation[] = manifest.operations;
@@ -57,6 +58,7 @@ export function report(sha: string, release: boolean) {
       if (!!o.fn === !!o.skipped) throw Error("Ambiguous operation status for " + o.name);
       if (o.skipped) {
         const why = o.skipped.split(":")[0];
+        skipped.push([r.provider, r.key, o.name, why, o.skipped]);
         reasons.set(why, (reasons.get(why) ?? 0) + 1);
       }
     }
@@ -137,6 +139,16 @@ export function report(sha: string, release: boolean) {
     ),
     "",
   ];
+  // Keep a filterable operation list with the verified snapshot. Preserve
+  // the detailed diagnostic even when the table groups by reason.
+  const cell = (text: string) => {
+    const safe = /^[=+@\-\t\r]/.test(text) ? "'" + text : text;
+    return '"' + safe.replaceAll('"', '""') + '"';
+  };
+  writeFileSync(
+    join(dir, "skipped.csv"),
+    skipped.map((row) => row.map(cell).join(",")).join("\r\n") + "\r\n",
+  );
   writeFileSync(join(root, release ? "COMPATIBILITY.md" : "COVERAGE.md"), lines.join("\n"));
   console.log(lines[4]);
 }

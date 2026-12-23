@@ -235,11 +235,7 @@ export function unionCode(
   const arms: Arm[] = Object.entries(union.members!).map(([key, member]) => {
     const shape = shapeOf(model, member.target);
     const type = resolve(member.target);
-    const raw = /^[A-Z][A-Za-z0-9_]*$/.test(key) ? key : pascal(key);
-    const base = (/^[A-Z]/.test(raw) ? raw : "Case" + raw).slice(0, 108);
-    let variant = base;
-    for (let n = 2; names.has(variant); n++) variant = base + "_" + n;
-    names.add(variant);
+    const variant = unionVariant(key, names);
     return {
       key: String(member.traits?.["smithy.api#jsonName"] ?? key),
       name: variant,
@@ -302,4 +298,13 @@ impl std.Json for ${name} {
         ${external ? "" : bad}
     }
 }`;
+}
+
+export function unionVariant(key: string, names: Set<string>) {
+  const raw = /^[A-Z][A-Za-z0-9_]*$/.test(key) ? key : pascal(key);
+  const base = (/^[A-Z]/.test(raw) ? raw : "Case" + raw).slice(0, 108);
+  let variant = base;
+  for (let n = 2; names.has(variant); n++) variant = base + "_" + n;
+  names.add(variant);
+  return variant;
 }

@@ -59,7 +59,7 @@ export async function checkPackage(
       };
     });
     if (workspaceMember) {
-      const workspace = httpWorkspace();
+      const workspace = httpWorkspace(files);
       inputs.push(
         { name: "workspace.blood", bytes: Buffer.from(workspace.manifest) },
         { name: "package.lock", bytes: workspace.lock },

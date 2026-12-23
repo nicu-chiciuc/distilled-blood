@@ -130,6 +130,7 @@ export function checks(
   prefix: string,
   bindPayload = true,
   binary = false,
+  protocol?: "xml" | "cbor",
 ) {
   const cloudflare = model.provider === "cloudflare";
   const aws = model.provider === "aws";
@@ -140,9 +141,21 @@ export function checks(
   const cases: Rule[] = [];
   const unmatched = new Set<string>();
   const variants = new Map<string, string>();
+  // EC2 has distinct error codes differing only in acronym casing (ID/Id).
+  // Preserve both original names when normalizing them would lose a variant.
+  const spellings = new Map<string, string>();
+  const collisions = new Set<string>();
+  if (aws)
+    for (const id of op.errors) {
+      const normalized = pascal(id.split("#").at(-1)!);
+      if (spellings.has(normalized) && spellings.get(normalized) !== id) collisions.add(normalized);
+      spellings.set(normalized, id);
+    }
   for (const id of op.errors) {
     const traits = model.shapes[id]?.traits ?? {};
-    const variant = pascal(id.split("#").at(-1)!);
+    const tag = id.split("#").at(-1)!;
+    const normalized = pascal(tag);
+    const variant = collisions.has(normalized) ? tag : normalized;
     if (
       !/^[A-Z][A-Za-z0-9]*$/.test(variant) ||
       ["Service", "Http", "Transport", "Decode", "Tencent"].includes(variant) ||
@@ -154,11 +167,12 @@ export function checks(
     if (aws) {
       // AWS JSON identifies errors by the Smithy shape name. Like Distilled's
       // response parser, register short spellings and prefer later declarations.
-      const tag = id.split("#").at(-1)!;
       const short = tag.replace(/(?:Exception|Error)$/, "");
       variants.set(variant, id);
       awsTags.set(tag, variant);
       if (short) awsTags.set(short, variant);
+      const errorTag = traits["aws.codegen#errorTag"];
+      if (typeof errorTag === "string") awsTags.set(errorTag, variant);
       const query = traits["aws.protocols#awsQueryError"];
       if (isRecord(query) && typeof query.code === "string") awsTags.set(query.code, variant);
       continue;
@@ -201,7 +215,11 @@ export function checks(
     "        let code: i64 = " + (code ?? "0"),
     ...(awsTags.size
       ? [
-          "        let tag = fault_aws_code(res)?",
+          protocol === "cbor"
+            ? "        let tag = cbor_error(res)?"
+            : protocol === "xml"
+              ? "        let tag = query_error(res.body)?"
+              : "        let tag = fault_aws_code(res)?",
           ...Array.from(
             awsTags,
             ([tag, variant]) => `        if tag == ${literal(tag)} { fail .${variant} }`,

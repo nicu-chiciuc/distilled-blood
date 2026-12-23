@@ -2,7 +2,7 @@
 
 Generated from [Distilled v1.0.0-rc.24](https://github.com/alchemy-run/distilled/tree/f0c442f793370b1e3f27086ac04277e28acaa425).
 
-Blood 0.0.19 checked 148,807 of 158,331 ordinary SDK operations (93.98%) plus 1,539 GraphQL roots. The source scan matched 3,649 service modules from 154 Smithy generators. A compiler check establishes that the generated code type-checks. It does not test the remote service, credentials or exact wire behavior.
+Blood 0.0.19 checked 153,437 of 158,331 ordinary SDK operations (96.91%) plus 1,539 GraphQL roots. The source scan matched 3,649 service modules from 154 Smithy generators. A compiler check establishes that the generated code type-checks. It does not test the remote service, credentials or exact wire behavior.
 
 ## Service operations
 
@@ -10,7 +10,7 @@ Each SDK declaration appears once. Skipped operations have a reason in their man
 
 | Generator | Matched | Emitted | Skipped | Open data | Unmatched | Checked |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **All** | 158,331 | 148,807 | 9,524 | 31,887 | 245 | 148,807 |
+| **All** | 158,331 | 153,437 | 4,894 | 31,914 | 245 | 153,437 |
 | acme | 12 | 0 | 12 | 0 | 0 | 0 |
 | adyen | 30 | 30 | 0 | 0 | 0 | 30 |
 | agent37 | 84 | 73 | 11 | 13 | 0 | 73 |
@@ -20,7 +20,7 @@ Each SDK declaration appears once. Skipped operations have a reason in their man
 | argocd | 106 | 106 | 0 | 19 | 0 | 106 |
 | attio | 108 | 108 | 0 | 39 | 0 | 108 |
 | auth0 | 503 | 503 | 0 | 209 | 4 | 503 |
-| aws | 20,725 | 14,792 | 5,933 | 240 | 0 | 14,792 |
+| aws | 20,725 | 19,422 | 1,303 | 267 | 0 | 19,422 |
 | axiom | 94 | 93 | 1 | 6 | 0 | 93 |
 | azure | 15,873 | 13,982 | 1,891 | 1,575 | 0 | 13,982 |
 | bitbucket | 275 | 275 | 0 | 167 | 0 | 275 |
@@ -170,14 +170,12 @@ Each SDK declaration appears once. Skipped operations have a reason in their man
 
 | Reason | Operations |
 | --- | ---: |
-| AWS protocol other than JSON or REST-JSON | 2,713 |
 | dynamic endpoint | 1,825 |
-| AWS RPCv2 CBOR | 1,758 |
-| AWS endpoint prefix | 630 |
+| unsupported AWS protocol | 462 |
 | gRPC | 322 |
+| AWS REST-JSON explicit payload | 270 |
 | AWS service-specific REST bindings | 260 |
 | non-scalar delimited parameter | 258 |
-| AWS REST-JSON explicit payload | 254 |
 | non-JSON media | 211 |
 | nonstandard route | 187 |
 | binary data | 178 |
@@ -185,27 +183,27 @@ Each SDK declaration appears once. Skipped operations have a reason in their man
 | mixed body bindings | 141 |
 | unbound read argument | 91 |
 | LinkedIn REST.li | 82 |
+| timestamp binding | 74 |
 | indistinguishable union payloads | 73 |
-| timestamp binding | 67 |
 | AWS signing scheme | 48 |
 | AWS operation auth override | 47 |
 | custom credentials | 37 |
 | AWS endpoint discovery | 32 |
 | streaming | 25 |
-| AWS Query-compatible JSON | 23 |
 | unbounded recursive union | 16 |
 | ACME JWS | 12 |
 | unmatched path label | 10 |
 | AWS REST-JSON reserved header | 7 |
 | missing path label | 7 |
+| AWS REST-JSON checksum or payload override | 6 |
 | complex URL or header parameter | 6 |
-| AWS REST-JSON checksum or payload override | 5 |
+| AWS endpoint prefix | 5 |
 | unsupported binding smithy.api#httpQueryParams | 5 |
+| AWS event or byte stream | 4 |
 | AWS unsupported timestamp member override | 4 |
 | multipart whole-body upload | 4 |
 | unsupported binding com.distilled.discord#formDataFile | 3 |
 | duplicate JSON key | 2 |
-| AWS event or byte stream | 1 |
 | complex response header | 1 |
 | request media | 1 |
 

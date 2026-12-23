@@ -45,7 +45,7 @@ bun run generate --select cloudflare 'r2.stable#getBucket' --check
 
 The consumer command builds a two-package Blood workspace. It verifies that the app depends on the SDK, runs native tests, and executes the compiled app with an empty executable search path. It prints `media in weur` and `Bucket missing` from local fixtures.
 
-Selection prints a complete package directory. It fetches the compiler-matched first-party HTTP dependencies from the pinned lock. Select multiple operations together to share types.
+Selection prints a complete package directory. It fetches first-party HTTP dependencies from the pinned lock. AWS packages also fetch Blood’s XML or CBOR package when a selected operation needs it. Select multiple operations together to share types.
 
 ```sh
 bun run generate --select cloudflare 'r2.stable#getObject' 'r2.stable#getBucket' --check
@@ -59,9 +59,32 @@ bun run demo --anonymous
 
 ## How requests travel
 
-The `Transport.exchange` service takes a byte vector and returns a `WireResponse`. Custom transports must preserve bytes, duplicate response headers and non-success status codes. Only text operations and HTTP error paths decode the body as UTF-8. A successful `sdk.get_object` returns the R2 object in `body: Vec<u8>` alongside typed metadata such as `etag` and `content_length`. A missing key still yields `GetObjectError.NoSuchKey`.
+The `Transport.exchange` service takes a byte vector and returns a `WireResponse`. Custom transports must preserve bytes, duplicate response headers and non-success status codes. Text operations decode the body as UTF-8. RPC v2 CBOR keeps success and error bodies binary. A successful `sdk.get_object` returns the R2 object in `body: Vec<u8>` alongside typed metadata such as `etag` and `content_length`. A missing key still yields `GetObjectError.NoSuchKey`.
 
 For uploads, raw payload members take `Vec<u8>`. A multipart file takes `sdk.Upload { filename: "a.bin", data: [0, 255] }`. The SDK encodes field names and file lists according to the model, checks for boundary collisions, and rejects newlines in part headers. The encoder is independent of Cloudflare. [Blood's URL functions](https://github.com/anomalyco/blood/blob/v0.0.19/std/url/codec_query.blood) handle component and URL-encoded form escaping. The first-party HTTP client handles body framing and delivery.
+
+## Calling AWS
+
+Generate one package that uses three wire protocols.
+
+```sh
+bun run generate --select aws 'iam.stable#listUsers' 'cloudwatch.stable#listMetrics' 'eventbridgev2.stable#listEventBuses' --workspace --check
+```
+
+With a configured `sdk.AwsClient` and the `sdk.Transport` and `std.sys.Clock` services in scope, a Query call looks like this.
+
+```blood
+let page = sdk.list_users(iam, .{ max_items: .Some(5) })?
+for user in page.users {
+    std.sys.Stdio.write_out("${user.user_name}\n")?
+}
+```
+
+The caller supplies the service host, signing region, credentials and any idempotency tokens. The example above also needs `std.sys.Stdio` and propagates write errors. The mixed AWS example uses Blood's HTTP stub and dummy credentials. Run it and the wire comparisons with `DISTILLED_REAL_MODELS=1 bun test --test-name-pattern 'AWS Query|mixed SDK'` after syncing the development snapshot.
+
+- [AWS Query](https://smithy.io/2.0/aws/protocols/aws-query-protocol.html) and [EC2 Query](https://smithy.io/2.0/aws/protocols/aws-ec2-query-protocol.html) encode the action, service version and modeled fields as form data. Generated readers consume [Blood XML](https://github.com/anomalyco/blood/blob/v0.0.19/pkg/xml/README.md) tokens and construct typed results. Query timestamps use `JsonDateTime`. The XML reader rejects declarations, mismatched tags, extra roots and nesting past 128 elements. [SimpleDB](https://docs.aws.amazon.com/AmazonSimpleDB/latest/DeveloperGuide/HMACAuth.html) uses SigV2. The STS SAML and web identity exchanges take `sdk.AwsPublicClient` with only a host.
+- Services advertising both AWS JSON and RPC v2 CBOR use the JSON protocol selected by Distilled. CloudWatch and SQS send the Query compatibility header. CloudWatch compresses metric requests of at least 10 KiB with Blood’s gzip implementation before signing.
+- [RPC v2 CBOR](https://smithy.io/2.0/additional-specs/protocols/smithy-rpc-v2.html) uses [Blood CBOR](https://github.com/anomalyco/blood/blob/v0.0.19/pkg/cbor/README.md) to encode and decode binary data directly. Bytes stay bytes. Timestamp tag 1 carries epoch seconds. Unsupported shape kinds block generation.
 
 ## Follow upstream
 
@@ -96,10 +119,10 @@ An operation has one error enum. A modeled case such as `NoSuchBucket` carries a
 
 ## Coverage and limits
 
-The development and release coverage reports separate matched declarations, emitted calls, compiler checks, open data, unmatched error rules and skipped operations. A compiler check establishes that a package type-checks. Only fixture comparisons and live reads verify behavior for particular cases.
+The report command writes a filterable CSV of skipped operations into each checked snapshot with the provider, module, operation and exact reason. The development and release coverage reports separate matched declarations, emitted calls, compiler checks, open data, unmatched error rules and skipped operations. A compiler check establishes that a package type-checks. Only fixture comparisons and live reads verify behavior for particular cases.
 
 - The ordinary path handles JSON, URL-encoded forms, path labels, query styles, headers and selected response envelopes. Supply the correct base URL, API version headers and credentials. OAuth refresh, endpoint discovery, provider-specific transformations, retries and automatic pagination are incomplete or absent. Pass page tokens explicitly. Continuations stay within the configured base URL.
-- [AWS JSON](https://smithy.io/2.0/aws/protocols/aws-json-1_1-protocol.html) 1.0 and 1.1 use `POST /` and an operation target header. [REST-JSON](https://smithy.io/2.0/aws/protocols/aws-restjson1-protocol.html) uses each operation’s HTTP bindings. The shared SigV4 signer signs the serialized body, encoded path, sorted query pairs, host and modeled headers. Supply the host, signing region, credentials and stable idempotency tokens. Explicit REST payloads, endpoint prefixes, custom checksum behavior, AWS Query, REST-XML and RPCv2 CBOR remain outside this implementation. Tencent Cloud TC3 supports the default service domain.
+- [AWS JSON](https://smithy.io/2.0/aws/protocols/aws-json-1_1-protocol.html) 1.0 and 1.1 use `POST /` and an operation target header. [REST-JSON](https://smithy.io/2.0/aws/protocols/aws-restjson1-protocol.html) uses each operation’s HTTP bindings. The shared SigV4 signer signs the serialized body, encoded path, sorted query pairs, host and modeled headers. Supply the host, signing region, credentials and stable idempotency tokens. Static host prefixes apply before signing. Explicit REST payloads, input-dependent host prefixes, custom checksums and REST-XML remain unsupported. Tencent Cloud TC3 supports the default service domain.
 - Uploads and downloads are buffered, with a 16 MiB response limit. Streaming, gRPC, some whole-body multipart mappings, dynamic endpoints and some complex error matchers remain unsupported. The first-party client supplies timeout and network policy. The curl adapter has a 30-second timeout and 256 KiB header limit. Neither default follows redirects.
 - GraphQL supports typed root arguments and typed scalar results where specified. Composite roots need a selection string and a caller-supplied result type. The server validates field names. Use a full document for nested variables. No subscriptions, automatic page traversal or complete upstream redaction behavior.
 - The package workflow has been tested with a local Blood workspace dependency. Remote installation and end-to-end compatibility across providers remain unverified.
@@ -116,4 +139,4 @@ bun run differential
 bun run report --both
 ```
 
-The size survey counts direct fields separately from distinct reachable structures across every possible branch. The width check exercises the largest real schemas with sparse values. The comparison harness executes hand-written Blood calls and the pinned TypeScript SDK on synthetic data. The TypeScript side uses mock HTTP and dummy credentials. It checks request paths, payloads, selected headers, decoded values and typed failures for Cloudflare, Resend, GitHub and Stripe. Separate native tests cover the AWS and Tencent signing paths.
+The size survey counts direct fields separately from distinct reachable structures across every possible branch. The width check exercises the largest real schemas with sparse values. The comparison harness executes hand-written Blood calls and the pinned TypeScript SDK on synthetic data. The TypeScript side uses mock HTTP and dummy credentials. It checks request paths, payloads, selected headers, decoded values and typed failures for Cloudflare, Resend, GitHub and Stripe. Separate native tests cover AWS and Tencent signing. The AWS fixtures compare generated requests with Distilled’s serializers and signers using a fixed clock, then exercise response decoding with synthetic payloads. They do not contact AWS.

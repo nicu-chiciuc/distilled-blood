@@ -4,16 +4,25 @@ import { request } from "./request.ts";
 import { checks } from "./errors.ts";
 import { tencent } from "./tencent.ts";
 import { binaryMember, response } from "./response.ts";
-import { awsJson } from "./aws-json.ts";
+import type { CborCodecs } from "./aws-cbor.ts";
+import type { QueryCodecs } from "./aws-query.ts";
+import { awsProtocol, awsCall } from "./aws.ts";
 import { type Model, type Operation, snake, pascal, Unsupported, quote } from "./model.ts";
 
-export function emit(model: Model, op: Operation, shapes: Shapes, qualified = false) {
+export function emit(
+  model: Model,
+  op: Operation,
+  shapes: Shapes,
+  qualified: boolean,
+  codecs: QueryCodecs,
+  binaryCodecs: CborCodecs,
+) {
   if (model.provider === "modal") throw new Unsupported("gRPC");
   if (model.provider === "acme") throw new Unsupported("ACME JWS");
   const tc = model.provider === "tencentcloud" ? tencent(model, op) : undefined;
   if (!["OperationMethod", "PaginatedOperationMethod"].includes(op.kind))
     throw new Unsupported("streaming");
-  const aws = model.provider === "aws" ? awsJson(model, op) : undefined;
+  const aws = model.provider === "aws" ? awsProtocol(model, op) : undefined;
   const rest = aws?.version === "rest";
   const rpc = aws && !rest;
   const bindings = Object.values(model.shapes[op.output]?.members ?? {}).flatMap((m) =>
@@ -41,11 +50,23 @@ export function emit(model: Model, op: Operation, shapes: Shapes, qualified = fa
     special?.type ?? (aws ? shapes.resolve(model, op.output) : responseType(model, op, shapes));
   const paged = model.provider === "cloudflare" && !!op.pagination;
   const ret = paged ? "Page<" + type + ">" : type;
-  const errors = checks(model, op, prefix, !special, binary);
   const empty =
     type === "UnitObject" ||
     (model.shapes[op.output]?.type === "structure" &&
       !Object.keys(model.shapes[op.output]?.members ?? {}).length);
+  const query = aws?.apiVersion
+    ? codecs.operation(op, aws.version === "ec2", aws.apiVersion, empty)
+    : undefined;
+  const cbor = aws?.version === "cbor" ? binaryCodecs.operation(op, empty) : undefined;
+  const wire = query ?? cbor;
+  const errors = checks(
+    model,
+    op,
+    prefix,
+    !special && !wire,
+    binary,
+    query ? "xml" : cbor ? "cbor" : undefined,
+  );
   const decodePayload = "std.json.decode<" + type + ">(payload)?";
   const expression =
     special?.expression ??
@@ -62,17 +83,13 @@ export function emit(model: Model, op: Operation, shapes: Shapes, qualified = fa
   if (binary && req?.nextLink) throw new Unsupported("paginated download");
   const send = binary ? "download" : req?.rawBytes ? "send_bytes" : "send_headers";
   const body = binary && !req?.rawBytes ? "std.bytes.of_str(req.body)" : "req.body";
-  const call = tc
-    ? "tencent_send(client, " +
-      [tc.service, tc.action, tc.version].map(quote).join(", ") +
-      ", req.body, req.headers)"
-    : rest
-      ? "aws_rest_send(client, " + quote(aws.service) + ", " + quote(op.method) + ", req)"
-      : aws
-        ? "aws_json_send(client, " +
-          [aws.service, aws.target, aws.version].map(quote).join(", ") +
-          ", std.json.encode(input))"
-        : send + "(client, " + quote(op.method) + ", req.path, " + body + ", req.headers)";
+  const call = aws
+    ? awsCall(aws, op)
+    : tc
+      ? "tencent_send(client, " +
+        [tc.service, tc.action, tc.version].map(quote).join(", ") +
+        ", req.body, req.headers)"
+      : send + "(client, " + quote(op.method) + ", req.path, " + body + ", req.headers)";
   const code = [
     ...(req ? ["/// " + op.method + " " + op.uri, req.code, ""] : []),
     ...(special ? [special.code, ""] : []),
@@ -81,16 +98,17 @@ export function emit(model: Model, op: Operation, shapes: Shapes, qualified = fa
     "pub fn r#" +
       fn +
       "(client: " +
-      (aws ? "AwsClient" : tc ? "TencentClient" : "Client") +
+      (aws?.unsigned ? "AwsPublicClient" : aws ? "AwsClient" : tc ? "TencentClient" : "Client") +
       ", input: " +
       input +
       ") -> " +
       ret,
     "    needs { Transport" +
-      (aws || tc ? ", std.sys.Clock" : "") +
+      ((aws && !aws.unsigned) || tc ? ", std.sys.Clock" : "") +
       " } fails { " +
       prefix +
       "Error } {",
+    ...(wire?.prepare ?? []),
     ...(req?.nextLink
       ? [
           "    let res = if input." + req.nextLink + " is .Some(link) {",
@@ -115,7 +133,7 @@ export function emit(model: Model, op: Operation, shapes: Shapes, qualified = fa
       ") { .Ok(v) => v, .Err(e) => fail .Transport(e) }",
     ...(req?.nextLink ? ["    }"] : []),
     "    try {",
-    ...[...errors.lines, ...decode].map((line) => "    " + line),
+    ...[...errors.lines, ...(wire?.decode ?? decode)].map((line) => "    " + line),
     "    } catch { std.json.Bad { .. } => fail .Decode, _ => ? }",
     "}",
   ].join("\n");

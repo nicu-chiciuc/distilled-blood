@@ -4,6 +4,8 @@ export interface Member {
 }
 export interface Shape {
   type: string;
+  version?: string;
+  key?: Member;
   traits?: Record<string, unknown>;
   members?: Record<string, Member>;
   member?: Member;

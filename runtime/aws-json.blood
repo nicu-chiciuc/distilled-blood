@@ -94,10 +94,10 @@ priv fn aws_query(query: str) -> str fails { TransportError } {
     out
 }
 
-// Header-based SigV4 for non-S3 JSON protocols. The same method, encoded
+// Header-based SigV4 for non-S3 protocols. The same method, encoded
 // request target and serialized body go to both the signer and the transport.
 priv fn aws_signed(client: AwsClient, service_name: str, method: str, path: str,
-    body: str, extra: Vec<Header>, content: str, target: str, now: std.time.Timestamp)
+    body: [u8], extra: Vec<Header>, content: str, target: str, now: std.time.Timestamp)
     -> Client fails { TransportError } {
     if !aws_host(client.host) || !aws_label(client.signing_region) || !aws_label(service_name)
         || client.access_key_id.is_empty() || !aws_token(client.access_key_id, "")
@@ -135,7 +135,7 @@ priv fn aws_signed(client: AwsClient, service_name: str, method: str, path: str,
         if !signed.is_empty() { signed.push(";") }
         signed.push(h.name)
     }
-    canonical.push("\n$signed\n${aws_sha256(body)}")
+    canonical.push("\n$signed\n${std.enc.hex_32(std.crypto.sha256(body))}")
     let scope = "$date/${client.signing_region}/$service_name/aws4_request"
     let signable = "AWS4-HMAC-SHA256\n$stamp\n$scope\n${aws_sha256(canonical)}"
 
@@ -154,13 +154,13 @@ priv fn aws_signed(client: AwsClient, service_name: str, method: str, path: str,
 priv fn aws_json_signed(client: AwsClient, service_name: str, target: str, version: str, body: str, now: std.time.Timestamp)
     -> Client fails { TransportError } {
     if target.is_empty() || !aws_token(target, "._") || (version != "1.0" && version != "1.1") { fail .InvalidRequest }
-    aws_signed(client, service_name, "POST", "/", body, [], "application/x-amz-json-$version", target, now)?
+    aws_signed(client, service_name, "POST", "/", std.bytes.of_str(body), [], "application/x-amz-json-$version", target, now)?
 }
 
 priv fn aws_rest_send(client: AwsClient, service_name: str, method: str, req: Request) -> Response
     needs { Transport, std.sys.Clock } fails { TransportError } {
     let content = if req.body.is_empty() { "" } else { "application/json" }
-    let http = aws_signed(client, service_name, method, req.path, req.body, req.headers, content, "", std.sys.Clock.wall())?
+    let http = aws_signed(client, service_name, method, req.path, std.bytes.of_str(req.body), req.headers, content, "", std.sys.Clock.wall())?
     send(http, method, req.path, req.body)?
 }
 
@@ -168,4 +168,23 @@ pub fn aws_json_send(client: AwsClient, service_name: str, target: str, version:
     needs { Transport, std.sys.Clock } fails { TransportError } {
     let http = aws_json_signed(client, service_name, target, version, body, std.sys.Clock.wall())?
     send(http, "POST", "/", body)?
+}
+
+priv fn aws_prefixed(client: AwsClient, prefix: str) -> AwsClient {
+    let resolved = client.clone()
+    if !client.host.starts_with(prefix) { resolved.host = "$prefix${client.host}" }
+    resolved
+}
+
+priv fn aws_rpc_send(client: AwsClient, compatible: bool, gzip: bool, service_name: str, target: str, version: str, body: str) -> Response
+    needs { Transport, std.sys.Clock } fails { TransportError } {
+    let headers: Vec<Header> = []
+    if compatible { headers.push(Header { name: "x-amzn-query-mode", value: "true" }) }
+    let bytes = std.bytes.of_str(body)
+    if gzip && bytes.len() >= 10240 {
+        headers.push(Header { name: "Content-Encoding", value: "gzip" })
+        bytes = std.compress.gzip.compress(bytes)
+    }
+    let http = aws_signed(client, service_name, "POST", "/", bytes, headers, "application/x-amz-json-$version", target, std.sys.Clock.wall())?
+    send_bytes(http, "POST", "/", bytes, [])?
 }

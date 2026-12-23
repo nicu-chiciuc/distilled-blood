@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { awsJson } from "../src/aws-json.ts";
+import { awsProtocol } from "../src/aws.ts";
 import { type Model, type Operation, Unsupported } from "../src/model.ts";
 import { load, render, writePackage } from "../src/generate.ts";
 import { cache, revision } from "../src/upstream.ts";
@@ -47,11 +47,17 @@ function model(): Model {
 }
 
 test("AWS JSON keeps the service shape name separate from the signing name", () => {
-  expect(awsJson(model(), list)).toEqual({
+  expect(awsProtocol(model(), list)).toEqual({
     service: "dynamodb",
     target: "DynamoDB_20120810.ListTables",
     version: "1.0",
   });
+});
+
+test("AWS selects modeled JSON when the service also advertises RPCv2 CBOR", () => {
+  const m = model();
+  m.shapes[service].traits!["smithy.protocols#rpcv2Cbor"] = {};
+  expect(awsProtocol(m, list).version).toBe("1.0");
 });
 
 test("unsupported AWS protocols, auth and endpoint overrides fail before rendering", () => {
@@ -59,25 +65,24 @@ test("unsupported AWS protocols, auth and endpoint overrides fail before renderi
     { "aws.protocols#restJson1": {}, "aws.auth#sigv4": { name: "a" } },
     { "aws.protocols#awsJson1_1": {} },
     {
-      "aws.protocols#awsJson1_0": {},
       "aws.auth#sigv4": { name: "a" },
-      "smithy.protocols#rpcv2Cbor": {},
+      "aws.protocols#restXml": {},
     },
   ]) {
     const m = model();
     m.shapes[service].traits = traits;
-    expect(() => awsJson(m, list)).toThrow(Unsupported);
+    expect(() => awsProtocol(m, list)).toThrow(Unsupported);
   }
   for (const traits of [
     { "smithy.api#optionalAuth": {} },
     { "smithy.api#auth": [] },
-    { "smithy.api#endpoint": { hostPrefix: "prefix." } },
+    { "smithy.api#endpoint": { hostPrefix: "{AccountId}." } },
     { "aws.api#clientDiscoveredEndpoint": { required: true } },
-    { "smithy.api#requestCompression": { encodings: ["gzip"] } },
+    { "smithy.api#requestCompression": { encodings: ["unknown"] } },
   ]) {
     const m = model();
     m.shapes[list.id].traits = traits;
-    expect(() => awsJson(m, list)).toThrow(Unsupported);
+    expect(() => awsProtocol(m, list)).toThrow(Unsupported);
   }
 });
 
@@ -93,7 +98,7 @@ test("a nested unsupported wire trait blocks the operation, including recursive 
       type: "structure",
       members: { children: { target: "Nodes" }, leaf: { target: "Leaf", traits } },
     };
-    expect(() => awsJson(m, list)).toThrow(Unsupported);
+    expect(() => awsProtocol(m, list)).toThrow(Unsupported);
   }
 });
 
@@ -125,7 +130,7 @@ test("an unhandled timestamp override rejects the entire operation", () => {
     const m = model();
     m.shapes[list.output].members = { Nested: { target: "Nested" } };
     m.shapes.Nested = nested;
-    expect(() => awsJson(m, list)).toThrow("timestamp member override");
+    expect(() => awsProtocol(m, list)).toThrow("timestamp member override");
   }
 });
 

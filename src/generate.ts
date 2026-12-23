@@ -22,6 +22,8 @@ import {
   type Backend,
 } from "./native-http.ts";
 import { snake } from "./model.ts";
+import { CborCodecs } from "./aws-cbor.ts";
+import { QueryCodecs } from "./aws-query.ts";
 import { emit } from "./emit.ts";
 import { Unsupported, type Model } from "./model.ts";
 import { cache, revision } from "./upstream.ts";
@@ -64,7 +66,14 @@ export function render(modules: { model: Model; pick?: string[] }[], sha = revis
     "json_optional",
     "json_write",
     "json_write_some",
-    ...[...runtime, ...bloodFiles, ...curlFiles, "multipart.blood", "form.blood"]
+    ...[
+      ...runtime,
+      ...bloodFiles,
+      ...curlFiles,
+      "multipart.blood",
+      "form.blood",
+      ...(runtime.includes("aws-json.blood") ? ["aws-query.blood", "aws-cbor.blood"] : []),
+    ]
       .filter((f) => f.endsWith(".blood"))
       .flatMap((f) =>
         Array.from(
@@ -85,7 +94,10 @@ export function render(modules: { model: Model; pick?: string[] }[], sha = revis
     unmatched?: string[];
     skipped?: string;
   }[];
-  for (const { model, pick } of modules) {
+  const codecs: string[] = [];
+  for (const [index, { model, pick }] of modules.entries()) {
+    const query = new QueryCodecs(model, shapes, index);
+    const cbor = new CborCodecs(model, shapes, index);
     if (pick)
       for (const name of pick)
         if (!model.operations.some((op) => op.name === name))
@@ -97,8 +109,17 @@ export function render(modules: { model: Model; pick?: string[] }[], sha = revis
         name: op.name,
       };
       shapes.begin();
+      query.begin();
+      cbor.begin();
       try {
-        const { code, fn, unmatched } = emit(model, op, shapes, names.has(snake(op.name)));
+        const { code, fn, unmatched } = emit(
+          model,
+          op,
+          shapes,
+          names.has(snake(op.name)),
+          query,
+          cbor,
+        );
         const declared = Array.from(
           code.matchAll(/^pub (?:struct|enum|fn) (?:r#)?(\w+)/gm),
           (m) => m[1],
@@ -106,6 +127,8 @@ export function render(modules: { model: Model; pick?: string[] }[], sha = revis
         if (declared.some((name) => names.has(name)) || new Set(declared).size !== declared.length)
           throw new Unsupported("name collision");
         for (const name of declared) names.add(name);
+        query.commit();
+        cbor.commit();
         blocks.push(code);
         operations.push({
           ...ref,
@@ -119,10 +142,23 @@ export function render(modules: { model: Model; pick?: string[] }[], sha = revis
         operations.push({ ...ref, skipped: e.message });
       }
     }
+    for (const [file, code] of [
+      ["aws-query.blood", query.code()],
+      ["aws-cbor.blood", cbor.code()],
+    ]) {
+      if (!code) continue;
+      if (!runtime.includes(file)) runtime.push(file);
+      codecs.push(code);
+    }
   }
+  blocks.unshift(...codecs);
   const multipart = blocks.some((b) => b.includes("multipart_body(parts,"));
   if (multipart) runtime.push("multipart.blood");
-  if (multipart || blocks.some((b) => /\b(?:form_body|form_query|dotted_query)\(/.test(b)))
+  if (
+    multipart ||
+    runtime.includes("aws-query.blood") ||
+    blocks.some((b) => /\b(?:form_body|form_query|dotted_query)\(/.test(b))
+  )
     runtime.push("form.blood");
   return {
     operations,
@@ -151,7 +187,7 @@ export function writePackage(
 ) {
   mkdirSync(dir, { recursive: true });
   for (const f of result.runtime) copyFileSync(join(root, "runtime", f), join(dir, f));
-  writeHttp(dir, backend, mode === "demo");
+  writeHttp(dir, backend, mode === "demo", result.runtime);
   writeFileSync(join(dir, "api.blood"), result.source);
   json(join(dir, "operations.json"), { revision: result.revision, operations: result.operations });
   if (mode === "demo")
@@ -275,7 +311,7 @@ export async function generate(
           ? "workspace"
           : "blood";
       writePackage(join(staging, "out"), result, "sdk", backend);
-      if (backend === "blood") fetchHttp(join(staging, "out"), blood);
+      if (existsSync(join(staging, "out", "package.lock"))) fetchHttp(join(staging, "out"), blood);
       if (check) {
         const verdict = await checkPackage(join(staging, "out"), blood, backend === "workspace");
         if (!verdict.checked) throw Error(verdict.error);

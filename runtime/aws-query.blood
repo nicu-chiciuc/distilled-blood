@@ -1,0 +1,182 @@
+namespace sdk
+
+priv fn aws_query_send(client: AwsClient, service_name: str, body: str) -> Response
+    needs { Transport, std.sys.Clock } fails { TransportError } {
+    let http = aws_signed(client, service_name, "POST", "/", std.bytes.of_str(body), [],
+        "application/x-www-form-urlencoded", "", std.sys.Clock.wall())?
+    http.headers.push(Header { name: "Accept", value: "application/xml" })
+    send(http, "POST", "/", body)?
+}
+
+// Distilled uses encodeURIComponent rather than '+' for spaces. Retain its
+// five extra unescaped punctuation characters so signatures match byte for byte.
+priv fn query_pair(mut body: str, key: str, value: str) {
+    let encoded = escape(value).replace("%21", "!").replace("%27", "'")
+        .replace("%28", "(").replace("%29", ")").replace("%2A", "*")
+    body.push("&")
+    body.push(escape(key))
+    body.push("=")
+    body.push(encoded)
+}
+
+priv fn query_key(prefix: str, name: str) -> str {
+    if prefix.is_empty() { return name.clone() }
+    "$prefix.$name"
+}
+
+// Match Date.toISOString() on millisecond timestamps, retaining extra
+// precision for timestamps supplied directly by Blood.
+priv fn query_timestamp(value: JsonDateTime) -> str {
+    let text = std.time.format_rfc3339(value.value)
+    if text.len() == 20 { return "${text[..19]}.000Z" }
+    if text.len() == 22 { return "${text[..21]}00Z" }
+    if text.len() == 23 { return "${text[..22]}0Z" }
+    text
+}
+
+// Preorder index. 'after' skips a whole subtree without allocating a recursive
+// object for every element. The scanner owns tokenization and entity decoding.
+priv struct QueryElement {
+    name: str,
+    text: str = "",
+    after: u64,
+}
+
+priv fn query_bad() -> std.json.Bad {
+    std.json.Bad { at: 0, expected: "AWS Query XML", found: .Other }
+}
+
+priv fn query_document(body: str) -> Vec<QueryElement> fails { std.json.Bad } {
+    let scanner = xml.Scanner.new()
+    try { scanner.try_push(std.bytes.of_str(body))? } catch { _ => fail query_bad() }
+    scanner.finish()
+    let nodes: Vec<QueryElement> = []
+    let stack: Vec<u64> = []
+    loop {
+        let step = try { scanner.next()? } catch { _ => fail query_bad() }
+        if step is .Eof { break }
+        let .Token { token } = step else { fail query_bad() }
+        let buf = scanner.buffer()
+        match token.kind {
+            .StartTag | .EmptyTag => {
+                if stack.len() >= 128 || (stack.is_empty() && !nodes.is_empty()) { fail query_bad() }
+                let name = std.bytes.to_str(token.qualified(buf)) ?? fail query_bad()
+                let index = nodes.len()
+                nodes.push(QueryElement { name: name.clone(), after: index + 1 })
+                if token.kind is .StartTag { stack.push(index) }
+            },
+            .EndTag => {
+                let index = stack.try_pop() ?? fail query_bad()
+                if nodes[index].name != (std.bytes.to_str(token.qualified(buf)) ?? fail query_bad()) { fail query_bad() }
+                nodes[index].after = nodes.len()
+            },
+            .Text | .Cdata => {
+                let raw = token.content(buf)
+                let text = if token.kind is .Text { xml.decode(raw) } else { std.text.from_utf8_lossy(raw) }
+                if stack.is_empty() {
+                    if token.kind is .Cdata || !text.trim().is_empty() { fail query_bad() }
+                } else {
+                    let index = stack[stack.len() - 1]
+                    nodes[index].text.push(text)
+                }
+            },
+            .Comment | .Pi => {},
+            .Declaration => fail query_bad(),
+        }
+    }
+    if nodes.is_empty() || !stack.is_empty() { fail query_bad() }
+    nodes
+}
+
+priv fn query_named(node: QueryElement, name: str) -> bool {
+    if node.name == name { return true }
+    let pos = node.name.find(":") ?? return false
+    node.name[pos + 1..] == name
+}
+
+priv fn query_one(nodes: Vec<QueryElement>, parent: u64, name: str) -> Option<u64> fails { std.json.Bad } {
+    let index = parent + 1
+    let found: Option<u64> = .None
+    while index < nodes[parent].after {
+        if query_named(nodes[index], name) {
+            if found is .Some(_) { fail query_bad() }
+            found = .Some(index)
+        }
+        index = nodes[index].after
+    }
+    found
+}
+
+priv fn query_many(nodes: Vec<QueryElement>, parent: u64, name: str) -> Vec<u64> {
+    let indices: Vec<u64> = []
+    let index = parent + 1
+    while index < nodes[parent].after {
+        if query_named(nodes[index], name) { indices.push(index) }
+        index = nodes[index].after
+    }
+    indices
+}
+
+priv fn query_text(nodes: Vec<QueryElement>, at: u64) -> str fails { std.json.Bad } {
+    if nodes[at].after != at + 1 { fail query_bad() }
+    nodes[at].text.clone()
+}
+
+priv fn query_root(nodes: Vec<QueryElement>, action: str, ec2: bool, empty: bool) -> u64 fails { std.json.Bad } {
+    if !query_named(nodes[0], "${action}Response") { fail query_bad() }
+    if ec2 { return 0 }
+    if query_one(nodes, 0, "${action}Result")? is .Some(index) { return index }
+    if empty { return 0 }
+    fail query_bad()
+}
+
+priv fn query_error(body: str) -> str fails { std.json.Bad } {
+    if body.is_empty() { return "" }
+    let nodes = query_document(body)?
+    let parent = query_one(nodes, 0, "Errors")? ?? 0
+    let errors = query_many(nodes, parent, "Error")
+    if errors.is_empty() { return "" }
+    let code = query_one(nodes, errors[0], "Code")? ?? return ""
+    query_text(nodes, code)?
+}
+
+// SimpleDB uses SigV2. Credentials and signature travel in the form, never
+// in the URL. Reuse the SigV4 RFC 3986 parameter sorter and Blood's HMAC.
+priv fn aws_query_v2_send(client: AwsClient, form: str) -> Response
+    needs { Transport, std.sys.Clock } fails { TransportError } {
+    if !aws_host(client.host) || client.access_key_id.is_empty() || client.secret_access_key.is_empty()
+        || !aws_token(client.access_key_id, "") || !aws_token(client.session_token, "+/=-_") {
+        fail .InvalidRequest
+    }
+    let body = form.clone()
+    let utc = std.time.format_rfc3339(std.sys.Clock.wall())
+    query_pair(mut body, "AWSAccessKeyId", client.access_key_id)
+    query_pair(mut body, "SignatureVersion", "2")
+    query_pair(mut body, "SignatureMethod", "HmacSHA256")
+    query_pair(mut body, "Timestamp", "${utc[..19]}Z")
+    if !client.session_token.is_empty() { query_pair(mut body, "SecurityToken", client.session_token) }
+    let canonical = aws_query(body)?
+    let message = "POST\n${client.host}\n/\n$canonical"
+    let digest = std.crypto.hmac_sha256(std.bytes.of_str(client.secret_access_key), std.bytes.of_str(message))
+    let signature = escape(std.enc.base64_str(digest, .Standard))
+    let http = Client { base_url: "https://${client.host}", headers: [
+        Header { name: "Content-Type", value: "application/x-www-form-urlencoded" },
+        Header { name: "Accept", value: "application/xml" },
+    ] }
+    send(http, "POST", "/", "$canonical&Signature=$signature")?
+}
+
+/// STS token exchanges use the identity supplied in the request.
+pub struct AwsPublicClient {
+    pub host: str,
+}
+
+priv fn aws_unsigned_query_send(client: AwsPublicClient, body: str) -> Response
+    needs { Transport } fails { TransportError } {
+    if !aws_host(client.host) { fail .InvalidRequest }
+    let http = Client { base_url: "https://${client.host}", headers: [
+        Header { name: "Content-Type", value: "application/x-www-form-urlencoded" },
+        Header { name: "Accept", value: "application/xml" },
+    ] }
+    send(http, "POST", "/", body)?
+}

@@ -1,5 +1,6 @@
 // One type graph per generated package. A transaction may add many shared
 // shapes. Roll all of them back if a wire binding cannot be represented.
+import { isQuery } from "./aws.ts";
 import { linksFor, referenceCode } from "./recursive.ts";
 import { enumCode } from "./enum.ts";
 import { structCode } from "./struct.ts";
@@ -40,6 +41,13 @@ export function fieldName(key: string, used: Set<string>) {
 }
 
 export class Shapes {
+  // A recursive member can have a different representation from its target
+  // (for example Vec<Nested<T>> instead of Vec<T>). Wire readers need the
+  // actual declared type to construct these fields.
+  private fields = new WeakMap<Member, string>();
+  memberType(member: Member) {
+    return this.fields.get(member);
+  }
   private types = new Map<string, string>();
   private blocks = new Map<string, string>();
   private refs = new Map<string, string>();
@@ -87,7 +95,7 @@ export class Shapes {
     if (kind === "timestamp") {
       const fmt =
         model.shapes[id]?.traits?.["smithy.api#timestampFormat"] ??
-        (model.provider === "aws" ? "epoch-seconds" : "date-time");
+        (model.provider === "aws" && !isQuery(model) ? "epoch-seconds" : "date-time");
       if (fmt === "date-time") return "JsonDateTime";
       if (model.provider === "aws" && fmt === "epoch-seconds") return "AwsTimestamp";
       throw new Unsupported("timestamp format: " + fmt);
@@ -170,6 +178,7 @@ export class Shapes {
               ? "JsonDateTime"
               : this.resolve(model, m.target);
           if (nullable(m)) type = "Option<" + type + ">";
+          if (model.provider === "aws") this.fields.set(m, type);
           return {
             field: fieldName(key, used),
             wire,

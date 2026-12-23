@@ -44,6 +44,7 @@ export function request(
 ) {
   const method = op.method;
   const aws = model.provider === "aws";
+  const google = model.provider === "google" || model.provider === "gcp";
   const restli = model.provider === "linkedin" && /^\/(rest|v2)\//.test(op.uri);
   const [route, fixed] = aws || restli ? op.uri.split("?") : [op.uri];
   if (
@@ -66,7 +67,7 @@ export function request(
     throw new Unsupported("unrecognized media endpoint");
   const uri = upload
     ? upload.path.slice("upload".length)
-    : ["gcp", "google"].includes(model.provider) && !op.uri.startsWith("/")
+    : google && !op.uri.startsWith("/")
       ? "/" + op.uri
       : route;
   if (
@@ -161,6 +162,7 @@ export function request(
   if (http.jsonContentType) literalHeader("Content-Type", http.jsonContentType);
   if (http.accept) literalHeader("Accept", http.accept);
   let nextLink: string | undefined;
+  let defaultAlt = google ? 'append_query_param(mut path, "alt", "json")' : "";
   let rootBody: string | undefined;
   let canFail = form || multipart || !!upload;
   let mediaField: string | undefined, mimeField: string | undefined;
@@ -321,11 +323,14 @@ export function request(
         canFail = true;
         labels.push("    if " + v + ".is_empty() { fail .InvalidRequest }");
       }
-      const encoded =
-        "escape(" +
-        text(model, member.target, type, v) +
-        ")" +
-        (placeholder.includes("+") ? '.replace("%2F", "/")' : "");
+      const raw = text(model, member.target, type, v);
+      const greedy = placeholder.includes("+");
+      if (google && greedy) canFail = true;
+      const encoded = google
+        ? greedy
+          ? "google_resource(" + raw + ")?"
+          : "google_component(" + raw + ")"
+        : "escape(" + raw + ")" + (greedy ? '.replace("%2F", "/")' : "");
       labels.push("    path = path.replace(" + quote(placeholder) + ", " + encoded + ")");
     } else if (typeof deep === "string") {
       const obj = model.shapes[member.target];
@@ -352,6 +357,8 @@ export function request(
       );
       canFail = true;
     } else if (query || header) {
+      if (google && query === "alt")
+        defaultAlt = need ? "" : "if input." + prop + " is .None { " + defaultAlt + " }";
       if (patch && need && kind === "enum" && String(header).toLowerCase() === "content-type")
         patchType = enumText(type, v);
       const item = model.shapes[member.target]?.member;
@@ -435,6 +442,7 @@ export function request(
     }
   }
   if (expected.size) throw new Unsupported("missing path label");
+  if (defaultAlt) params.push("    " + defaultAlt);
   const finalBody: string[] = [];
   if (patch && !patchType) literalHeader("Content-Type", "application/merge-patch+json");
   if (!xml && rootBody && body.length) {

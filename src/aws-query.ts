@@ -40,6 +40,7 @@ export class QueryCodecs extends ShapeCodecs {
         `    ${write}(input, "", mut form)`,
       ],
       decode: [
+        ...(empty ? ["    if res.body.is_empty() { return .{} }"] : []),
         "    let nodes = query_document(res.body)?",
         `    let index = query_root(nodes, ${quote(action)}, ${ec2}, ${empty})?`,
         `    ${read}(nodes, index)?`,
@@ -144,7 +145,16 @@ export class QueryCodecs extends ShapeCodecs {
     return [
       `let result: ${type} = ${list ? "[]" : "Map.new()"}`,
       `let label = if flat.is_empty() { ${label} } else { flat.clone() }`,
-      "for pos in query_many(nodes, at, label) {",
+      ...(list && this.ec2
+        ? [
+            "let positions = query_many(nodes, at, label)",
+            // EC2 uses both spellings. Keep explicit XML names first and never
+            // read unrelated siblings for a flattened member.
+            'if flat.is_empty() && positions.is_empty() && label != "item" { positions = query_many(nodes, at, "item") }',
+            'if flat.is_empty() && positions.is_empty() && label != "member" { positions = query_many(nodes, at, "member") }',
+            "for pos in positions {",
+          ]
+        : ["for pos in query_many(nodes, at, label) {"]),
       ...(list
         ? [`    result.push(${this.read(m, "pos")})`]
         : [

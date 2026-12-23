@@ -27,6 +27,7 @@ import { snake } from "./model.ts";
 import { CborCodecs } from "./aws-cbor.ts";
 import { QueryCodecs } from "./aws-query.ts";
 import { emit } from "./emit.ts";
+import { defaultClient } from "./endpoint.ts";
 import { Unsupported, type Model } from "./model.ts";
 import { cache, revision } from "./upstream.ts";
 
@@ -57,6 +58,7 @@ export function render(modules: { model: Model; pick?: string[] }[], sha = revis
       ? ["paging.blood"]
       : []),
     "datetime.blood",
+    ...(modules.some((m) => ["google", "gcp"].includes(m.model.provider)) ? ["google.blood"] : []),
     ...(modules.some((m) => m.model.provider === "tencentcloud") ? ["tencent.blood"] : []),
     ...(modules.some((m) => m.model.provider === "aws") ? ["aws-json.blood"] : []),
   ];
@@ -178,6 +180,19 @@ export function render(modules: { model: Model; pick?: string[] }[], sha = revis
   if (endpoints.size) runtime.push("endpoints.blood");
   if (endpoints.has("LinkedInClient")) runtime.push("linkedin.blood");
   if (endpoints.has("UnifiClient")) runtime.push("unifi.blood");
+  const clients = new Map<string, string>();
+  for (const { model } of modules) {
+    const client = defaultClient(model);
+    if (!client || names.has(client.name)) continue;
+    if (clients.has(client.name) && clients.get(client.name) !== client.url)
+      throw Error("Conflicting service endpoints for " + client.name);
+    clients.set(client.name, client.url);
+  }
+  for (const [name, url] of clients)
+    blocks.unshift(`/// Bearer client for ${url}. Pass the token without a prefix.
+pub fn ${name}(token: str) -> Client {
+    Client { base_url: "${url}", authorization: "Bearer $token" }
+}`);
   blocks.unshift(...endpoints.values(), ...codecs);
   const multipart =
     endpoints.has("GoogleMediaClient") || blocks.some((b) => b.includes("multipart_body(parts,"));

@@ -24,6 +24,7 @@ export interface Operation {
 }
 export interface Model {
   provider: string;
+  metadata?: { baseUrl?: string };
   resource: string;
   tier: string;
   shapes: Record<string, Shape>;

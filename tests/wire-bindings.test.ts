@@ -122,14 +122,14 @@ test "public, bearer and signed AWS operations keep different authentication con
 
 test "Drive media preserves bytes, metadata and the versioned route" {
     let media = prepare_create_files(.{ fields: .Some("id"), media: .Some([255,0,1]) })?
-    assert media.path == "/upload/drive/v3/files?fields=id&uploadType=media"
+    assert media.path == "/upload/drive/v3/files?fields=id&alt=json&uploadType=media"
     assert media.headers[0].value == "application/octet-stream"
     assert media.body == [255,0,1]
     let metadata = prepare_create_files(.{ body: .Some(.{ name: .Some("file.txt") }) })?
-    assert metadata.path == "/drive/v3/files"
+    assert metadata.path == "/drive/v3/files?alt=json"
     assert std.text.from_utf8_lossy(metadata.body) == r#"{"name":"file.txt"}"#
     let req = prepare_create_files(.{ media: .Some([65,66]), media_content_type: .Some("text/plain"), body: .Some(.{ name: .Some("file.txt") }) })?
-    assert req.path == "/upload/drive/v3/files?uploadType=multipart"
+    assert req.path == "/upload/drive/v3/files?alt=json&uploadType=multipart"
     let boundary = req.headers[0].value.strip_prefix("multipart/related; boundary=")?
     assert std.text.from_utf8_lossy(req.body) == "--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{\"name\":\"file.txt\"}\r\n--$boundary\r\nContent-Type: text/plain\r\n\r\nAB\r\n--$boundary--"
     assert (try prepare_create_files(.{ media: .Some([65]), media_content_type: .Some("text/plain\r\nBad: value") })) is .Err(.InvalidRequest)

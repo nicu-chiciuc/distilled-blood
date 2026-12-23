@@ -86,9 +86,26 @@ test("Google reserved expansion and body payload preserve their wire roles", () 
   m.provider = "google";
   const result = render([{ model: m }]);
   expect(result.source).toContain('"/v1/{+name}:update"');
-  expect(result.source).toContain('replace("%2F", "/")');
+  expect(result.source).toContain("google_resource(input.r#name)?");
+  expect(result.source).toContain('append_query_param(mut path, "alt", "json")');
   expect(result.source).not.toContain("add_member(");
   expect(result.operations[0].documents).toEqual(["smithy.api#Document"]);
+});
+
+test("Google client helpers preserve the service base, respect explicit alt and omit unknown origins", () => {
+  const m = model({
+    alt: { target: "smithy.api#String", traits: { "smithy.api#httpQuery": "alt" } },
+  });
+  m.provider = "gcp";
+  m.metadata = { baseUrl: "https://storage.googleapis.com/storage/v1/" };
+  const { source } = render([{ model: m }]);
+  expect(source).toContain("pub fn google_widgets(token: str) -> Client");
+  expect(source).toContain('base_url: "https://storage.googleapis.com/storage/v1"');
+  expect(source).toContain(
+    'if input.r#alt is .None { append_query_param(mut path, "alt", "json") }',
+  );
+  m.metadata.baseUrl = "https://storage.googleapis.com.invalid/v1/";
+  expect(render([{ model: m }]).source).not.toContain("pub fn google_widgets(");
 });
 
 test("large packages split between operations without losing nested model fields", () => {

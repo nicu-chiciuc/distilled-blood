@@ -101,6 +101,17 @@ export function emit(
     ...(special ? [special.code, ""] : []),
     errors.error,
     "",
+    "/// " +
+      model.provider +
+      " " +
+      model.resource +
+      "." +
+      op.name +
+      " (" +
+      op.method +
+      " " +
+      op.uri +
+      ")",
     "pub fn r#" +
       fn +
       (req?.endpoint

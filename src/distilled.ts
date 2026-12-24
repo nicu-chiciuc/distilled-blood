@@ -1,6 +1,14 @@
 // The Distilled source this repository is checked against.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 export const revision = "ebc61927b9e227464cc09bad4ed161171bae63ed";
@@ -53,12 +61,19 @@ function link(name: string) {
   if (!existsSync(join(scope, name))) symlinkSync(join(root, "packages", name), join(scope, name));
 }
 
-/** Check out some of Distilled's packages, tests included, exactly as published. */
+/**
+ * Check out some of Distilled's packages, tests included, exactly as published, and the ones
+ * they need.
+ */
 export function checkout(packages: readonly string[]) {
-  for (const name of packages) {
+  const names = new Set(packages);
+  for (const name of names) {
     const at = "packages/" + name;
     extract(revision, remote, [at + "/src", at + "/test", at + "/package.json"], root);
     link(name);
+    const { dependencies = {} } = JSON.parse(readFileSync(join(root, at, "package.json"), "utf8"));
+    for (const needed of Object.keys(dependencies))
+      if (needed.startsWith("@distilled.cloud/")) names.add(needed.split("/")[1]!);
   }
   return root;
 }

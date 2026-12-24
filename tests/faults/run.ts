@@ -68,13 +68,13 @@ function copy(n: number) {
 }
 
 /** Whether the command succeeds, or that it had to be stopped. */
-function succeeds(at: string, [, command, args]: Check, show = false) {
+function succeeds(at: string, [, command, args]: Check, sound = false) {
   return new Promise<boolean | "stopped">((done) => {
     const env = { ...process.env, BUILT: join(at, "built"), AGAIN: "1" };
     const child = spawn(command, args, {
       cwd: at,
       env,
-      stdio: show ? "inherit" : "ignore",
+      stdio: sound ? "inherit" : "ignore",
       detached: true,
     });
     const kill = () => {
@@ -90,8 +90,9 @@ function succeeds(at: string, [, command, args]: Check, show = false) {
       group.stdout.on("data", (chunk) => (sizes += chunk));
       group.on("close", () => {
         const kilobytes = sizes.split("\n").reduce((sum, size) => sum + Number(size), 0);
-        // A fault can make a loop endless, or make it fill the memory.
-        if (kilobytes < 8e6 && Date.now() - started < 120_000) return;
+        // A fault can make a loop endless, or make it fill the memory. Without one, everything
+        // is built for the first time, which takes a small machine long.
+        if (kilobytes < 8e6 && Date.now() - started < (sound ? 1_200_000 : 180_000)) return;
         stopped = true;
         kill();
       });

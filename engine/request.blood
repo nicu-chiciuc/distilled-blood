@@ -3,6 +3,7 @@ namespace distilled
 pub struct Request {
     pub method: str,
     pub url: str,
+    /// The last of a name counts.
     pub headers: Vec<Header>,
     pub body: Option<Body> = .None,
 }
@@ -42,7 +43,7 @@ pub fn request(op: Operation, input: std.json.Value) -> Request needs { Provider
                 let text = if m.style == .Json { ascii(std.json.encode(translate(op, m.of, value, .Out, names))) } else { plain_text(value) }
                 let sent = Provider.member_header(m.name, text)?
                 if m.name == "content-type" { media_type = .Some(sent.clone()) }
-                set_header(mut headers, m.name, move sent)
+                headers.push(Header { name: m.name.clone(), value: move sent })
             },
             .Query => write_query(mut query, op, m, value, names),
             .DeepQuery => {
@@ -63,7 +64,7 @@ pub fn request(op: Operation, input: std.json.Value) -> Request needs { Provider
             body.set(wire, open(op, values[i], .Out, names))
         }
     }
-    if header(headers, "accept") is .None { set_header(mut headers, "accept", http.accept.clone() ?? accepts(op)) }
+    if header(headers, "accept") is .None { headers.push(Header { name: "accept", value: http.accept.clone() ?? accepts(op) }) }
     let url = "$base$uri"
     if !query.is_empty() { url.push("?"); url.push(query) }
     let sends = http.method != "GET" && http.method != "HEAD"
@@ -91,13 +92,6 @@ priv fn accepts(op: Operation) -> str {
 priv fn json_body(value: std.json.Value, media_type: Option<str>) -> Body {
     let own = media_type.clone()
     Body { media_type: own ?? "application/json", bytes: std.bytes.of_str(std.json.encode(value)) }
-}
-
-pub fn set_header(mut headers: Vec<Header>, name: str, move value: str) {
-    for i in 0..headers.len() {
-        if std.text.eq_ignore_ascii_case(headers[i].name, name) { headers[i].value = move value; return }
-    }
-    headers.push(Header { name: name.clone(), value: move value })
 }
 
 /// A label that is empty or a dot segment would address a different resource.

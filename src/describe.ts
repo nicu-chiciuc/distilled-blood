@@ -97,6 +97,9 @@ export function describe(d: Distilled, op: Source): Described {
   function dictionary(names: Names) {
     let at = known.get(names);
     if (at === undefined) {
+      const wires = Object.values(names).flat();
+      if (new Set(wires).size < wires.length)
+        throw new Undescribed("two names for one key of the API's");
       at = dictionaries.length;
       known.set(names, at);
       dictionaries.push({

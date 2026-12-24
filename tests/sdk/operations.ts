@@ -102,7 +102,7 @@ function secrets(value: unknown, at = ""): string[] {
 }
 
 // Which headers a redirect may carry to another origin. No operation has all of them.
-const S = await import(join(core, "schema.ts"));
+const S = await import(join(core, "schema-lite.ts"));
 const T = await import(join(core, "trait.ts"));
 const errors = await import(join(core, "errors.ts"));
 const { CROSS_ORIGIN_HEADERS } = await import(join(core, "send.ts"));
@@ -134,6 +134,18 @@ const unsaid = (method: string) =>
     output: S.Struct({}),
     protocol,
   }));
+// Alternatives that no SDK has yet: a list with names of its own, and one with a default.
+const list = S.Array(S.Struct({ twoWords: S.String.pipe(T.Body("two_words")) }));
+const filled = S.Struct({ kind: S.String.pipe(S.withDecodingDefaultKey("plain")) });
+const alternatives = S.Struct({
+  text: S.Union([S.String, list]),
+  thing: S.Union([filled, S.Struct({ other: S.String })]),
+});
+const either = API.make(() => ({
+  input: alternatives.pipe(T.Http({ method: "POST", uri: "/either" })),
+  output: alternatives,
+  protocol,
+}));
 const describes = await describer(checkout(["core"]));
 const made = {
   getHeaders: everyHeader("GET"),
@@ -141,6 +153,7 @@ const made = {
   getNothing: unsaid("GET"),
   headNothing: unsaid("HEAD"),
   patient,
+  either,
 };
 for (const [name, call] of Object.entries(made))
   operations.push({ file: "tests", name, call, describe: () => describes(name, call) });

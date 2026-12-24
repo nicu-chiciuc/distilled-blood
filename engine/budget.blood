@@ -1,0 +1,56 @@
+namespace distilled
+
+/// What keeps retries from piling onto a service that is already failing. Every host has
+/// tokens, a retry costs some, and a success earns one. A host with too few isn't retried.
+pub shareable service Budget {
+    /// Take the cost of a retry, or nothing when the host can't pay for it.
+    fn withdraw(host: str, throttled: bool) -> Option<u64>;
+    /// Give a retry's cost back, because it succeeded.
+    fn refund(host: str, cost: u64);
+    /// A response from the host was a success.
+    fn earn(host: str);
+}
+
+/// Distilled's budget. A host starts with 100 tokens and holds up to 500. A retry costs 14,
+/// or 5 when the host only asked to slow down. Provide it once, around every SDK's calls.
+pub layer Budget.PerHost: Budget {
+    let spent: std.sync.Mutex<Map<str, u64>> = std.sync.Mutex.new(Map.new())
+
+    fn withdraw(host: str, throttled: bool) -> Option<u64> {
+        let cost = if throttled { 5u64 } else { 14u64 }
+        spent.with { mut tokens =>
+            let left = tokens.get(host) ?? 100
+            if left < cost { return .None }
+            tokens.insert(host.clone(), left - cost)
+            .Some(cost)
+        }
+    }
+    // The success itself has already earned one.
+    fn refund(host: str, cost: u64) { change(spent, host, cost - 1) }
+    fn earn(host: str) { change(spent, host, 1) }
+}
+
+/// Every retry is allowed.
+pub layer Budget.Unlimited: Budget {
+    fn withdraw(_host: str, _throttled: bool) -> Option<u64> { .Some(0) }
+    fn refund(_host: str, _cost: u64) {}
+    fn earn(_host: str) {}
+}
+
+priv fn change(spent: view std.sync.Mutex<Map<str, u64>>, host: str, more: u64) {
+    spent.with { mut tokens => { tokens.insert(host.clone(), std.num.min((tokens.get(host) ?? 100) + more, 500)) } }
+}
+
+/// The host of a URL, without its port.
+pub fn host_of(url: str) -> str {
+    let from = (url.find("://") ?? return "") + 3
+    let rest: str = url[from..].clone()
+    let end = rest.len()
+    for (at, c) in rest.char_indices() { if c == '/' || c == '?' || c == '#' { end = at; break } }
+    let authority: str = rest[..end].clone()
+    let user: Option<u64> = try authority.rfind("@")
+    if user is .Some(at) { authority = authority[at + 1..].clone() }
+    if authority.ends_with("]") { return authority }
+    let port: Option<u64> = try authority.rfind(":")
+    if port is .Some(at) { authority[..at].clone() } else { authority }
+}

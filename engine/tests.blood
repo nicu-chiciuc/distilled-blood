@@ -1,0 +1,177 @@
+// What Distilled's tests can't reach, because it exists only on the typed side.
+namespace distilled
+
+@derive(std.Json)
+struct Patch {
+    id: str,
+    @std.Json(omit_empty: true)
+    note: Option<Option<str>> = .None,
+    @std.Json(omit_empty: true)
+    count: Option<f64> = .None,
+}
+
+@derive(std.Json)
+struct Echo { body: str }
+
+@derive(std.Json)
+@std.Json(tag: "_tag")
+enum Never { Nothing { message: str } }
+
+layer Here: Provider {
+    fn base_url(_target: Target) -> str { "https://api.test" }
+    fn headers() -> Vec<Header> { [] }
+}
+
+/// Answers with the body it was sent.
+layer Mirror: Transport {
+    fn send(request: Request) -> Response {
+        let sent = if request.body is .Some(b) { std.text.from_utf8_lossy(b.bytes) } else { "" }
+        let out = Object {}
+        out.set("body", string(move sent))
+        Response { status: 200, headers: [], text: std.json.encode(out.done()) }
+    }
+}
+
+const PATCH: Operation = described("{\"name\":\"patch\",\"http\":{\"method\":\"PATCH\",\"uri\":\"/things/{id}\"},\"input\":0,\"output\":1,\"types\":[{\"kind\":\"Struct\",\"members\":[{\"key\":\"id\",\"wire\":\"id\",\"of\":2,\"at\":\"Label\",\"name\":\"id\"},{\"key\":\"note\",\"wire\":\"note\",\"of\":3,\"optional\":true},{\"key\":\"count\",\"wire\":\"count\",\"of\":4,\"optional\":true}]},{\"kind\":\"Struct\",\"members\":[{\"key\":\"body\",\"wire\":\"body\",\"of\":2}]},{\"kind\":\"Text\"},{\"kind\":\"Text\",\"nullable\":true},{\"kind\":\"Number\"}]}")
+
+fn sent(input: Patch) -> str needs { Calls } fails { Never, CallError } {
+    provide { Here } { (call<Patch, Echo, Never>(PATCH, input)?)?.body.clone() }
+}
+
+test "a member can be left out, cleared or set" {
+    provide { Mirror, Budget.Unlimited, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
+        assert sent(Patch { id: "1" })? == "{}"
+        assert sent(Patch { id: "1", note: .Some(.None) })? == "{\"note\":null}"
+        assert sent(Patch { id: "1", note: .Some(.Some("x")) })? == "{\"note\":\"x\"}"
+    }
+}
+
+test "a whole number has no decimal point" {
+    provide { Mirror, Budget.Unlimited, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
+        assert sent(Patch { id: "1", count: .Some(3.0) })? == "{\"count\":3}"
+        assert sent(Patch { id: "1", count: .Some(2.5) })? == "{\"count\":2.5}"
+    }
+}
+
+@derive(std.Json)
+struct Counted { count: i64 }
+
+layer Says(move text: str): Transport {
+    fn send(_request: Request) -> Response { Response { status: 200, headers: [], text: text.clone() } }
+}
+
+const COUNT: Operation = described("{\"name\":\"count\",\"http\":{\"method\":\"GET\",\"uri\":\"/count\"},\"input\":0,\"output\":1,\"types\":[{\"kind\":\"Struct\"},{\"kind\":\"Struct\",\"members\":[{\"key\":\"count\",\"wire\":\"count\",\"of\":2}]},{\"kind\":\"Number\"}]}")
+
+@derive(std.Json)
+struct Nothing {}
+
+fn counted(text: str) -> str {
+    provide { Here, Says(text.clone()), Budget.Unlimited, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
+        try { "${((call<Nothing, Counted, Never>(COUNT, Nothing {})?)?).count}" } catch {
+            CallError.Failure(f) => f.message.clone(),
+            _ => "something else",
+        }
+    }
+}
+
+test "a whole number is read however the server writes it" {
+    assert counted("{\"count\":3}") == "3"
+    assert counted("{\"count\":3.0}") == "3"
+    assert counted("{\"count\":1e3}") == "1000"
+    // One more than a decimal can hold exactly.
+    assert counted("{\"count\":9007199254740993}") == "9007199254740993"
+}
+
+test "a fraction where a whole number belongs names the field" {
+    assert counted("{\"count\":1.5}") == "The response does not match its type: expected i64 at count"
+}
+
+test "a host pays for its own retries until it can't" {
+    provide { Budget.PerHost } {
+        for _ in 0..7 { assert Budget.withdraw("a", false) == .Some(14) }
+        assert Budget.withdraw("a", false) is .None
+        assert Budget.withdraw("b", true) == .Some(5)
+        Budget.refund("a", 14)
+        assert Budget.withdraw("a", false) == .Some(14)
+    }
+}
+
+test "the host of a URL" {
+    assert host_of("https://user:pw@api.test:8080/a?b=c@d") == "api.test"
+    assert host_of("http://[::1]:80/") == "[::1]"
+    assert host_of("nothing") == ""
+}
+
+/// Fails the first time and answers after that.
+layer Stumbles(status: u64): Transport {
+    let calls: std.sync.Mutex<u64> = std.sync.Mutex.new(0)
+    fn send(_request: Request) -> Response {
+        let nth = calls.with { mut n => { n += 1; n } }
+        if nth == 1 { Response { status, headers: [], text: "{}" } }
+        else { Response { status: 200, headers: [], text: "{\"count\":1}" } }
+    }
+}
+
+const FRAGILE: Operation = described("{\"name\":\"fragile\",\"http\":{\"method\":\"GET\",\"uri\":\"/count\"},\"input\":0,\"output\":1,\"errors\":[{\"tag\":\"Busy\",\"retry\":\"Transient\",\"matchers\":[{\"status\":409,\"body\":[],\"headers\":[]}],\"statuses\":[],\"fields\":[]},{\"tag\":\"Gone\",\"retry\":\"Never\",\"matchers\":[{\"status\":404,\"body\":[],\"headers\":[]}],\"statuses\":[],\"fields\":[]}],\"types\":[{\"kind\":\"Struct\"},{\"kind\":\"Struct\",\"members\":[{\"key\":\"count\",\"wire\":\"count\",\"of\":2}]},{\"kind\":\"Number\"}]}")
+
+/// Whether a call is sent again after failing once with this status.
+fn again(status: u64) -> bool {
+    provide { Here, Stumbles(status), Budget.Unlimited, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
+        let reply: Option<Result<Counted, Never>> = try call<Nothing, Counted, Never>(FRAGILE, Nothing {})
+        reply is .Some(.Ok(_))
+    }
+}
+
+test "an error is retried only when its type says so" {
+    assert again(409)
+    assert !again(404)
+    // Distilled marks its InternalServerError as retryable. A status no error explains isn't.
+    assert again(500)
+    assert !again(400)
+}
+
+/// Fails the first time, then answers with the key each attempt carried.
+layer Keys: Transport {
+    let seen: std.sync.Mutex<str> = std.sync.Mutex.new("")
+    fn send(request: Request) -> Response {
+        let key = header(request.headers, "Idempotency-Key") ?? "none"
+        let both = seen.with { mut s => { s.push(key); s.push(" "); s.clone() } }
+        let out = Object {}
+        out.set("body", string(both.trim().clone()))
+        Response { status: if both.split(" ").len() == 2 { 500 } else { 200 }, headers: [], text: std.json.encode(out.done()) }
+    }
+}
+
+/// Never gives the same bytes twice, so a second key would differ from the first.
+layer Rolling: std.sys.Random {
+    let calls: std.sync.Mutex<u64> = std.sync.Mutex.new(0)
+    fn bytes(n: u64) -> Vec<u8> {
+        let nth = calls.with { mut c => { c += 1; c } }
+        let out: Vec<u8> = []
+        for _ in 0..n { out.push((nth % 256).to_u8()) }
+        out
+    }
+}
+
+@derive(std.Json)
+struct Keyed {
+    @std.Json(omit_empty: true)
+    key: Option<str> = .None,
+}
+
+const KEYED: Operation = described("{\"name\":\"keyed\",\"http\":{\"method\":\"POST\",\"uri\":\"/things\"},\"input\":0,\"output\":1,\"types\":[{\"kind\":\"Struct\",\"members\":[{\"key\":\"key\",\"wire\":\"key\",\"of\":2,\"optional\":true,\"at\":\"Header\",\"name\":\"Idempotency-Key\",\"token\":\"V4\"}]},{\"kind\":\"Struct\",\"members\":[{\"key\":\"body\",\"wire\":\"body\",\"of\":2}]},{\"kind\":\"Text\"}]}")
+
+fn keys(input: Keyed) -> str needs { Calls } fails { Never, CallError } {
+    provide { Here } { (call<Keyed, Echo, Never>(KEYED, input)?)?.body.clone() }
+}
+
+test "every attempt carries the same idempotency key" {
+    provide { Keys, Budget.Unlimited, std.sys.Clock.Fixed, Rolling } {
+        let sent = keys(Keyed {})?
+        let first: str = sent[..36].clone()
+        assert sent == "${first} ${first}"
+    }
+    provide { Keys, Budget.Unlimited, std.sys.Clock.Fixed, Rolling } {
+        assert keys(Keyed { key: .Some("mine") })? == "mine mine"
+    }
+}

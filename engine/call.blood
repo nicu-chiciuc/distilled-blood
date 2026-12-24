@@ -1,0 +1,191 @@
+namespace distilled
+
+/// Sends one request and returns whatever the server answers, failed statuses included.
+pub service Transport { fn send(request: Request) -> Response from {} fails { Unsent }; }
+
+/// No response came back. `again` says whether the same request can be sent once more.
+pub struct Unsent { pub reason: str, pub again: bool = true }
+
+/// Why a call failed, when it isn't one of the errors the operation declares.
+pub enum CallError {
+    /// The provider refused the call before a request was sent.
+    Refused { reason: str },
+    /// The input can't be sent as it is.
+    InvalidInput { member: str, message: str },
+    Unsent(Unsent),
+    /// A response that no declared error explains, or one that doesn't match its type.
+    Failure(Failure),
+}
+
+/// How long a call keeps trying: Distilled's default policy.
+@derive(std.Json)
+pub struct Retries {
+    /// Attempts after the first. Without a limit a call tries until it succeeds.
+    pub max: Option<u64> = .Some(2),
+    pub base_ms: u64 = 50,
+    /// Where the wait starts for a throttled call, `base_ms` when it isn't set.
+    pub throttling_base_ms: Option<u64> = .Some(1000),
+    pub factor: u64 = 2,
+    pub cap_ms: u64 = 20000,
+    /// Wait a random part of the delay. Otherwise wait all of it and up to `jitter_ms` more.
+    pub full_jitter: bool = true,
+    pub jitter_ms: u64 = 0,
+    /// Lengthen the wait when the server asks for it.
+    pub server_hint: bool = true,
+    /// Spend from the host's budget.
+    pub budgeted: bool = true,
+    /// Wait even when the budget is empty, so that a loop around the call can't spin.
+    pub long_poll: bool = false,
+}
+
+/// What every call needs, whichever SDK it belongs to.
+pub bundle Calls = { Transport, Budget, std.sys.Clock, std.sys.Random }
+
+/// Call an operation. A failure it declares comes back as `E`, by name and with its fields.
+pub fn call<I: std.Json, O: std.Json, E: std.Json>(op: Operation, input: I) -> Result<O, E>
+    needs { Provider, Calls } fails { CallError } {
+    let given = whole_numbers(std.json.Value.parse(std.json.encode(input)) ?? .Null)
+    let reply = try { run(op, given)? } catch {
+        CallError.Failure(f) => {
+            let has_name = !f.tag.is_empty()
+            let known: Option<E> = if has_name { try std.json.decode<E>(named(f)) } else { .None }
+            if known is .Some(e) { return .Err(move e) }
+            fail CallError.Failure(move f)
+        },
+        other => fail other,
+    }
+    match (try std.json.decode<O>(std.json.encode(whole_numbers(reply.value)))) {
+        .Ok(output) => .Ok(move output),
+        .Err(e) => fail CallError.Failure(Failure {
+            cause: .Mismatch, status: 200, message: "The response does not match its type: expected ${e.expected} at ${e.field ?? "the top"}",
+            mismatch: .Some(Mismatch { path: [e.field ?? ""], expected: e.expected.clone(), found: .None }),
+        }),
+    }
+}
+
+/// A declared failure as the JSON its error type reads: its name beside its fields.
+priv fn named(f: Failure) -> str {
+    let out = Object {}
+    if f.fields is .Object { keys, values } { for i in 0..keys.len() { out.set(keys[i], values[i].clone()) } }
+    out.set("message", string(f.message.clone()))
+    out.set("_tag", string(f.tag.clone()))
+    std.json.encode(out.done())
+}
+
+/// Send the request until it succeeds, fails for good, or runs out of attempts.
+pub fn run(op: Operation, input: std.json.Value, check: Check = .None) -> Reply
+    needs { Provider, Calls } fails { CallError } {
+    let given = with_tokens(op, input)?
+    let retries = Provider.retries() ?? tuned(op)
+    let tried = 0u64
+    let paid: Option<u64> = .None
+    loop {
+        let bounded: Option<u64> = .None
+        let host = ""
+        let error = try {
+            let reply = attempt(op, given, check, mut bounded, mut host)?
+            if paid is .Some(cost) { Budget.refund(host, cost) }
+            return reply
+        } catch { e => move e }
+        let again = Provider.retry(error, marked(op, error))
+        if again == .Never || (retries.max is .Some(most) && tried >= most) { fail move error }
+        let asked: Option<u64> = if error is .Failure(f) { f.retry_after_ms } else { .None }
+        let .Some(ms) = wait(retries, Provider.hint_cap_ms(), again, tried, fraction(), if retries.server_hint { bounded } else { .None }, if retries.server_hint { asked } else { .None }) else { fail move error }
+        if retries.budgeted {
+            paid = Budget.withdraw(host, again == .Throttling)
+            if paid is .None {
+                if retries.long_poll { std.sys.Clock.sleep(std.time.millis(ms.to_i64())) }
+                fail move error
+            }
+        }
+        std.sys.Clock.sleep(std.time.millis(ms.to_i64()))
+        tried += 1
+    }
+}
+
+/// The default policy with the operation's own numbers.
+priv fn tuned(op: Operation) -> Retries {
+    let r = Retries {}
+    let .Some(t) = op.retries else { return r }
+    Retries {
+        max: if t.max is .Some(_) { t.max } else { r.max }, base_ms: t.base_ms ?? r.base_ms,
+        throttling_base_ms: if t.throttling_base_ms is .Some(_) { t.throttling_base_ms } else { r.throttling_base_ms },
+        factor: t.factor ?? r.factor, cap_ms: t.cap_ms ?? r.cap_ms, long_poll: t.long_poll ?? r.long_poll,
+    }
+}
+
+priv fn attempt(op: Operation, input: std.json.Value, check: Check, mut bounded: Option<u64>, mut host: str) -> Reply
+    needs { Provider, Transport, Budget, std.sys.Clock } fails { CallError } {
+    try {
+        let ready = request(op, input)?
+        host = host_of(ready.url)
+        let response = Transport.send(ready)?
+        if response.status >= 300 { bounded = bounded_hint(response.headers) } else { Budget.earn(host) }
+        read(op, response, check)?
+    } catch {
+        Refused { reason } => fail CallError.Refused { reason: move reason },
+        InvalidInput { member, message } => fail CallError.InvalidInput { member: move member, message: move message },
+        Unsent { reason, again } => fail CallError.Unsent(Unsent { reason: move reason, again }),
+        f => fail CallError.Failure(move f),
+    }
+}
+
+/// Only an error marked as worth retrying is retried. A status alone never is.
+priv fn marked(op: Operation, error: CallError) -> Retry {
+    match error {
+        .Unsent(u) => if u.again { .Transient } else { .Never },
+        .Failure(f) => match f.cause {
+            .Declared { class } => op.errors[class].retry,
+            .Status { class } => op.errors[class].retry,
+            .Server => .Transient,
+            _ => .Never,
+        },
+        _ => .Never,
+    }
+}
+
+/// The wait before the next attempt, in milliseconds, or none when the server asks for
+/// longer than the cap. `random` is in [0, 1). A bounded hint moves the wait by at most
+/// five seconds. `Retry-After` is the least the call waits.
+pub fn wait(r: Retries, hint_cap_ms: u64, kind: Retry, tried: u64, random: f64, bounded: Option<u64>, asked: Option<u64>) -> Option<u64> {
+    let most = if kind == .Throttling { r.throttling_base_ms ?? r.base_ms } else { r.base_ms }
+    for _ in 0..tried { most = std.num.min(most * r.factor, r.cap_ms) }
+    let full = std.num.min(most, r.cap_ms).to_f64()
+    let own = if r.full_jitter { (random * full).to_u64() } else { (full + random * r.jitter_ms.to_f64()).to_u64() }
+    if bounded is .Some(ms) { return .Some(std.num.min(std.num.max(ms, own), own + 5000)) }
+    let .Some(ms) = asked else { return .Some(own) }
+    if ms > hint_cap_ms { .None } else { .Some(std.num.max(ms, own)) }
+}
+
+/// `x-amz-retry-after` or `x-distilled-retry-after` in milliseconds, the longer of the two.
+priv fn bounded_hint(headers: Vec<Header>) -> Option<u64> {
+    let found: Option<u64> = .None
+    for name in ["x-amz-retry-after", "x-distilled-retry-after"] {
+        let .Some(raw) = header(headers, name) else { continue }
+        let ms: Option<u64> = try std.num.parse_u64(raw.trim())
+        if ms is .Some(n) { found = .Some(std.num.max(n, found ?? 0)) }
+    }
+    found
+}
+
+priv fn fraction() -> f64 needs { std.sys.Random } {
+    let bytes: Vec<u8> = std.sys.Random.bytes(4) ?? [128u8, 0u8, 0u8, 0u8]
+    let n = 0u64
+    for b in bytes { n = n * 256 + b.to_u64() }
+    n.to_f64() / 4294967296.0
+}
+
+/// Fill in the idempotency keys the caller left out, once for all attempts.
+priv fn with_tokens(op: Operation, input: std.json.Value) -> std.json.Value needs { std.sys.Clock, std.sys.Random } fails { CallError } {
+    let .Object { keys, values } = input else { return input.clone() }
+    let out = Object {}
+    for i in 0..keys.len() { out.set(keys[i], values[i].clone()) }
+    for m in op.types[op.input].members {
+        let .Some(version) = m.token else { continue }
+        if input.get_view(m.key) is .Some(_) { continue }
+        let made: Option<std.Uuid> = try { if version == .V7 { std.Uuid.v7()? } else { std.Uuid.v4()? } }
+        let .Some(id) = made else { fail CallError.Refused { reason: "no random bytes for an idempotency key" } }
+        out.set(m.key, string(id.text()))
+    }
+    out.done()
+}

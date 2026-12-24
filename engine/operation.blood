@@ -1,0 +1,166 @@
+namespace distilled
+
+/// One operation as Distilled declares it. This is data: everything that acts on
+/// it lives in this package once, for every operation of every SDK.
+@derive(std.Json)
+pub struct Operation {
+    pub name: str,
+    pub http: Http,
+    /// Positions in `types` of the request and the response.
+    pub input: u64,
+    pub output: u64,
+    /// What a failed response can turn into, in the order Distilled tries them.
+    pub errors: Vec<ErrorClass> = [],
+    pub types: Vec<Type>,
+    pub dictionaries: Vec<Dictionary> = [],
+    /// Numbers that replace the default retry policy's for this operation.
+    pub retries: Option<Tuning> = .None,
+}
+
+@derive(std.Json)
+pub struct Tuning {
+    pub max: Option<u64> = .None,
+    pub base_ms: Option<u64> = .None,
+    pub throttling_base_ms: Option<u64> = .None,
+    pub cap_ms: Option<u64> = .None,
+    pub factor: Option<u64> = .None,
+    pub long_poll: Option<bool> = .None,
+}
+
+@derive(std.Json)
+pub struct Http {
+    pub method: str,
+    pub uri: str,
+    pub content_type: Option<str> = .None,
+    pub body_media_type: Option<str> = .None,
+    pub accept: Option<str> = .None,
+    pub server: Option<str> = .None,
+}
+
+/// An operation from its JSON. An SDK keeps the result in a constant, so this runs while the
+/// SDK compiles, and data that can't be read stops the build.
+pub fn described(json: str) -> Operation {
+    let op: Option<Operation> = try std.json.decode<Operation>(json)
+    assert op is .Some(_)
+    op ?? Operation { name: "", http: Http { method: "", uri: "" }, input: 0, output: 0, types: [] }
+}
+
+/// A schema node. Types refer to each other by position, so a type can contain itself.
+@derive(std.Json)
+pub struct Type {
+    pub kind: Kind,
+    /// Struct members.
+    pub members: Vec<Member> = [],
+    /// The element of a list, or the value of a map's unnamed keys.
+    pub item: Option<u64> = .None,
+    /// The alternatives of a union.
+    pub arms: Vec<u64> = [],
+    /// Key names for data the schema leaves open. A position in `dictionaries`.
+    pub dictionary: Option<u64> = .None,
+    pub cases: Option<Cases> = .None,
+    pub sensitive: bool = false,
+    pub nullable: bool = false,
+    /// The only values allowed, for a literal.
+    pub one_of: Vec<std.json.Value> = [],
+    /// The value of a member the response left out.
+    pub default: Option<std.json.Value> = .None,
+    /// The body is the whole output, not an object of members.
+    pub bare: bool = false,
+    /// The body is bytes, never read as text.
+    pub bytes: bool = false,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub enum Kind { Unknown, Text, Number, Boolean, Null, Struct, List, Union, Other }
+
+@derive(std.Json)
+pub struct Member {
+    /// The name an SDK's caller uses.
+    pub key: str,
+    /// The name in the JSON body.
+    pub wire: str,
+    pub of: u64,
+    pub optional: bool = false,
+    /// Where the value goes in a request, or comes from in a response, and its name there.
+    pub at: Place = .Body,
+    pub name: str = "",
+    pub style: Style = .Plain,
+    /// A `{name+}` label keeps its slashes.
+    pub greedy: bool = false,
+    /// Characters a path label sends unescaped.
+    pub preserve: str = "",
+    /// Numbers and booleans travel as strings.
+    pub stringly: bool = false,
+    /// The value is raw bytes or text, never JSON.
+    pub binary: bool = false,
+    /// An idempotency key: a call without one gets a new UUID, the same on every attempt.
+    pub token: Option<Uuid> = .None,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub enum Uuid { V4, V7 }
+
+@derive(std.Json, std.Eq, Copy)
+pub enum Place { Body, WholeBody, File, Label, Header, Query, DeepQuery }
+
+/// How a structured value is written into a query or a header.
+@derive(std.Json, std.Eq, Copy)
+pub enum Style { Plain, Comma, Brackets, Spread, Json }
+
+@derive(std.Json)
+pub struct Dictionary { pub entries: Vec<Entry> }
+
+@derive(std.Json)
+pub struct Entry { pub key: str, pub wire: Vec<str> }
+
+/// The alternatives of a union told apart by the keys that are present, or by a tag.
+@derive(std.Json)
+pub struct Cases {
+    pub keys: Vec<Vec<str>>,
+    pub tag: Option<str> = .None,
+    pub tags: Vec<str> = [],
+    /// For each case, the members with their own dictionary.
+    pub own: Vec<Vec<Own>> = [],
+}
+
+@derive(std.Json)
+pub struct Own { pub key: str, pub dictionary: u64 }
+
+/// A typed error and what selects it.
+@derive(std.Json)
+pub struct ErrorClass {
+    pub tag: str,
+    pub matchers: Vec<Matcher> = [],
+    /// Statuses this class stands for on its own, without a matcher.
+    pub statuses: Vec<u64> = [],
+    /// Fields read from the response body.
+    pub fields: Vec<str> = [],
+    /// The type of its `body` field, when it declares one.
+    pub body: Option<u64> = .None,
+    pub retry: Retry = .Never,
+}
+
+/// Whether the same call can succeed later. Throttling asks for a longer wait.
+@derive(std.Json, std.Eq, Copy)
+pub enum Retry { Never, Transient, Throttling }
+
+@derive(std.Json)
+pub struct Matcher {
+    pub code: Option<i64> = .None,
+    pub status: Option<u64> = .None,
+    pub message: Option<Text> = .None,
+    /// JSON pointers into the body.
+    pub body: Vec<At> = [],
+    pub headers: Vec<At> = [],
+}
+
+@derive(std.Json)
+pub struct Text { pub equals: Option<str> = .None, pub includes: Option<str> = .None }
+
+@derive(std.Json)
+pub struct At {
+    pub at: str,
+    pub text: Option<Text> = .None,
+    /// Any other expected JSON value.
+    pub value: std.json.Value = .Null,
+}

@@ -1,0 +1,266 @@
+namespace distilled
+
+pub struct Response { pub status: u64, pub headers: Vec<Header>, pub text: str }
+
+pub struct Reply {
+    pub value: std.json.Value,
+    /// Where the values marked sensitive are, as JSON pointers. Keep them out of logs.
+    pub secrets: Vec<str>,
+}
+
+/// How a failed call is known. The engine never invents a class: `Declared` and `Status`
+/// are the operation's own, by position.
+@derive(std.Eq, Copy)
+pub enum Cause { Provider, Declared { class: u64 }, Status { class: u64 }, Server, Unknown, Mismatch }
+
+pub struct Failure {
+    pub cause: Cause,
+    /// The error's name, or an empty string when nothing declares it.
+    pub tag: str = "",
+    pub status: u64,
+    pub code: Option<std.json.Value> = .None,
+    pub message: str,
+    /// The parsed body, or its text when it isn't JSON. Withheld when it could hold a secret.
+    pub body: Option<std.json.Value> = .None,
+    pub headers: Vec<Header> = [],
+    /// Fields the error declares, read from the body.
+    pub fields: std.json.Value = .Null,
+    pub retry_after_ms: Option<u64> = .None,
+    /// For `Mismatch`, what the response should have been.
+    pub mismatch: Option<Mismatch> = .None,
+}
+
+/// How closely a successful response must follow its type.
+@derive(std.Eq, Copy)
+pub enum Check { None, Declared, Exact }
+
+/// Read the operation's response: its output, or the failure it stands for.
+pub fn read(op: Operation, response: Response, check: Check = .None) -> Reply needs { Provider, std.sys.Clock } fails { Refused, Failure } {
+    let trimmed = response.text.trim().clone()
+    let json: Option<std.json.Value> = .None
+    let not_json = false
+    if !trimmed.is_empty() {
+        match (try std.json.Value.parse(response.text)) {
+            .Ok(v) => json = .Some(move v),
+            .Err(_) => not_json = true,
+        }
+    }
+    let body = if not_json { Option.Some(string(response.text.clone())) } else { json.clone() }
+    if response.status >= 400 { fail failure(op, response, move body, not_json, trimmed)? }
+
+    let output = op.types[op.output]
+    let empty = Object {}
+    let received = body.clone() ?? if output.kind == .Text { string("") } else { empty.done() }
+    received = Provider.received(received)?
+    let value = translate(op, op.output, received, .Back)
+    for m in output.members {
+        if m.at == .WholeBody { let o = Object {}; o.set(m.key, translate(op, m.of, received, .Back)); value = o.done() }
+    }
+    value = with_headers(op, output, move value, response.headers)
+    let sensitive = holds_secret(op, op.output, [])
+    if not_json && sensitive { fail mismatched(response, string("[REDACTED]"), .None) }
+    if check != .None && mismatch(op, op.output, value, check == .Exact) is .Some(found) {
+        let shown = if sensitive { Mismatch { path: found.path.clone(), expected: found.expected.clone(), found: .Some(string("[REDACTED]")) } } else { move found }
+        fail mismatched(response, if sensitive { string("[REDACTED]") } else { body ?? .Null }, .Some(move shown))
+    }
+    let secrets: Vec<str> = []
+    if sensitive { find_secrets(op, op.output, value, "", [], mut secrets) }
+    Reply { value: move value, secrets: move secrets }
+}
+
+priv fn mismatched(response: Response, move body: std.json.Value, move found: Option<Mismatch>) -> Failure {
+    Failure {
+        cause: .Mismatch, status: response.status, body: .Some(move body), headers: response.headers.clone(),
+        message: if found is .None { "Invalid JSON response" } else { "The response does not match its type" }, mismatch: move found,
+    }
+}
+
+priv fn with_headers(op: Operation, output: Type, move value: std.json.Value, headers: Vec<Header>) -> std.json.Value {
+    let .Object { keys, values } = value else { return value }
+    let out = Object {}
+    for i in 0..keys.len() { out.set(keys[i], values[i].clone()) }
+    for m in output.members {
+        if m.at != .Header { continue }
+        let .Some(raw) = header(headers, m.name) else { continue }
+        let parsed: Option<std.json.Value> = try std.json.Value.parse(raw.trim())
+        let read: std.json.Value = if m.style == .Json {
+            if parsed is .Some(v) { translate(op, m.of, v, .Back) } else { string(raw.clone()) }
+        } else if op.types[m.of].kind == .Number && parsed is .Some(n) && n.is_number() { n.clone() } else { string(raw.clone()) }
+        out.set(m.key, move read)
+    }
+    out.done()
+}
+
+pub fn header(headers: Vec<Header>, name: str) -> Option<str> {
+    for h in headers { if std.text.eq_ignore_ascii_case(h.name, name) { return .Some(h.value.clone()) } }
+    .None
+}
+
+/// The provider's own reading, then a declared error whose matcher fits, then one that
+/// stands for the status, then a server error, then unknown.
+priv fn failure(op: Operation, response: Response, move body: Option<std.json.Value>, not_json: bool, text: str) -> Failure needs { Provider, std.sys.Clock } fails { Refused } {
+    let status = response.status
+    let envelope = if !not_json && body is .Some(b) { Provider.envelope(b)? } else { Envelope { code: .None, message: .None } }
+    let message = envelope.message.clone() ?? if not_json && !text.is_empty() { text.clone() } else { "HTTP $status" }
+    let found = Failure {
+        cause: .Unknown, status, code: envelope.code.clone(), message: move message,
+        body: move body, headers: response.headers.clone(), retry_after_ms: .None,
+    }
+    if Provider.classify(found)? is .Some(own) {
+        found.cause = .Provider
+        found.fields = own.clone()
+        return found
+    }
+    let numeric: Option<std.json.Value> = .None
+    if envelope.code is .Some(c) && c.is_number() { numeric = .Some(c.clone()) }
+    let best: Option<u64> = .None
+    let most = 0u64
+    for i in 0..op.errors.len() {
+        for m in op.errors[i].matchers {
+            let weight = specificity(m)
+            if (best is .None || weight > most) && fits(m, numeric, found) { best = .Some(i); most = weight }
+        }
+    }
+    if best is .Some(i) {
+        let class = op.errors[i]
+        found.cause = .Declared { class: i }
+        found.tag = class.tag.clone()
+        found.code = move numeric
+        found.fields = declared_fields(class, found, Provider.error_fields_at())
+        if class.body is .Some(type) && found.body is .Some(b) { found.body = .Some(translate(op, type, b, .Back)) }
+        if class.fields.contains("retryAfter") { found.retry_after_ms = retry_hint(response.headers, std.sys.Clock.wall()) }
+        return found
+    }
+    let waits: Vec<u64> = [408, 423, 429, 500, 502, 503, 504]
+    if waits.contains(status) { found.retry_after_ms = retry_hint(response.headers, std.sys.Clock.wall()) }
+    for i in 0..op.errors.len() {
+        if op.errors[i].statuses.contains(status) {
+            found.cause = .Status { class: i }
+            found.tag = op.errors[i].tag.clone()
+            return found
+        }
+    }
+    if status >= 500 { found.cause = .Server; found.tag = "InternalServerError" }
+    found
+}
+
+priv fn specificity(m: Matcher) -> u64 {
+    let n = m.body.len() + m.headers.len()
+    if m.code is .Some(_) { n += 1 }
+    if m.status is .Some(_) { n += 1 }
+    if m.message is .Some(_) { n += 1 }
+    n
+}
+
+priv fn fits(m: Matcher, code: Option<std.json.Value>, failure: Failure) -> bool {
+    if specificity(m) == 0 { return false }
+    if m.code is .Some(want) && !(code is .Some(c) && c.as_f64() == .Some(want.to_f64())) { return false }
+    if m.status is .Some(want) && want != failure.status { return false }
+    if m.message is .Some(want) && !reads(want, failure.message) { return false }
+    for at in m.body {
+        let found: Option<std.json.Value> = if failure.body is .Some(b) { at_pointer(b, at.at) } else { .None }
+        if at.text is .Some(want) {
+            let .Some(value) = found else { return false }
+            let .Some(text) = value.as_str() else { return false }
+            if !reads(want, text) { return false }
+        } else if found is .None || !(found is .Some(v) && v == at.value) { return false }
+    }
+    for at in m.headers {
+        let .Some(value) = header(failure.headers, at.at) else { return false }
+        let .Some(want) = at.text else { return false }
+        if !reads(want, value) { return false }
+    }
+    true
+}
+
+priv fn reads(want: Text, text: str) -> bool {
+    if want.equals is .Some(all) { return all == text }
+    if want.includes is .Some(part) { return text.contains(part) }
+    false
+}
+
+/// A declared field is read from the nested object first, then from the top of the body.
+priv fn declared_fields(class: ErrorClass, failure: Failure, nested_at: Option<str>) -> std.json.Value {
+    let out = Object {}
+    let .Some(body) = failure.body else { return out.done() }
+    let nested: Option<std.json.Value> = if nested_at is .Some(p) { at_pointer(body, p) } else { .None }
+    for key in class.fields {
+        let inner: Option<std.json.Value> = if nested is .Some(n) { try n.get(key) } else { .None }
+        let outer: Option<std.json.Value> = try body.get(key)
+        if inner is .Some(v) { out.set(key, v.clone()) } else if outer is .Some(v) { out.set(key, v.clone()) }
+    }
+    out.done()
+}
+
+/// How long the server asked to wait, in milliseconds: `Retry-After` as seconds or a date,
+/// or an exhausted `RateLimit`.
+pub fn retry_hint(headers: Vec<Header>, now: std.time.Timestamp) -> Option<u64> {
+    if header(headers, "retry-after") is .Some(raw) {
+        let whole: Option<u64> = try std.num.parse_u64(raw.trim())
+        if whole is .Some(seconds) { return .Some(seconds * 1000) }
+        if http_date(raw.trim()) is .Some(at) { return .Some(std.num.max((at.ns - now.ns) / 1000000, 0).to_u64()) }
+    }
+    let .Some(limit) = header(headers, "ratelimit") else { return .None }
+    let remaining: Option<f64> = .None
+    let reset: Option<f64> = .None
+    for piece in limit.replace(";", ",").split(",") {
+        let eq = piece.find("=") ?? continue
+        let name = std.text.ascii_lower_str(piece[..eq].trim())
+        let number: Option<f64> = try std.num.parse_f64(piece[eq + 1..].trim())
+        if name == "r" || name == "remaining" { remaining = number } else if name == "t" || name == "reset" { reset = number }
+    }
+    if remaining != .Some(0.0) { return .None }
+    if reset is .Some(seconds) && seconds >= 0.0 { .Some((seconds * 1000.0).to_u64()) } else { .None }
+}
+
+/// `Sun, 06 Nov 1994 08:49:37 GMT`, the one form of date a server may send today.
+priv fn http_date(text: str) -> Option<std.time.Timestamp> {
+    let parts = text.split(" ")
+    if parts.len() != 6 || parts[5] != "GMT" || parts[1].len() != 2 { return .None }
+    let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    for i in 0..months.len() {
+        if months[i] != parts[2] { continue }
+        let month = if i < 9 { "0${i + 1}" } else { "${i + 1}" }
+        return try std.time.parse_rfc3339("${parts[3]}-$month-${parts[1]}T${parts[4]}Z")
+    }
+    .None
+}
+
+priv fn holds_secret(op: Operation, type: u64, above: Vec<u64>) -> bool {
+    let t = op.types[type]
+    if t.sensitive { return true }
+    if above.contains(type) { return false }
+    let path = above.clone()
+    path.push(type)
+    for m in t.members { if holds_secret(op, m.of, path) { return true } }
+    for arm in t.arms { if holds_secret(op, arm, path) { return true } }
+    if t.item is .Some(item) { holds_secret(op, item, path) } else { false }
+}
+
+priv fn find_secrets(op: Operation, type: u64, value: std.json.Value, path: str, siblings: Vec<str>, mut out: Vec<str>) {
+    let t = op.types[type]
+    if t.sensitive && (value.is_str() || (!value.is_null() && t.kind == .Unknown)) {
+        if !out.contains(path) { out.push(path.clone()) }
+        return
+    }
+    match value {
+        .List { items } => {
+            for i in 0..items.len() { if t.item is .Some(item) { find_secrets(op, item, items[i], "$path/$i", [], mut out) } }
+            for arm in t.arms { find_secrets(op, arm, value, path, [], mut out) }
+        },
+        .Object { keys, values } => {
+            if !t.arms.is_empty() {
+                let named: Vec<str> = []
+                for arm in t.arms { for m in op.types[arm].members { named.push(m.key.clone()) } }
+                for arm in t.arms { find_secrets(op, arm, value, path, named, mut out) }
+                return
+            }
+            for i in 0..keys.len() {
+                let of: Option<u64> = if siblings.contains(keys[i]) { .None } else { t.item }
+                for m in t.members { if m.key == keys[i] { of = .Some(m.of) } }
+                if of is .Some(next) { find_secrets(op, next, values[i], "$path/${keys[i].replace("~", "~0").replace("/", "~1")}", [], mut out) }
+            }
+        },
+        _ => {},
+    }
+}

@@ -1,0 +1,231 @@
+namespace distilled
+
+pub struct Request {
+    pub method: str,
+    pub url: str,
+    pub headers: Vec<Header>,
+    pub body: Option<Body> = .None,
+}
+
+pub struct Body { pub media_type: Option<str>, pub bytes: Vec<u8> }
+
+/// The input can't be sent as it is.
+pub struct InvalidInput { pub member: str, pub message: str }
+
+/// Turn an input into the operation's request.
+pub fn request(op: Operation, input: std.json.Value) -> Request needs { Provider } fails { Refused, InvalidInput } {
+    let http = op.http
+    let base = Provider.base_url(Target { uri: http.uri.clone(), method: http.method.clone(), server: http.server.clone() })?
+    let headers = Provider.headers()?
+    let input_type = op.types[op.input]
+    let names = input_type.dictionary
+    let uri = http.uri.clone()
+    let query = ""
+    let body = Object {}
+    let whole: Option<std.json.Value> = .None
+    let raw = false
+    let bodied = false
+    let media_type: Option<str> = .None
+    // Labels are checked before anything else is written.
+    for m in input_type.members {
+        if m.at == .Label && input.get_view(m.key) is .Some(v) { check_label(m, plain_text(v))? }
+    }
+    for m in input_type.members {
+        if m.at == .Body || m.at == .WholeBody { bodied = true }
+        let .Some(value) = input.get_view(m.key) else {
+            if m.at == .Label && m.optional { uri = fill(uri, m, "") }
+            continue
+        }
+        match m.at {
+            .Label => uri = fill(uri, m, label(m, plain_text(value))),
+            .Header => {
+                let text = if m.style == .Json { ascii(std.json.encode(translate(op, m.of, value, .Out, names))) } else { plain_text(value) }
+                let sent = Provider.member_header(m.name, text)?
+                if m.name == "content-type" { media_type = .Some(sent.clone()) }
+                set_header(mut headers, m.name, move sent)
+            },
+            .Query => write_query(mut query, op, m, value, names),
+            .DeepQuery => {
+                if translate(op, m.of, value, .Out, names) is .Object { keys, values } {
+                    for i in 0..keys.len() { if !values[i].is_null() { dotted(mut query, "${m.name}.${keys[i]}", values[i]) } }
+                }
+            },
+            .WholeBody => { whole = .Some(translate(op, m.of, value, .Out, names)); raw = m.binary },
+            .Body | .File => body.set(m.wire, if m.stringly { stringly(value) } else { translate(op, m.of, value, .Out, names) }),
+        }
+    }
+    if input is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let described = false
+            for m in input_type.members { if m.key == keys[i] { described = true } }
+            if described { continue }
+            let wire = if names is .Some(d) { renamed(op.dictionaries[d], keys[i], .Out) } else { Provider.unknown_key(keys[i])? }
+            body.set(wire, open(op, values[i], .Out, names))
+            bodied = true
+        }
+    }
+    if header(headers, "accept") is .None { set_header(mut headers, "accept", http.accept.clone() ?? accepts(op)) }
+    let url = "$base$uri"
+    if !query.is_empty() { url.push("?"); url.push(query) }
+    let sends = http.method != "GET" && http.method != "HEAD"
+    let sent: Option<Body> = .None
+    if http.content_type == .Some("form-urlencoded") && sends {
+        let form = ""
+        brackets(mut form, "", whole ?? body.done())
+        sent = .Some(Body { media_type: .Some("application/x-www-form-urlencoded"), bytes: std.bytes.of_str(form) })
+    } else if whole is .Some(value) && sends {
+        let own = if media_type is .Some(_) { media_type.clone() } else { http.body_media_type.clone() }
+        sent = .Some(if value.as_str() is .Some(text) && (raw || http.body_media_type is .Some(_)) {
+            Body { media_type: .Some(own ?? "application/octet-stream"), bytes: std.bytes.of_str(text) }
+        } else { json_body(value, media_type) })
+    } else if !body.is_empty() || ((bodied || Provider.empty_json_body()) && sends && http.method != "DELETE") {
+        sent = .Some(json_body(body.done(), media_type))
+    }
+    Request { method: http.method.clone(), url: move url, headers: move headers, body: move sent }
+}
+
+/// Text and downloads take any media type.
+priv fn accepts(op: Operation) -> str {
+    let output = op.types[op.output]
+    let any = output.bytes || output.kind == .Text
+    for m in output.members { if m.at == .WholeBody && op.types[m.of].bytes { any = true } }
+    if any { "*/*" } else { "application/json" }
+}
+
+priv fn json_body(value: std.json.Value, media_type: Option<str>) -> Body {
+    let own = media_type.clone()
+    Body { media_type: .Some(own ?? "application/json"), bytes: std.bytes.of_str(std.json.encode(value)) }
+}
+
+pub fn set_header(mut headers: Vec<Header>, name: str, move value: str) {
+    for i in 0..headers.len() {
+        if std.text.eq_ignore_ascii_case(headers[i].name, name) { headers[i].value = move value; return }
+    }
+    headers.push(Header { name: name.clone(), value: move value })
+}
+
+/// A label that is empty or a dot segment would address a different resource.
+priv fn check_label(m: Member, text: str) fails { InvalidInput } {
+    let refused = text.is_empty() && !m.optional
+    let segments: Vec<str> = if m.greedy { text.split("/") } else { [text.clone()] }
+    for segment in segments {
+        if segment == "." || segment == ".." { refused = true }
+    }
+    if refused {
+        fail InvalidInput {
+            member: m.key.clone(),
+            message: "Input member ${m.key} cannot be ${std.json.encode(text)}: as a path label it would address another resource",
+        }
+    }
+}
+
+priv fn label(m: Member, text: str) -> str {
+    let out = ""
+    if !m.greedy { escape(mut out, text, "-_.!~*'()", m.preserve); return out }
+    let from = 0u64
+    while from < text.len() && text.byte(from) == '/' { from += 1 }
+    let first = true
+    let rest: str = text[from..].clone()
+    for segment in rest.split("/") {
+        if !first { out.push("/") }
+        first = false
+        escape(mut out, segment, "-_.!~*'()", "")
+    }
+    out
+}
+
+/// Replace the label's first place in the path.
+priv fn fill(uri: str, m: Member, text: str) -> str {
+    let slot = "{"
+    slot.push(m.name)
+    if m.greedy { slot.push("+") }
+    slot.push("}")
+    let start = uri.find(slot) ?? return uri.clone()
+    let out = uri[..start].clone()
+    out.push(text)
+    out.push(uri[start + slot.len()..])
+    out
+}
+
+/// Percent-encode everything outside ASCII letters, digits, `safe` and `also`.
+priv fn escape(mut out: str, text: str, safe: str, also: str) {
+    let hex = "0123456789ABCDEF"
+    for (at, _) in text.char_indices() {
+        let end = at + 1
+        while end < text.len() && !text.is_char_boundary(end) { end += 1 }
+        let one = text[at..end]
+        let b = text.byte(at)
+        if (b < 128 && std.text.is_ascii_alnum(b)) || safe.contains(one) || also.contains(one) { out.push(one); continue }
+        for i in at..end {
+            let byte = text.byte(i).to_u64()
+            out.push("%")
+            out.push(hex[byte / 16..byte / 16 + 1])
+            out.push(hex[byte % 16..byte % 16 + 1])
+        }
+    }
+}
+
+/// Append `name=value` as a form would, with a space as `+`.
+priv fn pair(mut query: str, name: str, value: str) {
+    if !query.is_empty() { query.push("&") }
+    let encoded = ""
+    escape(mut encoded, name, "*-._ ", "")
+    encoded.push("=")
+    escape(mut encoded, value, "*-._ ", "")
+    query.push(encoded.replace(" ", "+"))
+}
+
+priv fn write_query(mut query: str, op: Operation, m: Member, value: std.json.Value, names: Option<u64>) {
+    if m.style == .Comma && value.is_array() { pair(mut query, m.name, plain_text(value)); return }
+    let structured = value.is_object() || value.is_array()
+    if m.style == .Brackets && structured { brackets(mut query, m.name, translate(op, m.of, value, .Out, names)); return }
+    if m.style == .Spread && structured {
+        if translate(op, m.of, value, .Out, names) is .Object { keys, values } {
+            for i in 0..keys.len() { if !values[i].is_null() { dotted(mut query, keys[i], values[i]) } }
+        }
+        return
+    }
+    dotted(mut query, m.name, value)
+}
+
+/// A list repeats its name. An object's keys follow a dot.
+priv fn dotted(mut query: str, name: str, value: std.json.Value) {
+    match value {
+        .List { items } => for i in 0..items.len() { dotted(mut query, name, items[i]) },
+        .Object { keys, values } => for i in 0..keys.len() { dotted(mut query, "$name.${keys[i]}", values[i]) },
+        _ => pair(mut query, name, plain_text(value)),
+    }
+}
+
+/// `a[b][0]=c`. Nulls are left out.
+priv fn brackets(mut query: str, name: str, value: std.json.Value) {
+    match value {
+        .Null => {},
+        .List { items } => for i in 0..items.len() {
+            if items[i] is .List { .. } { pair(mut query, "$name[$i]", plain_text(items[i])) } else { brackets(mut query, "$name[$i]", items[i]) }
+        },
+        .Object { keys, values } => for i in 0..keys.len() {
+            brackets(mut query, if name.is_empty() { keys[i].clone() } else { "$name[${keys[i]}]" }, values[i])
+        },
+        _ => pair(mut query, name, plain_text(value)),
+    }
+}
+
+/// JSON a header can carry.
+priv fn ascii(json: str) -> str {
+    let out = ""
+    let hex = "0123456789abcdef"
+    for (at, scalar) in json.char_indices() {
+        let c: u32 = scalar
+        if c < 127 { out.push(json[at..at + 1]); continue }
+        let units: Vec<u32> = if c < 65536 { [c] } else { [55296 + (c - 65536) / 1024, 56320 + (c - 65536) % 1024] }
+        for u in units {
+            out.push("\\u")
+            for shift in [4096u32, 256u32, 16u32, 1u32] {
+                let digit = (u / shift % 16).to_u64()
+                out.push(hex[digit..digit + 1])
+            }
+        }
+    }
+    out
+}

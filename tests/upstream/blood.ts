@@ -16,7 +16,7 @@ export const refused = Symbol("refused");
 
 class Engine {
   readonly #input: number;
-  readonly #output: number;
+  #output: number;
   #rest = Buffer.alloc(0);
   constructor() {
     const dir = mkdtempSync(join(tmpdir(), "blood-"));
@@ -27,6 +27,10 @@ class Engine {
     this.#input = openSync(input, "r+");
     this.#output = openSync(output, "r+");
     const [read, write] = [openSync(input, "r"), openSync(output, "w")];
+    // One way only from here on, so that reading ends when the engine does.
+    const both = this.#output;
+    this.#output = openSync(output, "r");
+    closeSync(both);
     spawn(process.env.BRIDGE!, [], { env: {}, stdio: [read, write, "inherit"] }).unref();
     closeSync(read);
     closeSync(write);
@@ -47,6 +51,7 @@ class Engine {
         return JSON.parse(line);
       }
       const read = readSync(this.#output, chunk);
+      if (!read) throw Error("The Blood engine stopped");
       this.#rest = Buffer.concat([this.#rest, chunk.subarray(0, read)]);
     }
   }

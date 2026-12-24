@@ -23,7 +23,8 @@ pub fn request(op: Operation, input: std.json.Value) -> Request needs { Provider
     let query = ""
     let body = Object {}
     let whole: Option<std.json.Value> = .None
-    let raw = false
+    // Text that is sent as it is, not as JSON.
+    let verbatim = http.body_media_type is .Some(_)
     let bodied = false
     let media_type: Option<str> = .None
     // Labels are checked before anything else is written.
@@ -50,7 +51,7 @@ pub fn request(op: Operation, input: std.json.Value) -> Request needs { Provider
                     for i in 0..keys.len() { if !values[i].is_null() { dotted(mut query, "${m.name}.${keys[i]}", values[i]) } }
                 }
             },
-            .WholeBody => { whole = .Some(translate(op, m.of, value, .Out, names)); raw = m.binary },
+            .WholeBody => { whole = .Some(translate(op, m.of, value, .Out, names)); if m.binary { verbatim = true } },
             .Body | .File => body.set(m.wire, if m.stringly { stringly(value) } else { translate(op, m.of, value, .Out, names) }),
         }
     }
@@ -75,7 +76,7 @@ pub fn request(op: Operation, input: std.json.Value) -> Request needs { Provider
         sent = .Some(Body { media_type: .Some("application/x-www-form-urlencoded"), bytes: std.bytes.of_str(form) })
     } else if whole is .Some(value) && sends {
         let own = if media_type is .Some(_) { media_type.clone() } else { http.body_media_type.clone() }
-        sent = .Some(if value.as_str() is .Some(text) && (raw || http.body_media_type is .Some(_)) {
+        sent = .Some(if value.as_str() is .Some(text) && verbatim {
             Body { media_type: .Some(own ?? "application/octet-stream"), bytes: std.bytes.of_str(text) }
         } else { json_body(value, media_type) })
     } else if !body.is_empty() || ((bodied || Provider.empty_json_body()) && sends && http.method != "DELETE") {

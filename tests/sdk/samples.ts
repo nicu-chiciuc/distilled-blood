@@ -56,7 +56,10 @@ function value(
       side === "in" ? key : (entries.find((e) => e.key === key)?.wire.at(-1) ?? key);
     const open = (): Any => {
       const out: Any = { any: [1, "x", null, [2, "y"]] };
-      for (const e of all ? entries.slice(0, 3) : [])
+      const wires = entries.flatMap((e) => e.wire);
+      const shares = (e: Any) =>
+        e.wire.some((w: string) => wires.indexOf(w) !== wires.lastIndexOf(w));
+      for (const e of all ? [...entries.slice(0, 3), ...entries.filter(shares).slice(0, 2)] : [])
         for (const name of side === "in" ? [e.key] : e.wire) out[name] = [{ [name]: ++texts }];
       return out;
     };
@@ -81,7 +84,8 @@ function value(
     }
     switch (type.kind) {
       case "Text":
-        return way.odd ? `a b/${ascii ? "" : "é"}&$1~${++texts}` : `text${++texts}`;
+        // The rat is one character outside the first 65536, and \x7f is the last of ASCII.
+        return way.odd ? `a b/${ascii ? "" : "é🐀\x7f"}&$1~${++texts}` : `text${++texts}`;
       case "Number":
         return type.whole ? (way.number ? -4 : 4) : (way.number ?? (way.all ? 3 : 2.5));
       case "Boolean":
@@ -109,7 +113,7 @@ function value(
           const typed = side === "in" && !raw;
           if (m.optional && (nulls ? typed : !all)) continue;
           if (side === "out" && m.at === "Header") continue;
-          const header = ascii || (side === "in" && m.at === "Header");
+          const header = ascii || (side === "in" && m.at === "Header" && m.style !== "Json");
           const verbatim = m.binary || (m.at === "WholeBody" && (op.http as Any).body_media_type);
           out[side === "in" ? m.key : m.wire] =
             verbatim && side === "in" ? "raw text" : at(m.of, [...above, index], header, names);
@@ -188,8 +192,12 @@ function failures(op: Described): Answer[] {
           .split("/")
           .map((k: string) => k.replaceAll("~1", "/").replaceAll("~0", "~"));
         const last = path.pop();
-        const parent = path.reduce((into: Any, key: string) => (into[key] ??= {}), body);
-        parent[last] = at.text ? (at.text.equals ?? `before ${at.text.includes} after`) : at.value;
+        // A number in the path is a place in a list.
+        let into: Any = body;
+        path.forEach((key: string, i: number) => {
+          into = into[key] ??= /^\d+$/.test(path[i + 1] ?? last) ? [] : {};
+        });
+        into[last] = at.text ? (at.text.equals ?? `before ${at.text.includes} after`) : at.value;
       }
       const sent = {
         ...headers,
@@ -228,16 +236,19 @@ export function cases(op: Described, first: boolean, raw = false): Case[] {
     full,
     least: {},
     nulls: { nulls: true },
-    "large numbers": { all: true, number: 1e21 },
-    "small numbers": { all: true, number: -1.5e-7 },
   };
-  for (let arm = 1; arm < Math.min(arms, 8); arm++) {
+  // Either side of every place where JavaScript changes how it writes a number.
+  const { MAX_SAFE_INTEGER: most } = Number;
+  for (const number of [most, most + 1, 123456789012345680000, 1e21, 1.5e21, 1e-6, -1.5e-7])
+    ways["the number " + number] = { all: true, number };
+  const some = [...Array(Math.min(arms, 8)).keys(), arms - 1];
+  for (const arm of some.slice(1)) {
     ways["alternative " + (arm + 1)] = { all: true, arm };
     ways["little of alternative " + (arm + 1)] = { arm };
     ways["only alternative " + (arm + 1)] = { all: true, arm, nulls: true };
   }
   // Blood's types can't mix alternatives.
-  for (let arm = 0; raw && arms > 1 && arm < Math.min(arms, 8); arm++)
+  for (const arm of raw && arms > 1 ? some : [])
     ways["mix of alternative " + (arm + 1)] = { all: true, arm, mixed: true };
   const out: Case[] = Object.entries(ways).map(([what, way]) => ({
     what,
@@ -250,7 +261,7 @@ export function cases(op: Described, first: boolean, raw = false): Case[] {
   const root = op.types[op.input] as Any;
   for (const m of (root.members ?? []).filter((m: Any) => m.at === "Label"))
     if ((op.types[m.of] as Any).kind === "Text")
-      for (const text of ["", ".", "..", "../x", "a/b", "é😀"])
+      for (const text of ["", ".", "..", "../x", "a/b", "/a", "//a/", "é😀"])
         out.push({
           what: `${m.key} is ${JSON.stringify(text)}`,
           given: { ...least.given, [m.key]: text },
@@ -285,6 +296,9 @@ export function cases(op: Described, first: boolean, raw = false): Case[] {
   call("half a head", { broken: "HTTP/1.1 200 OK\r\nconte" }, good);
   call("half a body", { broken: 'HTTP/1.1 200 OK\r\ncontent-length: 99\r\n\r\n{"a":' }, good);
   call("not HTTP", { broken: "nonsense\r\n\r\n" }, good);
+  // Every month's name, too far away to wait for.
+  for (let month = 0; first && month < 12; month++)
+    hints.push({ "retry-after": new Date(Date.UTC(2028, month, 9)).toUTCString() });
   for (const hint of hints) call("busy with " + JSON.stringify(hint), busy(hint), good);
 
   // A server that has moved.
@@ -308,7 +322,17 @@ export function cases(op: Described, first: boolean, raw = false): Case[] {
   call("moved from place to place", ...[1, 2, 3, 4, 5].map((n) => moved(307, "/" + n)), good);
   call("moved in circles", moved(307, "again"));
   // Answers that aren't what the operation promises.
-  for (const text of ["", "{}", "null", "[]", '"text"', "7", "<html>", '{"message":"fine"}'])
+  for (const text of [
+    `[${good.text}]`,
+    "",
+    "{}",
+    "null",
+    "[]",
+    '"text"',
+    "7",
+    "<html>",
+    '{"message":"fine"}',
+  ])
     call("200 " + text, { ...good, text });
   call("200 with a byte order mark", { ...good, text: "\ufeff" + good.text });
   call("a failure that isn't UTF-8", {

@@ -50,7 +50,7 @@ pub bundle Calls = { Transport, Budget, std.sys.Clock, std.sys.Random }
 /// Call an operation. A failure it declares comes back as `E`, by name and with its fields.
 pub fn call<I: std.Json, O: std.Json, E: std.Json>(op: Operation, input: I) -> Result<O, E>
     needs { Provider, Calls } fails { CallError } {
-    let given = whole_numbers(std.json.Value.parse(std.json.encode(input)) ?? .Null)
+    let given = plain_numbers(std.json.Value.parse(std.json.encode(input)) ?? .Null)
     let reply = try { run(op, given)? } catch {
         CallError.Failure(f) => {
             let has_name = !f.tag.is_empty()
@@ -60,7 +60,7 @@ pub fn call<I: std.Json, O: std.Json, E: std.Json>(op: Operation, input: I) -> R
         },
         other => fail other,
     }
-    match (try std.json.decode<O>(std.json.encode(whole_numbers(reply.value)))) {
+    match (try std.json.decode<O>(std.json.encode(plain_numbers(reply.value)))) {
         .Ok(output) => .Ok(move output),
         .Err(e) => fail CallError.Failure(Failure {
             cause: .Mismatch, status: reply.status, message: "The response does not match its type: expected ${e.expected} at ${e.field ?? "the top"}",
@@ -79,7 +79,7 @@ priv fn named(f: Failure) -> str {
 }
 
 /// Send the request until it succeeds, fails for good, or runs out of attempts.
-pub fn run(op: Operation, input: std.json.Value, check: Check = .None) -> Reply
+pub fn run(op: Operation, input: std.json.Value) -> Reply
     needs { Provider, Calls } fails { CallError } {
     let given = with_tokens(op, input)?
     let retries = Provider.retries() ?? tuned(op)
@@ -89,7 +89,7 @@ pub fn run(op: Operation, input: std.json.Value, check: Check = .None) -> Reply
         let bounded: Option<u64> = .None
         let host = ""
         let error = try {
-            let reply = attempt(op, given, check, mut bounded, mut host)?
+            let reply = attempt(op, given, mut bounded, mut host)?
             if paid is .Some(cost) { Budget.refund(host, cost) }
             return reply
         } catch { e => move e }
@@ -120,7 +120,7 @@ priv fn tuned(op: Operation) -> Retries {
     }
 }
 
-priv fn attempt(op: Operation, input: std.json.Value, check: Check, mut bounded: Option<u64>, mut host: str) -> Reply
+priv fn attempt(op: Operation, input: std.json.Value, mut bounded: Option<u64>, mut host: str) -> Reply
     needs { Provider, Transport, Budget, std.sys.Clock } fails { CallError } {
     try {
         let ready = request(op, input)?
@@ -133,7 +133,7 @@ priv fn attempt(op: Operation, input: std.json.Value, check: Check, mut bounded:
             response = Transport.send(ready)?
         }
         if response.status >= 300 { bounded = bounded_hint(response.headers) } else { Budget.earn(host) }
-        read(op, response, check)?
+        read(op, response)?
     } catch {
         Refused { reason } => fail CallError.Refused { reason: move reason },
         InvalidInput { member, message } => fail CallError.InvalidInput { member: move member, message: move message },
@@ -184,7 +184,7 @@ priv fn bounded_hint(headers: Vec<Header>) -> Option<u64> {
 }
 
 priv fn fraction() -> f64 needs { std.sys.Random } {
-    let bytes: Vec<u8> = std.sys.Random.bytes(4) ?? [128u8, 0u8, 0u8, 0u8]
+    let bytes: Vec<u8> = std.sys.Random.bytes(4) ?? return 0.5
     let n = 0u64
     for b in bytes { n = n * 256 + b.to_u64() }
     n.to_f64() / 4294967296.0

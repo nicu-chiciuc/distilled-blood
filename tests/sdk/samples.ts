@@ -17,6 +17,8 @@ interface Way {
   odd?: boolean;
   /** Headers with a character that no header can carry. */
   wide?: boolean;
+  /** Only members that the type doesn't have, in an answer. */
+  strange?: boolean;
   /** This number, where a decimal fits. */
   number?: number;
 }
@@ -49,6 +51,12 @@ function value(
   raw = false,
   wrap = false,
 ) {
+  /** Which alternative of a union. Inside itself, one that can end. */
+  const alternative = (index: number, above: number[]): number => {
+    const { arms } = op.types[index]!;
+    const wanted = arms![(way.arm ?? 0) % arms!.length]!;
+    return above.includes(index) ? (arms!.find((a) => !above.includes(a)) ?? wanted) : wanted;
+  };
   // No two texts are the same, so that one can't stand in for another.
   let texts = 0;
   const at = (index: number, above: number[], header: boolean, outer?: number): any => {
@@ -58,13 +66,17 @@ function value(
     const entries: Any[] = names === undefined ? [] : (op.dictionaries[names] as Any).entries;
     const spelled = (key: string) =>
       side === "in" ? key : (entries.find((e) => e.key === key)?.wire.at(-1) ?? key);
-    const open = (): Any => {
-      const out: Any = { any: [1, "x", null, [2, "y"]] };
+    /** A few of the table's names, and those that share one on the wire. */
+    const known = (): string[] => {
       const wires = entries.flatMap((e) => e.wire);
       const shares = (e: Any) =>
         e.wire.some((w: string) => wires.indexOf(w) !== wires.lastIndexOf(w));
-      for (const e of all ? [...entries.slice(0, 3), ...entries.filter(shares).slice(0, 2)] : [])
-        for (const name of side === "in" ? [e.key] : e.wire) out[name] = [{ [name]: ++texts }];
+      const some = [...entries.slice(0, 3), ...entries.filter(shares).slice(0, 2)];
+      return some.flatMap((e) => (side === "in" ? [e.key] : e.wire));
+    };
+    const open = (): Any => {
+      const out: Any = { any: [1, "x", null, [2, "y"]] };
+      if (all) for (const name of known()) out[name] = [{ [name]: ++texts }];
       return out;
     };
     const looped = above.includes(index);
@@ -76,7 +88,8 @@ function value(
       // The keys of one alternative, and the others' as null: some APIs send all of them.
       const { keys, tag, tags = [] } = type.cases as Any;
       const arm = (way.arm ?? 0) % keys.length;
-      const out: Any = {};
+      const out: Any = side === "out" ? { notPromised: 1 } : {};
+      if (way.strange) return out;
       if (way.nulls) for (const key of keys.flat()) out[spelled(key)] = null;
       const next = (arm + 1) % keys.length;
       const some = way.mixed ? [...keys[arm].slice(1), ...keys[next].slice(1)] : keys[arm];
@@ -106,14 +119,19 @@ function value(
         return all && type.item !== undefined ? [inner(type.item), inner(type.item)] : [];
       case "Union": {
         const arm = (way.arm ?? 0) % type.arms.length;
-        const made = inner(type.arms.at(looped ? -1 : arm));
+        const made = inner(alternative(index, above));
         if (!way.mixed || looped || made === null || typeof made !== "object") return made;
         const next = inner(type.arms[(arm + 1) % type.arms.length]);
         return Array.isArray(made) || Array.isArray(next) ? made : { ...next, ...made };
       }
       case "Struct": {
         const out: Any = {};
-        for (const m of type.members ?? []) {
+        const strange = way.strange && side === "out";
+        if (side === "out" && (all || strange))
+          for (const name of ["notPromised", ...known()])
+            if (type.item === undefined) out[name] = { [name]: ++texts };
+            else if (all) out[name] = inner(type.item);
+        for (const m of strange ? [] : (type.members ?? [])) {
           // A Blood program can't tell null from a missing member when it reads its input, so
           // for the typed SDKs that is tested by hand, in engine/tests.blood.
           const nulls = way.nulls && (op.types[m.of] as Any).nullable;
@@ -141,8 +159,7 @@ function value(
     if (type.sensitive) return Redacted.make(given);
     const inner = (next: number, v: any) => secret(next, [...above, index], v);
     if (type.kind === "Union") {
-      const arm = above.includes(index) ? -1 : (way.arm ?? 0) % type.arms.length;
-      return inner(type.arms.at(arm), given);
+      return inner(alternative(index, above), given);
     }
     if (Array.isArray(given))
       return type.item === undefined ? given : given.map((v) => inner(type.item, v));
@@ -164,10 +181,18 @@ export function declared(op: Described, at: number, given: any): any {
   if (given === null || typeof given !== "object") return given;
   if (Array.isArray(given))
     return type.item === undefined ? given : given.map((v) => declared(op, type.item, v));
-  if (type.kind !== "Struct" || Redacted.isRedacted(given)) return given;
+  if (Redacted.isRedacted(given)) return given;
+  // A key belongs to a union when one of its alternatives has it.
+  const all = (index: number): Any[] => {
+    const one = op.types[index] as Any;
+    return one.kind === "Union" ? one.arms.flatMap(all) : [one];
+  };
+  const structs = all(at).filter((one) => one.kind !== "List");
+  if (structs.some((one) => /Unknown|Other/.test(one.kind))) return given;
   return Object.fromEntries(
     Object.entries(given).flatMap(([key, v]) => {
-      const of = type.members?.find((m: Any) => m.key === key)?.of ?? type.item;
+      const named = structs.flatMap((one) => one.members ?? []).find((m) => m.key === key);
+      const of = named?.of ?? structs.find((one) => one.item !== undefined)?.item;
       return of === undefined ? [] : [[key, declared(op, of, v)]];
     }),
   );
@@ -184,38 +209,84 @@ function success(op: Described, way: Way): Answer {
   return { status: 200, headers, text: JSON.stringify(body) };
 }
 
-/** What a matcher looks for, by itself or inside other words. */
-const spoken = ({ text, whole }: Any) => (whole ? text : `before ${text} after`);
+/** Text that has all of these in it, or is one of them. */
+function spoken(texts: Any[]): string | undefined {
+  const whole = texts.find((t) => t.whole)?.text;
+  return (
+    whole ?? (texts.length ? `before ${texts.map((t) => t.text).join(" and ")} after` : undefined)
+  );
+}
+const steps = (pointer: string) => pointer.slice(1).split("/");
+
+/** An answer that all of these matchers fit. */
+function answer(matchers: Any[]): Answer {
+  const said = matchers.flatMap((m) => m.message ?? []);
+  const body: Any = { message: spoken(said) ?? "it" };
+  const code = matchers.find((m) => m.code !== undefined)?.code;
+  if (code !== undefined) body.code = code;
+  const all = matchers.flatMap((m) => m.body);
+  for (const { at, text, value } of all) {
+    const path = steps(at);
+    const last = path.pop()!;
+    // A number in the path is a place in a list.
+    let into: Any = body;
+    path.forEach((key, i) => {
+      into = into[key] ??= /^\d+$/.test(path[i + 1] ?? last) ? [] : {};
+    });
+    into[last] = text ? spoken(all.filter((b) => b.at === at).map((b) => b.text)) : value;
+  }
+  const headers = matchers.flatMap((m) => m.headers.map((h: Any) => [h.at, h.text.text]));
+  return {
+    status: matchers.find((m) => m.status !== undefined)?.status ?? 400,
+    headers: { "content-type": "application/json", ...Object.fromEntries(headers) },
+    text: JSON.stringify(body),
+  };
+}
+
+/** What a matcher looks at. */
+const looks = (m: Any) =>
+  [
+    ...["code", "status"].filter((key) => m[key] !== undefined),
+    ...(m.message ? [m.message.whole ? "message" : "words"] : []),
+    ...m.body.map((b: Any) => (b.text ? "text" : "value")),
+    ...m.headers.map(() => "header"),
+  ].join("+");
+
+/** Matchers of two errors that one answer can fit, a pair for everything they can look at. */
+export function rivals(op: Described): { looks: string; pair: Any[] }[] {
+  const found = new Map<string, Any[]>();
+  const all = (op.errors as Any[]).flatMap((e) => e.matchers.map((m: Any) => ({ tag: e.tag, m })));
+  const same = (a: unknown, b: unknown) => a === undefined || b === undefined || a === b;
+  const agree = (a?: Any, b?: Any) =>
+    !a?.whole && !b?.whole
+      ? true
+      : !a || !b || (a.whole ? a.text.includes(b.text) : b.text.includes(a.text));
+  /** Whether two conditions on a body or on headers can hold at once. */
+  const meet = (x: Any, y: Any) => {
+    // Something can't be text and have members.
+    if (x.at !== y.at) return !x.at.startsWith(y.at + "/") && !y.at.startsWith(x.at + "/");
+    return x.text && y.text ? agree(x.text, y.text) : !x.text && !y.text && x.value === y.value;
+  };
+  const fit = (a: Any, b: Any) =>
+    same(a.code, b.code) &&
+    same(a.status, b.status) &&
+    agree(a.message, b.message) &&
+    [...a.body, ...a.headers].every((x) => [...b.body, ...b.headers].every((y) => meet(x, y)));
+  for (const [i, a] of all.entries())
+    for (const b of all.slice(i + 1)) {
+      const pair = [a.m, b.m];
+      const key = pair.map(looks).join(" or ");
+      if (a.tag !== b.tag && !found.has(key) && fit(a.m, b.m)) found.set(key, pair);
+    }
+  return [...found].map(([looks, pair]) => ({ looks, pair }));
+}
 
 /** One answer for everything that selects an error, and one that nothing declares. */
 function failures(op: Described): Answer[] {
-  const answers: Answer[] = [];
   const headers = { "content-type": "application/json" };
+  const answers = rivals(op).map(({ pair }) => answer(pair));
   for (const error of op.errors as Any[]) {
-    for (const m of error.matchers) {
-      const body: Any = {
-        message: spoken(m.message ?? { text: "it" }),
-      };
-      if (m.code !== undefined) body.code = m.code;
-      for (const at of m.body) {
-        const path = at.at
-          .slice(1)
-          .split("/")
-          .map((k: string) => k.replaceAll("~1", "/").replaceAll("~0", "~"));
-        const last = path.pop();
-        // A number in the path is a place in a list.
-        let into: Any = body;
-        path.forEach((key: string, i: number) => {
-          into = into[key] ??= /^\d+$/.test(path[i + 1] ?? last) ? [] : {};
-        });
-        into[last] = at.text ? spoken(at.text) : at.value;
-      }
-      const sent = {
-        ...headers,
-        ...Object.fromEntries(m.headers.map((h: Any) => [h.at, h.text.text])),
-      };
-      answers.push({ status: m.status ?? 400, headers: sent, text: JSON.stringify(body) });
-    }
+    for (const m of error.matchers) answers.push(answer([m]));
     for (const status of error.statuses)
       answers.push({ status, headers, text: '{"message":"said so"}' });
   }
@@ -223,7 +294,7 @@ function failures(op: Described): Answer[] {
   for (const error of op.errors as Any[])
     for (const m of error.matchers.filter((m: Any) => m.body.length).slice(0, 1)) {
       const body: Any = {};
-      for (const at of m.body) body[at.at.slice(1).split("/")[0]] = 7;
+      for (const { at } of m.body) body[steps(at)[0]!] = 7;
       answers.push({ status: m.status ?? 400, headers, text: JSON.stringify(body) });
     }
   answers.push({ status: 418, headers, text: '{"message":"teapot"}' });
@@ -253,11 +324,22 @@ export function cases(op: Described, first: boolean, raw = false): Case[] {
     full,
     least: {},
     nulls: { nulls: true },
+    "nothing it promised": { strange: true },
     "headers outside Latin-1": { all: true, odd: true, wide: true },
   };
   // Either side of every place where JavaScript changes how it writes a number.
   const { MAX_SAFE_INTEGER: most } = Number;
-  for (const number of [0, most, most + 1, 123456789012345680000, 1e21, 1.5e21, 1e-6, -1.5e-7])
+  for (const number of [
+    0,
+    0.25,
+    most,
+    most + 1,
+    123456789012345680000,
+    1e21,
+    1.5e21,
+    1e-6,
+    -1.5e-7,
+  ])
     ways["the number " + number] = { all: true, number };
   const some = [...Array(Math.min(arms, 8)).keys(), arms - 1];
   for (const arm of some.slice(1)) {
@@ -320,6 +402,9 @@ export function cases(op: Described, first: boolean, raw = false): Case[] {
     { "retry-after": "60" },
     { "retry-after": "61" },
     { ratelimit: '"default";r=0;t=4' },
+    { ratelimit: '"default";r=0;t=0' },
+    { ratelimit: '"default";r=0;t=-4' },
+    { ratelimit: '"default";r=0;t=60.001' },
     { ratelimit: "limit=10, remaining=0, reset=5" },
     { ratelimit: "limit=10, remaining=1, reset=5" },
     { ratelimit: ["limit=10, remaining=0", "reset=6"] },

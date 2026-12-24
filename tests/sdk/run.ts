@@ -113,7 +113,7 @@ const { differences, compared, environment } = await compare(
     credentials: sdkModule.CredentialsFromEnv,
     results: (op, distilled, { output, error, failure }) => {
       const blood = output
-        ? { output: JSON.parse(output) }
+        ? { output: declared(op, op.output, JSON.parse(output)) }
         : error
           ? { error: JSON.parse(error) }
           : { failure };

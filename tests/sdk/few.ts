@@ -1,31 +1,60 @@
 // A few operations that have, between them, every kind of thing all of them have.
 import type { Described } from "../../src/describe.ts";
 
+/** These say what something is. Any other text only names it. */
+const telling = new Set(["kind", "at", "style", "token", "retry", "content_type", "method"]);
+
+/** What a value is like, without its names: `["a", "b"]` is a list of two or more texts. */
+function like(value: unknown, key = ""): unknown {
+  if (Array.isArray(value)) {
+    const items = new Set(value.map((v) => JSON.stringify(like(v))));
+    return [Math.min(value.length, 2), ...[...items].sort()];
+  }
+  if (value !== null && typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value).flatMap(([k, v]) => (v === undefined ? [] : [[k, like(v, k)]])),
+    );
+  if (typeof value === "string" && !telling.has(key)) return value === "" ? "" : "text";
+  return typeof value === "number" ? "number" : value;
+}
+
 function kinds(op: Described) {
   const found = new Set<string>();
-  const { method: _method, uri: _uri, ...http } = op.http as Record<string, unknown>;
-  const add = (what: string, thing: object) => found.add(what + JSON.stringify(thing));
-  add("http ", http);
-  for (const type of op.types as Record<string, any>[]) {
-    const { kind, nullable, sensitive, dictionary, item, arms } = type;
-    const has = {
-      dictionary: dictionary !== undefined,
-      item: item !== undefined,
-      arms: arms?.length,
-    };
-    add("type ", { kind, nullable, sensitive, ...has });
+  const add = (what: string, thing: unknown) => found.add(what + JSON.stringify(thing));
+  const types = op.types as Record<string, any>[];
+  /** A type without what is inside it. */
+  const outside = ({ members, arms, item, id, cases, ...type }: Record<string, any>) => ({
+    ...(like(type) as object),
+    ...{ item: item !== undefined && types[item]!.kind, members: !!members?.length },
+    ...{ arms: like(arms) },
+  });
+  const { uri: _uri, ...http } = op.http as Record<string, any>;
+  add("http ", like(http));
+  add("retries ", like((op as any).retries));
+  for (const names of op.dictionaries) add("dictionary ", like(names));
+  for (const [i, type] of types.entries()) {
+    const role = i === op.input ? "input " : i === op.output ? "output " : "type ";
+    add(role, outside(type));
+    if (type.item !== undefined) add(role + "of ", [type.kind, outside(types[type.item]!)]);
+    // Two alternatives can only be told apart by what they have in common.
+    if (type.arms) {
+      const keys = type.arms.map(
+        (arm: number) => types[arm]!.members?.map((m: any) => m.key) ?? [],
+      );
+      const shared = keys.some((a: string[], n: number) =>
+        keys.slice(n + 1).some((b: string[]) => a.some((key) => b.includes(key))),
+      );
+      add("arms ", [shared, [...new Set(type.arms.map((arm: number) => types[arm]!.kind))].sort()]);
+    }
+    if (type.cases) add("cases ", like(type.cases));
     for (const m of type.members ?? []) {
-      const { key, wire, of, name, ...rest } = m;
-      add("member ", { ...rest, renamed: key !== wire, of: op.types[of]!.kind });
+      const { key, wire, of, ...rest } = m;
+      add("member ", [role, like(rest), key !== wire, outside(types[of]!)]);
     }
   }
-  for (const error of op.errors as Record<string, any>[]) {
-    add("error ", { retry: error.retry, statuses: error.statuses.length > 0, body: !!error.body });
-    for (const { status, code, message, body, headers } of error.matchers)
-      add("matcher ", {
-        ...{ status: !!status, code: !!code, message: message && Object.keys(message) },
-        ...{ body: body.map((b: any) => Object.keys(b)), headers: headers.length },
-      });
+  for (const { tag, matchers, ...error } of op.errors as Record<string, any>[]) {
+    add("error ", like({ ...error, body: error.body !== undefined }));
+    for (const matcher of matchers) add("matcher ", like(matcher));
   }
   return found;
 }

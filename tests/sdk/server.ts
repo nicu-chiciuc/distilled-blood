@@ -17,23 +17,32 @@ export interface Arrived {
 }
 
 /** Written by each HTTP client itself, whatever the SDK asks for. */
-const client = [
-  ...["host", "connection", "content-length", "accept-encoding", "transfer-encoding"],
-  ...["accept-language", "sec-fetch-mode"],
-];
+const client = ["host", "connection", "content-length", "transfer-encoding", "sec-fetch-mode"];
+/** Written by a client only when the SDK gives none. */
+const defaults: Record<string, RegExp> = {
+  "accept-encoding": /gzip|deflate|identity/,
+  "accept-language": /^\*$/,
+  "user-agent": /^(node|blood)$/,
+};
 
 export async function serve() {
   let script: Step[] = [];
   let arrived: Arrived[] = [];
   let last = false;
   const listen = async (origin: "first" | "other") => {
-    const server: Server = createServer(async (request, response) => {
+    const server: Server = createServer({ maxHeaderSize: 1 << 20 }, async (request, response) => {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk);
       const headers = Object.fromEntries(
         Object.entries(request.headers).filter(([name]) => !client.includes(name)),
       ) as Record<string, string>;
-      if (/^(node|blood)$/.test(headers["user-agent"] ?? "")) delete headers["user-agent"];
+      // Fetch adds these two to a request with a condition.
+      if (headers["pragma"] === "no-cache") {
+        delete headers["pragma"];
+        if (headers["cache-control"] === "no-cache") delete headers["cache-control"];
+      }
+      for (const [name, usual] of Object.entries(defaults))
+        if (usual.test(headers[name] ?? "")) delete headers[name];
       const step = script[Math.min(arrived.length, script.length - 1)]!;
       arrived.push({
         origin,

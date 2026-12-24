@@ -1,16 +1,30 @@
 // Calls made from an operation's own schemas: what the caller gives and what the server does.
-// `full` fills every member in, `least` only the required ones, and `empty` sends null
-// wherever null is allowed.
 import * as Redacted from "effect/Redacted";
 import type { Described } from "../../src/describe.ts";
 import type { Step } from "./server.ts";
 
-type Way = "full" | "least" | "empty";
+/** How to fill a schema in. */
+interface Way {
+  /** Every optional member, or none. */
+  all?: boolean;
+  /** Null wherever it is allowed. */
+  nulls?: boolean;
+  /** Which alternative of a union. */
+  arm?: number;
+  /** An alternative with something of the next one in it. */
+  mixed?: boolean;
+  /** Text that has to be escaped somewhere. */
+  odd?: boolean;
+  /** This number, where a decimal fits. */
+  number?: number;
+}
 type Answer = Exclude<Step, { broken: string }>;
 /** One call: the input, and what the server does with each request. The last step repeats. */
 export interface Case {
   what: string;
   given: any;
+  /** The same for Distilled, with the secrets wrapped. */
+  wrapped: any;
   script: Step[];
   /** Whether the server ends the connection afterwards. */
   close?: boolean;
@@ -19,68 +33,118 @@ export interface Case {
 export const now = 1_800_000_000_000;
 type Any = Record<string, any>;
 
-/** `side` is "in" for a caller's value under the SDK's names, "out" for the wire's names. */
-function value(op: Described, at: number, way: Way, side: "in" | "out", above: number[] = []): any {
-  const type = op.types[at] as Any;
-  const inner = (next: number) => value(op, next, way, side, [...above, at]);
-  const looped = above.includes(at);
-  if (type.nullable && way === "empty") return null;
-  switch (type.kind) {
-    case "Text":
-      return way === "full" ? "a b/é&$1" : "text";
-    case "Number":
-      return way === "full" ? 3 : type.whole ? 4 : 2.5;
-    case "Boolean":
-      return way === "full";
-    case "Other":
-      return type.one_of?.length ? type.one_of[0] : { some: ["thing", 1] };
-    case "Null":
-      return null;
-    case "List":
-      return looped || way === "least" || type.item === undefined
-        ? []
-        : [inner(type.item), inner(type.item)];
-    case "Union":
-      return inner(looped ? type.arms.at(-1) : type.arms[0]);
-    case "Struct": {
+/**
+ * `side` is "in" for a caller's value under the SDK's names, "out" for the wire's names.
+ * `raw` is for an input that the Blood program doesn't read into a type first.
+ */
+function value(
+  op: Described,
+  start: number,
+  way: Way,
+  side: "in" | "out",
+  raw = false,
+  wrap = false,
+) {
+  // No two texts are the same, so that one can't stand in for another.
+  let texts = 0;
+  const at = (index: number, above: number[], ascii: boolean, outer?: number): any => {
+    const type = op.types[index] as Any;
+    // Open data is renamed by the nearest table of names.
+    const names = type.dictionary ?? outer;
+    const entries: Any[] = names === undefined ? [] : (op.dictionaries[names] as Any).entries;
+    const spelled = (key: string) =>
+      side === "in" ? key : (entries.find((e) => e.key === key)?.wire.at(-1) ?? key);
+    const open = (): Any => {
+      const out: Any = { any: [1, "x", null] };
+      for (const e of all ? entries.slice(0, 3) : [])
+        for (const name of side === "in" ? [e.key] : e.wire) out[name] = [{ [name]: ++texts }];
+      return out;
+    };
+    const looped = above.includes(index);
+    // Large types repeat themselves long before this.
+    const all = way.all && !looped && above.length < 6;
+    const inner = (next: number) => at(next, [...above, index], ascii, names);
+    if (type.nullable && way.nulls) return null;
+    if (type.cases) {
+      // The keys of one alternative, and the others' as null: some APIs send all of them.
+      const { keys, tag, tags = [] } = type.cases as Any;
+      const arm = (way.arm ?? 0) % keys.length;
       const out: Any = {};
-      for (const m of type.members ?? []) {
-        // The test program can't tell null from a missing member when it reads an input, so
-        // sending null is tested by hand in engine/tests.blood.
-        const nulls = side === "out" && (op.types[m.of] as Any).nullable;
-        const leave = m.optional && (looped || way === "least" || (way === "empty" && !nulls));
-        if (leave || (side === "out" && m.at === "Header")) continue;
-        const text =
-          way === "full" && side === "in" && m.at === "Header" && op.types[m.of]!.kind === "Text";
-        out[side === "in" ? m.key : m.wire] = text ? "a b/&$1" : inner(m.of);
-      }
-      if (type.item !== undefined && !looped && way !== "least") out["a key"] = inner(type.item);
+      if (way.nulls) for (const key of keys.flat()) out[spelled(key)] = null;
+      const next = (arm + 1) % keys.length;
+      const some = way.mixed ? [...keys[arm].slice(1), ...keys[next].slice(1)] : keys[arm];
+      for (const key of some.slice(0, all ? undefined : 1)) out[spelled(key)] = open();
+      // With nulls everywhere, the tag names another alternative than the keys do.
+      if (tag !== undefined && !way.mixed && (all || side === "in"))
+        out[spelled(tag)] = tags[way.nulls ? next : arm] ?? "none";
       return out;
     }
-    default:
-      return { any: [1, "x", null] };
-  }
-}
-
-const input = (op: Described, way: Way) => value(op, op.input, way, "in");
-
-/** The same input as Distilled takes it, with its secrets wrapped. */
-export function wrapped(op: Described, at: number, given: any): any {
-  const type = op.types[at] as Any;
-  if (given === null || given === undefined) return given;
-  if (type.sensitive) return Redacted.make(given);
-  if (type.kind === "Union")
-    return type.arms.length === 1 ? wrapped(op, type.arms[0], given) : given;
-  if (Array.isArray(given))
-    return type.item === undefined ? given : given.map((v) => wrapped(op, type.item, v));
-  if (typeof given !== "object") return given;
-  return Object.fromEntries(
-    Object.entries(given).map(([key, v]) => {
-      const m = (type.members ?? []).find((m: Any) => m.key === key);
-      const of = m ? m.of : type.item;
-      return [key, of === undefined ? v : wrapped(op, of, v)];
-    }),
-  );
+    switch (type.kind) {
+      case "Text":
+        return way.odd ? `a b/${ascii ? "" : "é"}&$1~${++texts}` : `text${++texts}`;
+      case "Number":
+        return type.whole ? (way.number ? -4 : 4) : (way.number ?? (way.all ? 3 : 2.5));
+      case "Boolean":
+        return way.all ?? false;
+      case "Other":
+        return type.one_of?.length ? type.one_of[0] : { some: ["thing", 1] };
+      case "Null":
+        return null;
+      case "List":
+        if (way.nulls && raw) return [null, 1, null];
+        return all && type.item !== undefined ? [inner(type.item), inner(type.item)] : [];
+      case "Union": {
+        const arm = (way.arm ?? 0) % type.arms.length;
+        const made = inner(type.arms.at(looped ? -1 : arm));
+        if (!way.mixed || looped || made === null || typeof made !== "object") return made;
+        const next = inner(type.arms[(arm + 1) % type.arms.length]);
+        return Array.isArray(made) || Array.isArray(next) ? made : { ...next, ...made };
+      }
+      case "Struct": {
+        const out: Any = {};
+        for (const m of type.members ?? []) {
+          // A Blood program can't tell null from a missing member when it reads its input, so
+          // for the typed SDKs that is tested by hand, in engine/tests.blood.
+          const nulls = way.nulls && (op.types[m.of] as Any).nullable;
+          const typed = side === "in" && !raw;
+          if (m.optional && (nulls ? typed : !all)) continue;
+          if (side === "out" && m.at === "Header") continue;
+          const header = ascii || (side === "in" && m.at === "Header");
+          const verbatim = m.binary || (m.at === "WholeBody" && (op.http as Any).body_media_type);
+          out[side === "in" ? m.key : m.wire] =
+            verbatim && side === "in" ? "raw text" : at(m.of, [...above, index], header, names);
+        }
+        if (type.item !== undefined && all) {
+          out["a key"] = inner(type.item);
+          out["é/~"] = inner(type.item);
+        }
+        return out;
+      }
+      default:
+        return open();
+    }
+  };
+  const secret = (index: number, above: number[], given: any): any => {
+    const type = op.types[index] as Any;
+    if (given === null || given === undefined) return given;
+    if (type.sensitive) return Redacted.make(given);
+    const inner = (next: number, v: any) => secret(next, [...above, index], v);
+    if (type.kind === "Union") {
+      const arm = above.includes(index) ? -1 : (way.arm ?? 0) % type.arms.length;
+      return inner(type.arms.at(arm), given);
+    }
+    if (Array.isArray(given))
+      return type.item === undefined ? given : given.map((v) => inner(type.item, v));
+    if (typeof given !== "object") return given;
+    return Object.fromEntries(
+      Object.entries(given).map(([key, v]) => {
+        const of = type.members?.find((m: Any) => m.key === key)?.of ?? type.item;
+        return [key, of === undefined ? v : inner(of, v)];
+      }),
+    );
+  };
+  const made = at(start, [], false);
+  return wrap ? secret(start, [], made) : made;
 }
 
 /** The value without the members its type doesn't name. Distilled passes those on, and a Blood type can't. */
@@ -102,8 +166,7 @@ function success(op: Described, way: Way): Answer {
   const output = op.types[op.output] as Any;
   const headers: Record<string, string> = { "content-type": "application/json" };
   for (const m of output.members ?? [])
-    if (m.at === "Header" && !(m.optional && way === "least"))
-      headers[m.name] = way === "full" ? "caf\xe9" : "7";
+    if (m.at === "Header" && (way.all || !m.optional)) headers[m.name] = way.odd ? "caf\xe9" : "7";
   const whole = (output.members ?? []).find((m: Any) => m.at === "WholeBody");
   const body = value(op, whole ? whole.of : op.output, way, "out");
   return { status: 200, headers, text: JSON.stringify(body) };
@@ -137,21 +200,51 @@ function failures(op: Described): Answer[] {
     for (const status of error.statuses)
       answers.push({ status, headers, text: '{"message":"said so"}' });
   }
+  // Something else where a matcher looks for text.
+  for (const error of op.errors as Any[])
+    for (const m of error.matchers.filter((m: Any) => m.body.length).slice(0, 1)) {
+      const body: Any = {};
+      for (const at of m.body) body[at.at.slice(1).split("/")[0]] = 7;
+      answers.push({ status: m.status ?? 400, headers, text: JSON.stringify(body) });
+    }
   answers.push({ status: 418, headers, text: '{"message":"teapot"}' });
   answers.push({ status: 599, headers: {}, text: "<html>not json</html>" });
   return answers;
 }
 
 /** Everything one operation is asked to do, in order: they share a retry budget. */
-export function cases(op: Described, first: boolean): Case[] {
-  const least = input(op, "least");
-  const good = success(op, "least");
-  const out: Case[] = (["full", "least", "empty"] as const).map((way) => ({
-    what: way,
-    given: input(op, way),
+export function cases(op: Described, first: boolean, raw = false): Case[] {
+  const input = (way: Way) => ({
+    given: value(op, op.input, way, "in", raw),
+    wrapped: value(op, op.input, way, "in", raw, true),
+  });
+  const full: Way = { all: true, odd: true };
+  const least = input({});
+  const good = success(op, {});
+  const arms = Math.max(
+    ...op.types.map((type: Any) => type.arms?.length ?? type.cases?.keys.length ?? 1),
+  );
+  const ways: Record<string, Way> = {
+    full,
+    least: {},
+    nulls: { nulls: true },
+    "large numbers": { all: true, number: 1e21 },
+    "small numbers": { all: true, number: -1.5e-7 },
+  };
+  for (let arm = 1; arm < Math.min(arms, 8); arm++) {
+    ways["alternative " + (arm + 1)] = { all: true, arm };
+    ways["little of alternative " + (arm + 1)] = { arm };
+    ways["only alternative " + (arm + 1)] = { all: true, arm, nulls: true };
+  }
+  // Blood's types can't mix alternatives.
+  for (let arm = 0; raw && arms > 1 && arm < Math.min(arms, 8); arm++)
+    ways["mix of alternative " + (arm + 1)] = { all: true, arm, mixed: true };
+  const out: Case[] = Object.entries(ways).map(([what, way]) => ({
+    what,
+    ...input(way),
     script: [success(op, way)],
   }));
-  const call = (what: string, ...script: Step[]) => out.push({ what, given: least, script });
+  const call = (what: string, ...script: Step[]) => out.push({ what, ...least, script });
 
   // A path value that would address something else.
   const root = op.types[op.input] as Any;
@@ -160,7 +253,8 @@ export function cases(op: Described, first: boolean): Case[] {
       for (const text of ["", ".", "..", "../x", "a/b", "é😀"])
         out.push({
           what: `${m.key} is ${JSON.stringify(text)}`,
-          given: { ...least, [m.key]: text },
+          given: { ...least.given, [m.key]: text },
+          wrapped: { ...least.wrapped, [m.key]: text },
           script: [good],
         });
 
@@ -202,10 +296,14 @@ export function cases(op: Described, first: boolean): Case[] {
   for (const status of [301, 302, 303, 307, 308]) {
     out.push({
       what: `${status} to a path`,
-      given: out[0]!.given,
+      ...input(full),
       script: [moved(status, "/new/place?x=a%20b#top"), good],
     });
-    call(`${status} to another origin`, moved(status, "{other}/new"), good);
+    out.push({
+      what: `${status} to another origin`,
+      ...input(full),
+      script: [moved(status, "{other}/new"), good],
+    });
   }
   call("moved from place to place", ...[1, 2, 3, 4, 5].map((n) => moved(307, "/" + n)), good);
   call("moved in circles", moved(307, "again"));
@@ -222,7 +320,9 @@ export function cases(op: Described, first: boolean): Case[] {
   call("moved nowhere", { status: 302, headers: {}, text: "" });
   call("not modified", { status: 304, headers: { location: "/x" }, text: "" });
 
-  for (const answer of failures(op)) call(`${answer.status} ${answer.text.slice(0, 80)}`, answer);
+  // Fetch itself sends a request again after a 421.
+  for (const answer of failures(op).filter((answer) => answer.status !== 421))
+    call(`${answer.status} ${answer.text.slice(0, 80)}`, answer);
   call("no connection at all", lost);
 
   // Fail until the host's retry budget is empty. Then the first operation fills it up again,

@@ -1,21 +1,18 @@
-// The typed functions of an SDK over standard input and output. tests/typed/run.ts fills in
-// which SDK, and writes `run`, which picks the function.
+// An SDK as a program of its own, for tests/sdk/run.ts. It makes the calls it is told to and
+// prints what a caller gets. Only the clock and the dice aren't real: a wait is printed and
+// passes at once. The test fills in which SDK, and writes `run`, which picks the function.
 namespace typed
 
 @derive(std.Json)
-struct Job { name: str, input: str }
+struct Job {
+    /// A new operation starts, with a full retry budget.
+    fresh: bool = false,
+    name: str = "",
+    input: str = "",
+}
 
 @derive(std.Json)
-struct Pair { name: str, value: str }
-
-@derive(std.Json)
-struct Answer { status: u64, headers: Vec<Pair>, text: str }
-
-@derive(std.Json)
-struct Sent { method: str, url: str, headers: Vec<Pair>, body: Option<str> }
-
-@derive(std.Json)
-struct Line { sent: Option<Sent> = .None, output: Option<str> = .None, error: Option<str> = .None, broken: Option<str> = .None }
+struct Line { output: Option<str> = .None, error: Option<str> = .None, failure: Option<std.json.Value> = .None, waited: Option<i64> = .None }
 
 fn say(line: Line) needs { std.sys.Stdio } {
     let text = std.json.encode(line)
@@ -23,53 +20,73 @@ fn say(line: Line) needs { std.sys.Stdio } {
     let _: Option<()> = try std.sys.Stdio.write_out(text)
 }
 
-fn hear() -> Option<str> needs { std.sys.Stdio } {
+fn hear() -> Option<Job> needs { std.sys.Stdio } {
     let reader = std.io.StdinLineReader.new(std.io.Options.bounded(268435456))
-    reader.next_line() ?? .None
+    let line: Option<str> = reader.next_line() ?? .None
+    if line is .Some(text) { try std.json.decode<Job>(text) } else { .None }
 }
 
-/// The test is the server.
-layer Asked: distilled.Transport needs { std.sys.Stdio } {
-    fn send(request: distilled.Request) -> distilled.Response fails { distilled.Unsent } {
-        let headers: Vec<Pair> = []
-        for h in request.headers { headers.push(Pair { name: h.name.clone(), value: h.value.clone() }) }
-        let body: Option<str> = .None
-        if request.body is .Some(b) {
-            body = .Some(std.text.from_utf8_lossy(b.bytes))
-            if b.media_type is .Some(t) { headers.push(Pair { name: "content-type", value: t.clone() }) }
-        }
-        say(Line { sent: .Some(Sent { method: request.method.clone(), url: request.url.clone(), headers: move headers, body: move body }) })
-        let line = hear() ?? fail distilled.Unsent { reason: "the test went away", again: false }
-        let answer = std.json.decode<Answer>(line) ?? fail distilled.Unsent { reason: "unreadable answer", again: false }
-        let received: Vec<distilled.Header> = []
-        for h in answer.headers { received.push(distilled.Header { name: h.name.clone(), value: h.value.clone() }) }
-        distilled.Response { status: answer.status, headers: move received, text: answer.text.clone() }
+/// The time both SDKs are told it is.
+const NOW: i64 = 1800000000
+
+layer Told: std.sys.Clock needs { std.sys.Stdio } {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: NOW * 1000000000 } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 { 0 }
+    fn sleep(d: std.time.Duration) { say(Line { waited: .Some(d.ns / 1000000) }) }
+}
+
+/// Every draw is a half. The bytes after it count up, so no two keys are the same.
+layer Halves: std.sys.Random {
+    let calls: std.sync.Mutex<u64> = std.sync.Mutex.new(0)
+    fn bytes(n: u64) -> Vec<u8> {
+        let nth = calls.with { mut c => { c += 1; c } }
+        let out: Vec<u8> = []
+        for i in 0..n { out.push(if i == 0 { 128u8 } else if i < 4 { 0u8 } else { (nth >> (i % 4 * 8) & 255).to_u8() }) }
+        out
     }
 }
 
-fn explain(e: distilled.CallError) -> str {
+fn failed(e: distilled.CallError) -> Line {
+    let out = distilled.Object.new()
     match e {
-        .Refused { reason } => "refused: $reason",
-        .InvalidInput { member, message } => "invalid $member: $message",
-        .Unsent(u) => "unsent: ${u.reason}",
+        .Refused { reason } => out.set("refused", distilled.string(reason.clone())),
+        .InvalidInput { member, message } => {
+            out.set("member", distilled.string(member.clone()))
+            out.set("message", distilled.string(message.clone()))
+        },
+        .Unsent(u) => out.set("unsent", distilled.string(u.reason.clone())),
         .Failure(f) => {
-            let at = if f.mismatch is .Some(m) { " at ${std.text.join(m.path, ".")}, expected ${m.expected}" } else { "" }
-            "${f.status} ${f.tag} ${f.message}$at"
+            if f.cause == .Mismatch { out.set("mismatch", std.json.Value.Bool { value: true }) }
+            out.set("status", std.json.Value.from_u64(f.status))
+            out.set("tag", distilled.string(f.tag.clone()))
+            out.set("message", distilled.string(f.message.clone()))
+            if f.code is .Some(c) { out.set("code", c.clone()) }
+            if f.body is .Some(b) { out.set("body", b.clone()) }
+            if f.retry_after_ms is .Some(ms) { out.set("retryAfter", std.json.Value.from_u64(ms)) }
         },
     }
+    Line { failure: .Some(out.done()) }
 }
 
-fn serve() needs { std.sys.Stdio, SDK.Credentials, distilled.Calls } {
+/// The calls of one operation. Returns whether there is another.
+fn calls() -> bool needs { std.sys.Stdio, SDK.Credentials, distilled.Calls } {
     loop {
-        let .Some(line) = hear() else { break }
-        say(match (try std.json.decode<Job>(line)) {
-            .Ok(job) => run(job),
-            .Err(e) => Line { broken: .Some(e.expected.clone()) },
-        })
+        let job = hear() ?? return false
+        if job.fresh { say(Line {}); return true }
+        say(run(job))
     }
 }
 
-pub fn main() -> u8 needs { std.sys.Stdio } {
-    provide { Asked, CREDENTIALS, distilled.Budget.Unlimited, std.sys.Clock.Fixed, std.sys.Random.Fixed } { serve() }
+pub fn main() -> u8 needs { std.sys.Host } {
+    let base = std.sys.Env.var("BASE") ?? ""
+    // Plain HTTP to this machine, which the default client rightly refuses.
+    let local = http.ClientReactorConfig { allow_http: true, allow_private_ips: true }
+    provide { std.tasks.PoolTasks, http.DnsLookup, http.Client.Reactor(local), distilled.web.Web, CREDENTIALS } {
+        loop {
+            let more = provide { distilled.Budget.PerHost, Told, Halves } { calls() }
+            if !more { break }
+        }
+    }
     0
 }

@@ -1,6 +1,7 @@
 // Write the Blood declarations of an SDK: its types, its errors and one line per
 // operation. Everything an operation does is in its data and in the engine, so nothing
 // here may ever produce logic.
+import { createHash } from "node:crypto";
 import type { Described, ErrorClass, Type } from "./describe.ts";
 import type { Published } from "./operations.ts";
 import { Undescribed } from "./describe.ts";
@@ -247,7 +248,7 @@ function shapes(types: Type[]): string[] {
     now = local.map((text, at) => hash(text + inside[at]!.map((next) => now[next]).join()));
   return now;
 }
-const hash = (text: string) => Bun.hash(text).toString(36);
+const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 
 const kind = (type: Type) =>
   type.nullable || type.sensitive

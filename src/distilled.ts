@@ -81,3 +81,13 @@ export function sources(name: string) {
   }
   return join(root, at);
 }
+
+/** The names of Distilled's packages. */
+export function packages() {
+  fetch(remote, revision);
+  const listed = git("ls-tree", "--name-only", revision, "--", "packages/").toString();
+  return listed
+    .split("\n")
+    .filter(Boolean)
+    .map((path) => path.slice("packages/".length));
+}

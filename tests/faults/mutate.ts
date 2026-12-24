@@ -101,7 +101,7 @@ export function faults(file: string, text: string): Fault[] {
     for (const m of piece.matchAll(/(?<![\w.])\d+(?=(?:u8|u32|u64|i64)?\b)(?!\.\d)/g))
       add(start + m.index, start + m.index + m[0].length, String(Number(m[0]) + 1));
   }
-  for (const [start, end] of strings) add(start + 1, end - 1, text.slice(start + 1, end - 1) + "x");
+  for (const [start, end] of strings) add(start + 1, end - 1, text.slice(start + 1, end - 1) + "~");
   // A statement left out: a line, or a block's only statement, that calls or assigns.
   let at = 0;
   for (const line of lines) {

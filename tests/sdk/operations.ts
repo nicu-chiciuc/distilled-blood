@@ -1,0 +1,177 @@
+// Operations from all of Distilled's REST SDKs, run by the engine as they are: data.
+//
+//   node --conditions=bun tests/sdk/operations.ts
+//
+// A typed SDK shows the engine only what its own API needs. The operations here have, between
+// them, everything the others need too. tests/sdk/choose.ts chose them.
+//
+// Both sides get the same address and key, because what an SDK writes by hand isn't part of
+// an operation.
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { checkout } from "../../src/distilled.ts";
+import { describer, live } from "../../src/operations.ts";
+import { compare, program } from "./compare.ts";
+
+const chosen = readFileSync(join(import.meta.dirname, "operations.txt"), "utf8")
+  .split("\n")
+  .filter(Boolean);
+const files = [...new Set(chosen.map((line) => line.split(" ")[0]!))];
+const sdks = [...new Set(files.map((file) => file.split("/")[0]!))];
+const operations = (await live(sdks, files)).filter((o) => chosen.includes(`${o.file} ${o.name}`));
+
+const binary = program(
+  "typed_operations",
+  undefined,
+  "typed_operations.FromEnv",
+  `service Credentials { fn base() -> str; }
+
+layer FromEnv: Credentials needs { std.sys.Env } { fn base() -> str { std.sys.Env.var("BASE") ?? "" } }
+
+layer Plain: distilled.Provider needs { Credentials } {
+    fn base_url(_target: distilled.Target) -> str { Credentials.base() }
+    fn headers() -> Vec<distilled.Header> { [distilled.Header { name: "Authorization", value: "Bearer key" }] }
+}
+
+fn run(job: Job) -> Line needs { Credentials, distilled.Calls } {
+    let op = match (try std.json.decode<distilled.Operation>(job.name)) {
+        .Ok(op) => move op,
+        .Err(e) => return failed(.Refused { reason: "the operation: \${e.expected} at \${e.field ?? "?"}" }),
+    }
+    let input = std.json.Value.parse(job.input) ?? .Null
+    provide { Plain } {
+        try {
+            let reply = distilled.run(op, input)?
+            let out = distilled.Object.new()
+            out.set("value", reply.value.clone())
+            let secrets: Vec<std.json.Value> = []
+            for s in reply.secrets { secrets.push(distilled.string(s.clone())) }
+            out.set("secrets", distilled.array(move secrets))
+            Line { output: .Some(std.json.encode(out.done())) }
+        } catch {
+            distilled.CallError.Failure(f) => {
+                let declared = f.cause is .Declared { .. } || f.cause is .Status { .. }
+                let line = failed(.Failure(f.clone()))
+                if declared { line.error = .Some(std.json.encode(f.fields)) }
+                line
+            },
+            e => failed(e),
+        }
+    }
+}
+`,
+);
+
+const core = join(checkout(["core"]), "packages/core/src");
+const API = await import(join(core, "api.ts"));
+const { makeRetryService } = await import(join(core, "retry.ts"));
+const { restProtocol } = await import(join(core, "protocol-rest.ts"));
+const { responseStatusOf } = await import(join(core, "response-status.ts"));
+const state = Symbol.for("@distilled.cloud/core/api/OperationState");
+class Address extends Context.Service<Address, Effect.Effect<string>>()("tests/Address") {}
+const failure = (tag: string) => (info: any) =>
+  Object.assign(Error(info.message), info, { _tag: tag });
+const protocol = restProtocol({
+  credentials: Address,
+  baseUrl: (base: string) => base,
+  headers: () => ({ Authorization: "Bearer key" }),
+  unknownError: failure("Unknown"),
+  parseError: failure("ParseError"),
+});
+const retry = makeRetryService("tests/Retry");
+
+/** Where the secrets are, as Blood names the places. */
+function secrets(value: unknown, at = ""): string[] {
+  if (Redacted.isRedacted(value)) return [at];
+  if (value === null || typeof value !== "object") return [];
+  const step = (key: string) => key.replaceAll("~", "~0").replaceAll("/", "~1");
+  return Object.entries(value).flatMap(([key, v]) => secrets(v, `${at}/${step(key)}`));
+}
+
+// Which headers a redirect may carry to another origin. No operation has all of them.
+const S = await import(join(core, "schema.ts"));
+const T = await import(join(core, "trait.ts"));
+const { CROSS_ORIGIN_HEADERS } = await import(join(core, "send.ts"));
+// An HTTP client writes these two itself.
+const own = ["content-length", "accept-encoding"];
+const headers = [...CROSS_ORIGIN_HEADERS, "x-api-key", "cookie"].filter((h) => !own.includes(h));
+const everyHeader = API.make(() => ({
+  input: S.Struct(
+    Object.fromEntries(headers.map((h) => [h, S.optional(S.String).pipe(T.Header(h))])),
+  ).pipe(T.Http({ method: "GET", uri: "/headers" })),
+  output: S.Struct({}),
+  protocol,
+}));
+const describes = await describer(checkout(["core"]));
+operations.push({
+  file: "tests",
+  name: "everyHeader",
+  call: everyHeader,
+  describe: () => describes("everyHeader", everyHeader),
+});
+
+const { differences, compared } = await compare(
+  operations.map(({ file, name, call, describe }) => {
+    const op = describe();
+    const config = call[state].configFn();
+    const neutral = API.make(() => ({ ...config, protocol, retry }));
+    return { name: JSON.stringify(op), title: `${file} ${name}`, op, call: neutral };
+  }),
+  {
+    binary,
+    raw: true,
+    env: (base) => ({ BASE: base }),
+    credentials: Layer.effect(
+      Address,
+      Effect.sync(() => Effect.succeed(process.env.BASE!)),
+    ),
+    results(op, distilled, { output, error, failure }) {
+      if (distilled._tag === "Success") {
+        const blood = output ? JSON.parse(output) : { error, failure };
+        blood.secrets?.sort();
+        const found = secrets(distilled.success).sort();
+        return [{ value: distilled.success, secrets: found }, blood];
+      }
+      const {
+        _tag,
+        member,
+        message,
+        code,
+        body,
+        retryAfter,
+        headers: _,
+        ...fields
+      } = distilled.failure;
+      const status = responseStatusOf(distilled.failure);
+      if (/ParseError$/.test(_tag)) {
+        const { mismatch, body: read } = failure ?? {};
+        return [
+          { mismatch: true, status, body },
+          { mismatch, status: failure?.status, body: read },
+        ];
+      }
+      if (_tag === "InvalidInput") return [{ member, message }, failure ?? { output }];
+      if (_tag === "HttpClientError")
+        return ["unsent", failure?.unsent ? "unsent" : { output, failure }];
+      const blood = { ...(error ? JSON.parse(error) : {}), ...failure };
+      delete blood.headers;
+      const declared = op.errors.some((e) => e.tag === _tag);
+      // A declared error keeps only the members its class names.
+      if (declared && body === undefined) delete blood.body;
+      if (declared && code === undefined) delete blood.code;
+      if (declared && retryAfter === undefined) delete blood.retryAfter;
+      const tag = declared || _tag === "InternalServerError" ? _tag : "";
+      // Distilled gives a declared error the code 0 when the server gave none.
+      const own = declared && code === 0 ? undefined : code;
+      if (declared && blood.code === 0) delete blood.code;
+      return [{ ...fields, status, tag, message, code: own, body, retryAfter }, blood];
+    },
+  },
+);
+for (const line of differences.slice(0, Number(process.env.SHOW ?? 40))) console.log(line);
+console.log(`\n${differences.length} of ${compared} calls differ from Distilled.`);
+process.exit(differences.length || !compared ? 1 : 0);

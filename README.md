@@ -46,6 +46,11 @@ answers, every declared failure, answers of the wrong shape, servers that recove
 wait, move or drop the connection. What arrives at the server, how long each SDK waits and what
 the caller gets have to be the same. Only the clock and the dice are fixed.
 
+**Operations from every SDK** (`bun run test:operations`). A typed SDK shows the engine only what
+its own API needs. So the same comparison runs operations as plain data, taken from all of
+Distilled's SDKs. `tests/sdk/choose.ts` picks the fewest that have, between them, every kind of
+member, type and error that any of them has.
+
 **Distilled's own tests** (`bun run test:engine [file ...]`). Its test files run unmodified with
 the Blood engine in place of its REST engine. They are TypeScript, so
 `tests/upstream/protocol-rest.ts` passes values between the two languages. On every run:

@@ -1,6 +1,7 @@
 // Break the Blood code in every small way and see whether the other tests notice.
 //
 //   bun tests/faults/run.ts [file ...]
+//   bun tests/faults/run.ts .cache/built/unnoticed.txt    the ones left over from last time
 //
 // A test can pass without looking at Blood at all: something around it does the work, or
 // nothing checks the answer. Then breaking Blood goes unnoticed. So every fault has to fail
@@ -30,14 +31,20 @@ const sdks = readdirSync(join(repo, "sdks"));
 const engine = readdirSync(join(repo, "engine"))
   .filter((name) => name.endsWith(".blood") && !["package.blood", "tests.blood"].includes(name))
   .map((name) => "engine/" + name);
+const given = process.argv.slice(2);
+const key = ({ file, before, after }: Fault) => `${file}: ${before} => ${after}`;
+const listed = given
+  .filter((name) => name.endsWith(".txt"))
+  .flatMap((name) => readFileSync(name, "utf8").split("\n"));
 const files =
-  process.argv.length > 2
-    ? process.argv.slice(2)
+  given.length && !listed.length
+    ? given
     : [...engine, "web/web.blood", ...sdks.map((sdk) => `sdks/${sdk}/${sdk}.blood`)];
 /** `SHARD=2/4` takes every fourth fault, so that several machines can share the work. */
 const [shard, shards] = (process.env.SHARD ?? "1/1").split("/").map(Number) as [number, number];
 const planted = files
   .flatMap((file) => faults(file, readFileSync(join(repo, file), "utf8")))
+  .filter((fault) => !listed.length || listed.includes(key(fault)))
   .filter((_, i) => i % shards === shard - 1);
 
 /** A copy of the repository to break. Downloads are shared, and what is built is not. */
@@ -84,7 +91,7 @@ function succeeds(at: string, [, command, args]: Check, show = false) {
       group.on("close", () => {
         const kilobytes = sizes.split("\n").reduce((sum, size) => sum + Number(size), 0);
         // A fault can make a loop endless, or make it fill the memory.
-        if (kilobytes < 8e6 && Date.now() - started < 300_000) return;
+        if (kilobytes < 8e6 && Date.now() - started < 120_000) return;
         stopped = true;
         kill();
       });
@@ -106,7 +113,9 @@ function checks(file: string): Check[] {
     "node",
     ["--conditions=bun", "tests/sdk/run.ts", sdk],
   ]);
-  if (folder !== "engine") return compare;
+  if (folder === "sdks") return compare;
+  compare.unshift(["operations", "node", ["--conditions=bun", "tests/sdk/operations.ts"]]);
+  if (folder === "web") return compare;
   return [
     ["Distilled's tests", process.execPath, ["tests/upstream/run.ts"]],
     ["Blood's tests", blood, ["test", "engine"]],
@@ -115,7 +124,6 @@ function checks(file: string): Check[] {
 }
 
 const harmless = join(import.meta.dirname, "harmless.txt");
-const key = ({ file, before, after }: Fault) => `${file}: ${before} => ${after}`;
 const explained = new Set(
   readFileSync(harmless, "utf8")
     .split("\n")
@@ -165,7 +173,7 @@ await Promise.all(
 );
 writeFileSync(join(built, "unnoticed.txt"), unnoticed.map(key).join("\n"));
 const stale =
-  shards === 1 && process.argv.length === 2
+  shards === 1 && !given.length
     ? [...explained].filter((line) => !planted.some((f) => key(f) === line))
     : [];
 for (const line of stale) console.log("No longer a fault, remove it from harmless.txt: " + line);

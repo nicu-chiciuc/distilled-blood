@@ -56,13 +56,13 @@ const all = emitted.flatMap((e) =>
     input: `${e.namespace}.${w.input}`,
   })),
 );
-// tests/faults runs this once for every fault, and starts with a few operations.
-const written = process.env.AGAIN === "few" ? few(all, (f) => f.operation.describe()) : all;
+// tests/faults runs this once for every fault, so it takes a few operations.
+const written = process.env.AGAIN ? few(all, (f) => f.operation.describe()) : all;
 const credentials = await import(join(repo, "sdks", sdk, "test.ts"));
 
 // A Blood program with one line per typed function. It is written fresh each time. Each SDK
 // has its own, so that Blood compiles only what changed.
-const typed = "typed_" + namespace + (process.env.AGAIN === "few" ? "_few" : "");
+const typed = "typed_" + namespace + (process.env.AGAIN ? "_few" : "");
 const program = join(import.meta.dirname, "programs", typed);
 mkdirSync(program, { recursive: true });
 writeFileSync(

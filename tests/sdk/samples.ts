@@ -89,9 +89,10 @@ function value(
       const next = (arm + 1) % keys.length;
       const some = way.mixed ? [...keys[arm].slice(1), ...keys[next].slice(1)] : keys[arm];
       for (const key of some.slice(0, all ? undefined : 1)) out[spelled(key)] = open();
-      // With nulls everywhere, the tag names another alternative than the keys do.
+      // With nulls everywhere, the tag names the alternative before the one with these keys.
+      const before = (arm + keys.length - 1) % keys.length;
       if (tag !== undefined && !way.mixed && (all || side === "in"))
-        out[spelled(tag)] = tags[way.nulls ? next : arm] ?? "none";
+        out[spelled(tag)] = tags[way.nulls ? before : arm] ?? "none";
       if (side === "out") out.notPromised = 1;
       return out;
     }

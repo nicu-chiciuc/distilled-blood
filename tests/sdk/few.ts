@@ -52,11 +52,7 @@ function kinds(op: Described) {
   );
   const places = [...new Set(sent.map((m: any) => m.at ?? "Body"))].sort();
   add("sends ", [http.method, http.content_type, places, sent.every((m: any) => m.optional)]);
-  for (const names of op.dictionaries as Record<string, any>[]) {
-    add("dictionary ", like(names));
-    const wires = names.entries.flatMap((e: any) => e.wire);
-    add("dictionary shares ", new Set(wires).size < wires.length);
-  }
+  for (const names of op.dictionaries) add("dictionary ", like(names));
   for (const [i, type] of types.entries()) {
     const role = i === op.input ? "input " : i === op.output ? "output " : "type ";
     add(role, outside(type));

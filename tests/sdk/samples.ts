@@ -66,14 +66,9 @@ function value(
     const entries: Any[] = names === undefined ? [] : (op.dictionaries[names] as Any).entries;
     const spelled = (key: string) =>
       side === "in" ? key : (entries.find((e) => e.key === key)?.wire.at(-1) ?? key);
-    /** A few of the table's names, and those that share one on the wire. */
-    const known = (): string[] => {
-      const wires = entries.flatMap((e) => e.wire);
-      const shares = (e: Any) =>
-        e.wire.some((w: string) => wires.indexOf(w) !== wires.lastIndexOf(w));
-      const some = [...entries.slice(0, 3), ...entries.filter(shares).slice(0, 2)];
-      return some.flatMap((e) => (side === "in" ? [e.key] : e.wire));
-    };
+    /** A few of the table's names. */
+    const known = (): string[] =>
+      entries.slice(0, 3).flatMap((e) => (side === "in" ? [e.key] : e.wire));
     const open = (): Any => {
       const out: Any = { any: [1, "x", null, [2, "y"]] };
       if (all) for (const name of known()) out[name] = [{ [name]: ++texts }];

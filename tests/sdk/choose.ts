@@ -2,7 +2,7 @@
 // that have every kind of thing all of them have. An SDK can have a protocol of its own. Its
 // operations are still data that the engine has to follow.
 //
-//   node --conditions=bun tests/sdk/choose.ts
+//   node --conditions=bun --max-old-space-size=16000 tests/sdk/choose.ts
 //
 // Run it when the Distilled revision or tests/sdk/few.ts changes.
 import { writeFileSync } from "node:fs";

@@ -6,15 +6,14 @@ pub service Transport { fn send(request: Request) -> Response from {} fails { Un
 /// No whole response came back.
 pub struct Unsent {
     pub reason: str,
-    /// Whether the same request can be sent once more.
-    pub again: bool = true,
-    /// The status, when a response began and then broke off.
+    /// The status, when a response began and then broke off. Without one the server may not have
+    /// seen the request, and the call sends it again.
     pub status: Option<u64> = .None,
 }
 
 /// Why a call failed, when it isn't one of the errors the operation declares.
 pub enum CallError {
-    /// The provider refused the call before a request was sent.
+    /// There is nothing to send: the provider refused, or the address isn't one.
     Refused { reason: str },
     /// The input can't be sent as it is.
     InvalidInput { member: str, message: str },
@@ -33,9 +32,8 @@ pub struct Retries {
     pub throttling_base_ms: Option<u64> = .Some(1000),
     pub factor: f64 = 2.0,
     pub cap_ms: u64 = 20000,
-    /// Wait a random part of the delay. Otherwise wait all of it and up to `jitter_ms` more.
-    pub full_jitter: bool = true,
-    pub jitter_ms: u64 = 0,
+    /// Wait all of the delay and up to this much more. Otherwise wait a random part of it.
+    pub jitter_ms: Option<u64> = .None,
     /// Lengthen the wait when the server asks for it.
     pub server_hint: bool = true,
     /// Spend from the host's budget.
@@ -53,8 +51,7 @@ pub fn call<I: std.Json, O: std.Json, E: std.Json>(op: Operation, input: I) -> R
     let given = plain_numbers(std.json.Value.parse(std.json.encode(input)) ?? .Null)
     let reply = try { run(op, given)? } catch {
         CallError.Failure(f) => {
-            let has_name = !f.tag.is_empty()
-            let known: Option<E> = if has_name { try std.json.decode<E>(named(f)) } else { .None }
+            let known: Option<E> = try std.json.decode<E>(named(f))
             if known is .Some(e) { return .Err(move e) }
             fail CallError.Failure(move f)
         },
@@ -63,8 +60,8 @@ pub fn call<I: std.Json, O: std.Json, E: std.Json>(op: Operation, input: I) -> R
     match (try std.json.decode<O>(std.json.encode(plain_numbers(reply.value)))) {
         .Ok(output) => .Ok(move output),
         .Err(e) => fail CallError.Failure(Failure {
-            cause: .Mismatch, status: reply.status, message: "The response does not match its type: expected ${e.expected} at ${e.field ?? "the top"}",
-            mismatch: .Some(Mismatch { path: [e.field ?? ""], expected: e.expected.clone(), found: .None }),
+            cause: .Mismatch, status: reply.status,
+            message: "The response does not match its type: expected ${e.expected} at ${e.field ?? "the top"}",
         }),
     }
 }
@@ -96,7 +93,7 @@ pub fn run(op: Operation, input: std.json.Value) -> Reply
         let again = Provider.retry(error, marked(op, error))
         if again == .Never || (retries.max is .Some(most) && tried >= most) { fail move error }
         let asked: Option<u64> = if error is .Failure(f) { f.retry_after_ms } else { .None }
-        let .Some(ms) = wait(retries, Provider.hint_cap_ms(), again, tried, fraction(), if retries.server_hint { bounded } else { .None }, if retries.server_hint { asked } else { .None }) else { fail move error }
+        let .Some(ms) = wait(retries, Provider.hint_cap_ms(), again, tried, fraction(), bounded, asked) else { fail move error }
         if retries.budgeted {
             paid = Budget.withdraw(host, again == .Throttling)
             if paid is .None {
@@ -114,9 +111,9 @@ priv fn tuned(op: Operation) -> Retries {
     let r = Retries {}
     let .Some(t) = op.retries else { return r }
     Retries {
-        max: if t.max is .Some(_) { t.max } else { r.max }, base_ms: t.base_ms ?? r.base_ms,
-        throttling_base_ms: if t.throttling_base_ms is .Some(_) { t.throttling_base_ms } else { r.throttling_base_ms },
-        factor: t.factor ?? r.factor, cap_ms: t.cap_ms ?? r.cap_ms, long_poll: t.long_poll ?? r.long_poll,
+        max: if t.max is .Some(_) { t.max } else { r.max },
+        base_ms: t.base_ms ?? r.base_ms, factor: t.factor ?? r.factor, cap_ms: t.cap_ms ?? r.cap_ms,
+        long_poll: t.long_poll ?? r.long_poll,
     }
 }
 
@@ -124,12 +121,12 @@ priv fn attempt(op: Operation, input: std.json.Value, mut bounded: Option<u64>, 
     needs { Provider, Transport, Budget, std.sys.Clock } fails { CallError } {
     try {
         let ready = request(op, input)?
-        host = host_of(ready.url)
+        host = host_of(ready.url)?
         let response = Transport.send(ready)?
         for _ in 0..5 {
             let .Some(next) = moved(ready, response) else { break }
             ready = move next
-            host = host_of(ready.url)
+            host = host_of(ready.url)?
             response = Transport.send(ready)?
         }
         if response.status >= 300 { bounded = bounded_hint(response.headers) } else { Budget.earn(host) }
@@ -137,9 +134,9 @@ priv fn attempt(op: Operation, input: std.json.Value, mut bounded: Option<u64>, 
     } catch {
         Refused { reason } => fail CallError.Refused { reason: move reason },
         InvalidInput { member, message } => fail CallError.InvalidInput { member: move member, message: move message },
-        Unsent { reason, again, status } => {
+        Unsent { reason, status } => {
             if status is .Some(s) && s < 300 { Budget.earn(host) }
-            fail CallError.Unsent(Unsent { reason: move reason, again, status })
+            fail CallError.Unsent(Unsent { reason: move reason, status })
         },
         f => fail CallError.Failure(move f),
     }
@@ -148,7 +145,7 @@ priv fn attempt(op: Operation, input: std.json.Value, mut bounded: Option<u64>, 
 /// Only an error marked as worth retrying is retried. A status alone never is.
 priv fn marked(op: Operation, error: CallError) -> Retry {
     match error {
-        .Unsent(u) => if u.again { .Transient } else { .Never },
+        .Unsent(u) => if u.status is .None { .Transient } else { .Never },
         .Failure(f) => match f.cause {
             .Declared { class } => op.errors[class].retry,
             .Status { class } => op.errors[class].retry,
@@ -166,7 +163,8 @@ pub fn wait(r: Retries, hint_cap_ms: u64, kind: Retry, tried: u64, random: f64, 
     let grown = (if kind == .Throttling { r.throttling_base_ms ?? r.base_ms } else { r.base_ms }).to_f64()
     for _ in 0..tried { grown *= r.factor }
     let full = std.num.min(grown, r.cap_ms.to_f64())
-    let own = if r.full_jitter { (random * full).to_u64() } else { (full + random * r.jitter_ms.to_f64()).to_u64() }
+    let own = (if r.jitter_ms is .Some(more) { full + random * more.to_f64() } else { random * full }).to_u64()
+    if !r.server_hint { return .Some(own) }
     if bounded is .Some(ms) { return .Some(std.num.min(std.num.max(ms, own), own + 5000)) }
     let .Some(ms) = asked else { return .Some(own) }
     if ms > hint_cap_ms { .None } else { .Some(std.num.max(ms, own)) }
@@ -178,7 +176,7 @@ priv fn bounded_hint(headers: Vec<Header>) -> Option<u64> {
     for name in ["x-amz-retry-after", "x-distilled-retry-after"] {
         let .Some(raw) = header(headers, name) else { continue }
         let ms: Option<u64> = try std.num.parse_u64(raw.trim())
-        if ms is .Some(n) { found = .Some(std.num.max(n, found ?? 0)) }
+        if ms is .Some(n) { found = .Some(if found is .Some(before) { std.num.max(n, before) } else { n }) }
     }
     found
 }

@@ -35,6 +35,12 @@ layer FromEnv: Credentials needs { std.sys.Env } { fn base() -> str { std.sys.En
 layer Plain: distilled.Provider needs { Credentials } {
     fn base_url(_target: distilled.Target) -> str { Credentials.base() }
     fn headers() -> Vec<distilled.Header> { [distilled.Header { name: "Authorization", value: "Bearer key" }] }
+    fn classify(failure: distilled.Failure) -> Option<std.json.Value> {
+        if failure.status != 417 { return .None }
+        let own = distilled.Object.new()
+        own.set("own", distilled.string(failure.message.clone()))
+        .Some(own.done())
+    }
 }
 
 fn run(job: Job) -> Line needs { Credentials, distilled.Calls } {
@@ -54,7 +60,7 @@ fn run(job: Job) -> Line needs { Credentials, distilled.Calls } {
             Line { output: .Some(std.json.encode(out.done())) }
         } catch {
             distilled.CallError.Failure(f) => {
-                let declared = f.cause is .Declared { .. } || f.cause is .Status { .. }
+                let declared = f.cause is .Declared { .. } || f.cause is .Status { .. } || f.cause == .Provider
                 let line = failed(.Failure(f.clone()))
                 if declared { line.error = .Some(std.json.encode(f.fields)) }
                 line
@@ -80,6 +86,9 @@ const protocol = restProtocol({
   baseUrl: (base: string) => base,
   headers: () => ({ Authorization: "Bearer key" }),
   unknownError: failure("Unknown"),
+  // Some SDKs know a failure by more than its operation declares.
+  classifyError: (info: any) =>
+    info.status === 417 ? failure("Own")({ ...info, own: info.message }) : undefined,
   parseError: failure("ParseError"),
 });
 const retry = makeRetryService("tests/Retry");
@@ -99,20 +108,25 @@ const { CROSS_ORIGIN_HEADERS } = await import(join(core, "send.ts"));
 // An HTTP client writes these two itself.
 const own = ["content-length", "accept-encoding"];
 const headers = [...CROSS_ORIGIN_HEADERS, "x-api-key", "cookie"].filter((h) => !own.includes(h));
-const everyHeader = API.make(() => ({
-  input: S.Struct(
-    Object.fromEntries(headers.map((h) => [h, S.optional(S.String).pipe(T.Header(h))])),
-  ).pipe(T.Http({ method: "GET", uri: "/headers" })),
+const everyHeader = (method: string) =>
+  API.make(() => ({
+    input: S.Struct(
+      Object.fromEntries(headers.map((h) => [h, S.optional(S.String).pipe(T.Header(h))])),
+    ).pipe(T.Http({ method, uri: "/headers" })),
+    output: S.Struct({}),
+    protocol,
+  }));
+// One that tries for so long that the wait stops growing.
+const patient = API.make(() => ({
+  input: S.Struct({}).pipe(T.Http({ method: "GET", uri: "/patient" })),
   output: S.Struct({}),
+  retryPolicy: { maxAttempts: 12 },
   protocol,
 }));
 const describes = await describer(checkout(["core"]));
-operations.push({
-  file: "tests",
-  name: "everyHeader",
-  call: everyHeader,
-  describe: () => describes("everyHeader", everyHeader),
-});
+const made = { getHeaders: everyHeader("GET"), postHeaders: everyHeader("POST"), patient };
+for (const [name, call] of Object.entries(made))
+  operations.push({ file: "tests", name, call, describe: () => describes(name, call) });
 
 const { differences, compared } = await compare(
   operations.map(({ file, name, call, describe }) => {
@@ -156,7 +170,7 @@ const { differences, compared } = await compare(
       }
       if (_tag === "InvalidInput") return [{ member, message }, failure ?? { output }];
       if (_tag === "HttpClientError")
-        return ["unsent", failure?.unsent ? "unsent" : { output, failure }];
+        return ["unsent", failure?.unsent || failure?.refused ? "unsent" : { output, failure }];
       const blood = { ...(error ? JSON.parse(error) : {}), ...failure };
       delete blood.headers;
       const declared = op.errors.some((e) => e.tag === _tag);

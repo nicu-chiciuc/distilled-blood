@@ -15,6 +15,8 @@ interface Way {
   mixed?: boolean;
   /** Text that has to be escaped somewhere. */
   odd?: boolean;
+  /** Headers with a character that no header can carry. */
+  wide?: boolean;
   /** This number, where a decimal fits. */
   number?: number;
 }
@@ -31,6 +33,8 @@ export interface Case {
 }
 /** The time both SDKs are told it is, in milliseconds. */
 export const now = 1_800_000_000_000;
+/** Fetch never shows these: it fails after a 407, and sends the request again after a 421. */
+const fetches = [407, 421];
 type Any = Record<string, any>;
 
 /**
@@ -47,7 +51,7 @@ function value(
 ) {
   // No two texts are the same, so that one can't stand in for another.
   let texts = 0;
-  const at = (index: number, above: number[], ascii: boolean, outer?: number): any => {
+  const at = (index: number, above: number[], header: boolean, outer?: number): any => {
     const type = op.types[index] as Any;
     // Open data is renamed by the nearest table of names.
     const names = type.dictionary ?? outer;
@@ -66,7 +70,7 @@ function value(
     const looped = above.includes(index);
     // Large types repeat themselves long before this.
     const all = way.all && !looped && above.length < 6;
-    const inner = (next: number) => at(next, [...above, index], ascii, names);
+    const inner = (next: number) => at(next, [...above, index], header, names);
     if (type.nullable && way.nulls) return null;
     if (type.cases) {
       // The keys of one alternative, and the others' as null: some APIs send all of them.
@@ -84,8 +88,11 @@ function value(
     }
     switch (type.kind) {
       case "Text":
-        // The rat is one character outside the first 65536, and \x7f is the last of ASCII.
-        return way.odd ? `a b/${ascii ? "" : "é🐀\x7f"}&$1~${++texts}` : `text${++texts}`;
+        // \u{10000} is the first character that takes two units, and \x7f is the last of ASCII.
+        // Blood's HTTP client sends only those bytes above \x7f that together read as UTF-8, as
+        // these two do.
+        if (header && !way.wide) return way.odd ? `a b/Ã©&$1~${++texts}` : `text${++texts}`;
+        return way.odd ? `a b/é\u{10000}🐀\x7f&$1~${++texts}` : `text${++texts}`;
       case "Number":
         return type.whole ? (way.number ? -4 : 4) : (way.number ?? (way.all ? 3 : 2.5));
       case "Boolean":
@@ -113,10 +120,10 @@ function value(
           const typed = side === "in" && !raw;
           if (m.optional && (nulls ? typed : !all)) continue;
           if (side === "out" && m.at === "Header") continue;
-          const header = ascii || (side === "in" && m.at === "Header" && m.style !== "Json");
+          const sent = header || (side === "in" && m.at === "Header" && m.style !== "Json");
           const verbatim = m.binary || (m.at === "WholeBody" && (op.http as Any).body_media_type);
           out[side === "in" ? m.key : m.wire] =
-            verbatim && side === "in" ? "raw text" : at(m.of, [...above, index], header, names);
+            verbatim && side === "in" ? "raw text" : at(m.of, [...above, index], sent, names);
         }
         if (type.item !== undefined && all) {
           out["a key"] = inner(type.item);
@@ -170,11 +177,15 @@ function success(op: Described, way: Way): Answer {
   const output = op.types[op.output] as Any;
   const headers: Record<string, string> = { "content-type": "application/json" };
   for (const m of output.members ?? [])
-    if (m.at === "Header" && (way.all || !m.optional)) headers[m.name] = way.odd ? "caf\xe9" : "7";
+    if (m.at === "Header" && (way.all || !m.optional))
+      headers[m.name] = way.odd ? "caf\xe9 \xa2\x80" : "7";
   const whole = (output.members ?? []).find((m: Any) => m.at === "WholeBody");
   const body = value(op, whole ? whole.of : op.output, way, "out");
   return { status: 200, headers, text: JSON.stringify(body) };
 }
+
+/** What a matcher looks for, by itself or inside other words. */
+const spoken = ({ text, whole }: Any) => (whole ? text : `before ${text} after`);
 
 /** One answer for everything that selects an error, and one that nothing declares. */
 function failures(op: Described): Answer[] {
@@ -183,7 +194,7 @@ function failures(op: Described): Answer[] {
   for (const error of op.errors as Any[]) {
     for (const m of error.matchers) {
       const body: Any = {
-        message: m.message?.equals ?? `before ${m.message?.includes ?? "it"} after`,
+        message: spoken(m.message ?? { text: "it" }),
       };
       if (m.code !== undefined) body.code = m.code;
       for (const at of m.body) {
@@ -197,11 +208,11 @@ function failures(op: Described): Answer[] {
         path.forEach((key: string, i: number) => {
           into = into[key] ??= /^\d+$/.test(path[i + 1] ?? last) ? [] : {};
         });
-        into[last] = at.text ? (at.text.equals ?? `before ${at.text.includes} after`) : at.value;
+        into[last] = at.text ? spoken(at.text) : at.value;
       }
       const sent = {
         ...headers,
-        ...Object.fromEntries(m.headers.map((h: Any) => [h.at, h.text.equals ?? h.text.includes])),
+        ...Object.fromEntries(m.headers.map((h: Any) => [h.at, h.text.text])),
       };
       answers.push({ status: m.status ?? 400, headers: sent, text: JSON.stringify(body) });
     }
@@ -216,6 +227,12 @@ function failures(op: Described): Answer[] {
       answers.push({ status: m.status ?? 400, headers, text: JSON.stringify(body) });
     }
   answers.push({ status: 418, headers, text: '{"message":"teapot"}' });
+  // Every place where one API or another says what went wrong.
+  const said = Object.fromEntries(
+    ["code", "name", "type", "error", "message", "detail", "title"].map((key) => [key, "a " + key]),
+  );
+  for (const body of [said, { ...said, code: 7, name: 8, message: 9 }, { error: said }])
+    answers.push({ status: 418, headers, text: JSON.stringify(body) });
   answers.push({ status: 599, headers: {}, text: "<html>not json</html>" });
   return answers;
 }
@@ -236,10 +253,11 @@ export function cases(op: Described, first: boolean, raw = false): Case[] {
     full,
     least: {},
     nulls: { nulls: true },
+    "headers outside Latin-1": { all: true, odd: true, wide: true },
   };
   // Either side of every place where JavaScript changes how it writes a number.
   const { MAX_SAFE_INTEGER: most } = Number;
-  for (const number of [most, most + 1, 123456789012345680000, 1e21, 1.5e21, 1e-6, -1.5e-7])
+  for (const number of [0, most, most + 1, 123456789012345680000, 1e21, 1.5e21, 1e-6, -1.5e-7])
     ways["the number " + number] = { all: true, number };
   const some = [...Array(Math.min(arms, 8)).keys(), arms - 1];
   for (const arm of some.slice(1)) {
@@ -257,8 +275,23 @@ export function cases(op: Described, first: boolean, raw = false): Case[] {
   }));
   const call = (what: string, ...script: Step[]) => out.push({ what, ...least, script });
 
-  // A path value that would address something else.
   const root = op.types[op.input] as Any;
+  // Members the type doesn't have. JavaScript passes them on, and a Blood type can't hold them.
+  if (raw && !/GET|HEAD/.test((op.http as Any).method)) {
+    const names = (op.dictionaries[root.dictionary] as Any)?.entries ?? [];
+    const more = {
+      [names[0]?.key ?? "notAsked"]: { [names[0]?.key ?? "notAsked"]: 1 },
+      alsoNot: 2,
+    };
+    out.push({
+      what: "more than was asked for",
+      given: { ...more, ...least.given },
+      wrapped: { ...more, ...least.wrapped },
+      script: [good],
+    });
+  }
+
+  // A path value that would address something else.
   for (const m of (root.members ?? []).filter((m: Any) => m.at === "Label"))
     if ((op.types[m.of] as Any).kind === "Text")
       for (const text of ["", ".", "..", "../x", "a/b", "/a", "//a/", "é😀"])
@@ -281,6 +314,8 @@ export function cases(op: Described, first: boolean, raw = false): Case[] {
     { "retry-after": "2" },
     { "retry-after": date(3000) },
     { "retry-after": date(-3000) },
+    { "retry-after": "Sun, 9 Jan 2028 00:00:00 GMT" },
+    { "retry-after": "Sun, 09 Jan 2028 00:00:00 XYZ" },
     { "retry-after": "soon" },
     { "retry-after": "60" },
     { "retry-after": "61" },
@@ -289,6 +324,7 @@ export function cases(op: Described, first: boolean, raw = false): Case[] {
     { ratelimit: "limit=10, remaining=1, reset=5" },
     { ratelimit: ["limit=10, remaining=0", "reset=6"] },
     { "x-amz-retry-after": "700" },
+    { "x-amz-retry-after": "4000", "x-distilled-retry-after": "10" },
     { "x-distilled-retry-after": "90000", "x-amz-retry-after": "10", "retry-after": "2" },
   ];
   const lost = { broken: "" };
@@ -300,6 +336,11 @@ export function cases(op: Described, first: boolean, raw = false): Case[] {
   for (let month = 0; first && month < 12; month++)
     hints.push({ "retry-after": new Date(Date.UTC(2028, month, 9)).toUTCString() });
   for (const hint of hints) call("busy with " + JSON.stringify(hint), busy(hint), good);
+  if (first) for (const hint of hints) call("always busy with " + JSON.stringify(hint), busy(hint));
+  // Whether a hint counts depends on the status.
+  for (let status = 400; first && status < 600; status++)
+    if (!fetches.includes(status))
+      call(`${status} with a hint`, { ...busy({ "retry-after": "2" }), status });
 
   // A server that has moved.
   const moved = (status: number, location: string): Answer => ({
@@ -345,8 +386,7 @@ export function cases(op: Described, first: boolean, raw = false): Case[] {
   for (const status of [300, 400]) call(`${status} with a location`, moved(status, "/new"), good);
   call("not modified", { status: 304, headers: { location: "/x" }, text: "" });
 
-  // Fetch itself sends a request again after a 421.
-  for (const answer of failures(op).filter((answer) => answer.status !== 421))
+  for (const answer of failures(op).filter((answer) => !fetches.includes(answer.status)))
     call(`${answer.status} ${answer.text.slice(0, 80)}`, answer);
   call("no connection at all", lost);
 
@@ -367,6 +407,18 @@ export function cases(op: Described, first: boolean, raw = false): Case[] {
     many(520, "fine once more", good);
     many(5, "busy once more", busy({}));
     many(37, "slow down once more", slow);
+    // What earns a token back: five are one more retry.
+    many(5, "neither fine nor failed", { status: 300, headers: {}, text: "{}" });
+    call("still slow", slow);
+    many(5, "fine on another host", moved(307, "{other}/x"), good);
+    call("slow as before", slow);
+    const half = "\r\ncontent-length: 99\r\n\r\n{";
+    many(5, "neither, until it broke off", { broken: "HTTP/1.1 300 Elsewhere" + half });
+    call("slow still", slow);
+    many(5, "fine until it broke off", {
+      broken: "HTTP/1.1 200 OK" + half,
+    });
+    call("slow once", slow);
   }
   const breaks = (one?: Case) => one?.script.some((step) => "broken" in step) ?? false;
   return out.map((one, i) => ({ ...one, close: breaks(one) || breaks(out[i + 1]) }));

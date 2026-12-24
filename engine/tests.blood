@@ -46,6 +46,26 @@ test "a member can be left out, cleared or set" {
     }
 }
 
+layer Refuses: Transport {
+    fn send(_request: Request) -> Response {
+        Response { status: 409, headers: [], text: "{\"message\":\"taken\",\"owner\":{\"id\":7}}" }
+    }
+}
+
+@derive(std.Json)
+@std.Json(tag: "_tag")
+enum Taken { NameTaken { message: str, owner: Option<std.json.Value> = .None } }
+
+test "a declared error has its own fields" {
+    provide { Here, Refuses, Budget.Unlimited, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
+        let .Err(Taken.NameTaken { message, owner }) = call<Nothing, Counted, Taken>(TAKEN, Nothing {})? else { assert false; return }
+        assert message == "taken"
+        assert std.json.encode(owner ?? .Null) == "{\"id\":7}"
+    }
+}
+
+const TAKEN: Operation = described("{\"name\":\"taken\",\"http\":{\"method\":\"GET\",\"uri\":\"/count\"},\"input\":0,\"output\":0,\"errors\":[{\"tag\":\"NameTaken\",\"fields\":[\"message\",\"owner\"],\"matchers\":[{\"status\":409,\"body\":[],\"headers\":[]}]}],\"types\":[{\"kind\":\"Struct\"}]}")
+
 test "a number is written as JavaScript writes it" {
     provide { Mirror, Budget.Unlimited, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
         assert sent(Patch { id: "1", count: .Some(3.0) })? == "{\"count\":3}"
@@ -97,9 +117,10 @@ test "a host pays for its own retries until it can't" {
 }
 
 test "the host of a URL" {
-    assert host_of("https://user:pw@api.test:8080/a?b=c@d") == "api.test"
-    assert host_of("http://[::1]:80/") == "[::1]"
-    assert host_of("nothing") == ""
+    assert host_of("https://user:pw@api.test:8080/a?b=c@d")? == "api.test"
+    assert host_of("http://[::1]:80/")? == "[::1]"
+    let none: Option<str> = try host_of("nothing")
+    assert none is .None
 }
 
 /// Fails the first time and answers after that.

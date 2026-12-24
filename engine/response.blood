@@ -27,12 +27,7 @@ pub struct Failure {
     /// Fields the error declares, read from the body.
     pub fields: std.json.Value = .Null,
     pub retry_after_ms: Option<u64> = .None,
-    /// For `Mismatch`, what the response should have been.
-    pub mismatch: Option<Mismatch> = .None,
 }
-
-/// The first place a response differs from its type.
-pub struct Mismatch { pub path: Vec<str>, pub expected: str, pub found: Option<std.json.Value> }
 
 /// Read the operation's response: its output, or the failure it stands for.
 pub fn read(op: Operation, response: Response) -> Reply needs { Provider, std.sys.Clock } fails { Refused, Failure } {
@@ -57,15 +52,14 @@ pub fn read(op: Operation, response: Response) -> Reply needs { Provider, std.sy
         if m.at == .WholeBody { let o = Object {}; o.set(m.key, translate(op, m.of, received, .Back)); value = o.done() }
     }
     value = with_headers(op, output, move value, response.headers)
-    let sensitive = holds_secret(op, op.output, [])
-    if not_json && sensitive {
+    if not_json && holds_secret(op, op.output, []) {
         fail Failure {
             cause: .Mismatch, status: response.status, body: .Some(string("[REDACTED]")), headers: response.headers.clone(),
             message: "Invalid JSON response",
         }
     }
     let secrets: Vec<str> = []
-    if sensitive { find_secrets(op, op.output, value, "", [], mut secrets) }
+    find_secrets(op, op.output, value, "", [], mut secrets)
     Reply { status: response.status, value: move value, secrets: move secrets }
 }
 
@@ -74,7 +68,7 @@ priv fn with_headers(op: Operation, output: Type, move value: std.json.Value, he
     let out = Object {}
     for i in 0..keys.len() { out.set(keys[i], values[i].clone()) }
     for m in output.members {
-        if m.at != .Header { continue }
+        // Only a header has a name here.
         let .Some(raw) = header(headers, m.name) else { continue }
         let parsed: Option<std.json.Value> = try std.json.Value.parse(raw.trim())
         let read: std.json.Value = if m.style == .Json {
@@ -147,7 +141,6 @@ priv fn specificity(m: Matcher) -> u64 {
 }
 
 priv fn fits(m: Matcher, code: Option<std.json.Value>, failure: Failure) -> bool {
-    if specificity(m) == 0 { return false }
     if m.code is .Some(want) && !(code is .Some(c) && c.as_f64() == .Some(want.to_f64())) { return false }
     if m.status is .Some(want) && want != failure.status { return false }
     if m.message is .Some(want) && !reads(want, failure.message) { return false }
@@ -157,20 +150,17 @@ priv fn fits(m: Matcher, code: Option<std.json.Value>, failure: Failure) -> bool
             let .Some(value) = found else { return false }
             let .Some(text) = value.as_str() else { return false }
             if !reads(want, text) { return false }
-        } else if found is .None || !(found is .Some(v) && v == at.value) { return false }
+        } else if !(found is .Some(v) && v == at.value) { return false }
     }
     for at in m.headers {
         let .Some(value) = header(failure.headers, at.at) else { return false }
-        let .Some(want) = at.text else { return false }
-        if !reads(want, value) { return false }
+        if !reads(at.text, value) { return false }
     }
     true
 }
 
 priv fn reads(want: Text, text: str) -> bool {
-    if want.equals is .Some(all) { return all == text }
-    if want.includes is .Some(part) { return text.contains(part) }
-    false
+    if want.whole { want.text == text } else { text.contains(want.text) }
 }
 
 /// A declared field is read from the nested object first, then from the top of the body.
@@ -210,12 +200,13 @@ pub fn retry_hint(headers: Vec<Header>, now: std.time.Timestamp) -> Option<u64> 
 /// `Sun, 06 Nov 1994 08:49:37 GMT`, the one form of date a server may send today.
 priv fn http_date(text: str) -> Option<std.time.Timestamp> {
     let parts = text.split(" ")
-    if parts.len() != 6 || parts[5] != "GMT" || parts[1].len() != 2 { return .None }
+    if parts.len() != 6 || parts[5] != "GMT" { return .None }
+    let day = if parts[1].len() == 1 { "0${parts[1]}" } else { parts[1].clone() }
     let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
     for i in 0..months.len() {
         if months[i] != parts[2] { continue }
         let month = if i < 9 { "0${i + 1}" } else { "${i + 1}" }
-        return try std.time.parse_rfc3339("${parts[3]}-$month-${parts[1]}T${parts[4]}Z")
+        return try std.time.parse_rfc3339("${parts[3]}-$month-${day}T${parts[4]}Z")
     }
     .None
 }

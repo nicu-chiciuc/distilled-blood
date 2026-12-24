@@ -62,7 +62,9 @@ export async function serve() {
     });
     server.keepAliveTimeout = 0;
     await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
-    return { server, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+    // Another host, not only another port: each has its own retry budget.
+    const host = origin === "first" ? "127.0.0.1" : "localhost";
+    return { server, base: `http://${host}:${(server.address() as AddressInfo).port}` };
   };
   const [first, other] = [await listen("first"), await listen("other")];
   const bases = { first: first.base, other: other.base };

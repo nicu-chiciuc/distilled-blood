@@ -22,7 +22,7 @@ import {
 import { cpus, totalmem } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { blood } from "../../src/blood.ts";
-import { built, cache } from "../../src/distilled.ts";
+import { built, cache, sources } from "../../src/distilled.ts";
 import { type Fault, faults } from "./mutate.ts";
 
 const repo = resolve(import.meta.dirname, "../..");
@@ -61,10 +61,15 @@ function copy(n: number) {
 }
 
 /** Whether the command succeeds, or that it had to be stopped. */
-function succeeds(at: string, [, command, args, again = "few"]: Check) {
+function succeeds(at: string, [, command, args, again = "few"]: Check, show = false) {
   return new Promise<boolean | "stopped">((done) => {
     const env = { ...process.env, BUILT: join(at, "built"), AGAIN: again };
-    const child = spawn(command, args, { cwd: at, env, stdio: "ignore", detached: true });
+    const child = spawn(command, args, {
+      cwd: at,
+      env,
+      stdio: show ? "inherit" : "ignore",
+      detached: true,
+    });
     const kill = () => {
       try {
         process.kill(-child.pid!, "SIGKILL");
@@ -130,12 +135,14 @@ const queue = [...planted];
 const width = Number(
   process.env.WIDTH ?? Math.max(1, Math.min(cpus().length / 3, totalmem() / 6e9) | 0),
 );
+// The copies share what is downloaded, so all of it is here before they start.
+for (const sdk of sdks) sources(sdk);
 await Promise.all(
   Array.from({ length: width }, async (_, n) => {
     const at = copy(n);
     // The copy has to pass as it is, or everything would look noticed.
     for (const check of checks("engine/call.blood"))
-      if ((await succeeds(at, check)) !== true)
+      if ((await succeeds(at, check, true)) !== true)
         throw Error("Without a fault, this fails: " + check);
     for (let fault = queue.shift(); fault; fault = queue.shift()) {
       const path = join(at, fault.file);

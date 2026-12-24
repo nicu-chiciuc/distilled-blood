@@ -61,6 +61,13 @@ credentials are still Distilled's. The side-by-side runs cover Blood's.
 
 **Blood's own tests** (`bun run test:blood`) are for what has no counterpart in Distilled.
 
+**Whether any of this looks at Blood** (`bun run test:faults [file ...]`). A test can pass
+because something around it does the work, or because nothing checks the answer. So this breaks
+the Blood code in every small way, one at a time: a comparison turned around, a number one
+higher, a statement left out. Each fault has to fail one of the tests above. One that nothing
+notices fails the run, unless `tests/faults/harmless.txt` says why it makes no difference.
+It takes long, so GitHub shares it between machines on every pull request.
+
 The compiler version is in `src/blood.ts`, the Distilled revision in `src/distilled.ts`.
 
 ## What is missing

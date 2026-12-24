@@ -137,8 +137,9 @@ async function shown(what: string, env: Record<string, string | undefined>, give
     .split("\n")
     .map((l) => JSON.parse(l));
   const { shown, failure } = lines[0];
-  const unsent = "can't be sent";
-  const blood = shown ?? failure?.refused ?? (failure?.unsent ? unsent : lines[0]);
+  const unsent = "nowhere to send it";
+  const refused = failure?.refused?.replace(/.* is not an address$/, unsent);
+  const blood = shown ?? refused ?? lines[0];
   for (const key of Object.keys(environment)) delete process.env[key];
   Object.assign(process.env, env);
   let distilled: string | undefined;

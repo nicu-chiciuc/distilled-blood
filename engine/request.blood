@@ -7,7 +7,7 @@ pub struct Request {
     pub body: Option<Body> = .None,
 }
 
-pub struct Body { pub media_type: Option<str>, pub bytes: Vec<u8> }
+pub struct Body { pub media_type: str, pub bytes: Vec<u8> }
 
 /// The input can't be sent as it is.
 pub struct InvalidInput { pub member: str, pub message: str }
@@ -27,18 +27,17 @@ pub fn request(op: Operation, input: std.json.Value) -> Request needs { Provider
     let verbatim = http.body_media_type is .Some(_)
     let bodied = false
     let media_type: Option<str> = .None
-    // Labels are checked before anything else is written.
+    // The path comes first: nothing else matters when it can't be written.
     for m in input_type.members {
-        if m.at == .Label && input.get_view(m.key) is .Some(v) { check_label(m, plain_text(v))? }
+        if m.at != .Label { continue }
+        let text = if input.get_view(m.key) is .Some(value) { plain_text(value) } else { "" }
+        uri = fill(uri, m, label(m, text)?)
     }
     for m in input_type.members {
         if m.at == .Body || m.at == .WholeBody { bodied = true }
-        let .Some(value) = input.get_view(m.key) else {
-            if m.at == .Label && m.optional { uri = fill(uri, m, "") }
-            continue
-        }
+        let .Some(value) = input.get_view(m.key) else { continue }
         match m.at {
-            .Label => uri = fill(uri, m, label(m, plain_text(value))),
+            .Label => {},
             .Header => {
                 let text = if m.style == .Json { ascii(std.json.encode(translate(op, m.of, value, .Out, names))) } else { plain_text(value) }
                 let sent = Provider.member_header(m.name, text)?
@@ -62,7 +61,6 @@ pub fn request(op: Operation, input: std.json.Value) -> Request needs { Provider
             if described { continue }
             let wire = if names is .Some(d) { renamed(op.dictionaries[d], keys[i], .Out) } else { Provider.unknown_key(keys[i])? }
             body.set(wire, open(op, values[i], .Out, names))
-            bodied = true
         }
     }
     if header(headers, "accept") is .None { set_header(mut headers, "accept", http.accept.clone() ?? accepts(op)) }
@@ -73,11 +71,11 @@ pub fn request(op: Operation, input: std.json.Value) -> Request needs { Provider
     if http.content_type == .Some("form-urlencoded") && sends {
         let form = ""
         brackets(mut form, "", whole ?? body.done())
-        sent = .Some(Body { media_type: .Some("application/x-www-form-urlencoded"), bytes: std.bytes.of_str(form) })
+        sent = .Some(Body { media_type: "application/x-www-form-urlencoded", bytes: std.bytes.of_str(form) })
     } else if whole is .Some(value) && sends {
         let own = if media_type is .Some(_) { media_type.clone() } else { http.body_media_type.clone() }
         sent = .Some(if value.as_str() is .Some(text) && verbatim {
-            Body { media_type: .Some(own ?? "application/octet-stream"), bytes: std.bytes.of_str(text) }
+            Body { media_type: own ?? "application/octet-stream", bytes: std.bytes.of_str(text) }
         } else { json_body(value, media_type) })
     } else if !body.is_empty() || ((bodied || Provider.empty_json_body()) && sends && http.method != "DELETE") {
         sent = .Some(json_body(body.done(), media_type))
@@ -92,7 +90,7 @@ priv fn accepts(op: Operation) -> str {
 
 priv fn json_body(value: std.json.Value, media_type: Option<str>) -> Body {
     let own = media_type.clone()
-    Body { media_type: .Some(own ?? "application/json"), bytes: std.bytes.of_str(std.json.encode(value)) }
+    Body { media_type: own ?? "application/json", bytes: std.bytes.of_str(std.json.encode(value)) }
 }
 
 pub fn set_header(mut headers: Vec<Header>, name: str, move value: str) {
@@ -103,7 +101,7 @@ pub fn set_header(mut headers: Vec<Header>, name: str, move value: str) {
 }
 
 /// A label that is empty or a dot segment would address a different resource.
-priv fn check_label(m: Member, text: str) fails { InvalidInput } {
+priv fn label(m: Member, text: str) -> str fails { InvalidInput } {
     let refused = text.is_empty() && !m.optional
     let segments: Vec<str> = if m.greedy { text.split("/") } else { [text.clone()] }
     for segment in segments {
@@ -115,11 +113,8 @@ priv fn check_label(m: Member, text: str) fails { InvalidInput } {
             message: "Input member ${m.key} cannot be ${std.json.encode(text)}: as a path label it would address another resource",
         }
     }
-}
-
-priv fn label(m: Member, text: str) -> str {
     let out = ""
-    if !m.greedy { escape(mut out, text, "-_.!~*'()", m.preserve); return out }
+    if !m.greedy { escape(mut out, text, m.preserve); return out }
     let from = 0u64
     while from < text.len() && text.byte(from) == '/' { from += 1 }
     let first = true
@@ -127,7 +122,7 @@ priv fn label(m: Member, text: str) -> str {
     for segment in rest.split("/") {
         if !first { out.push("/") }
         first = false
-        escape(mut out, segment, "-_.!~*'()", "")
+        escape(mut out, segment, "")
     }
     out
 }
@@ -145,32 +140,22 @@ priv fn fill(uri: str, m: Member, text: str) -> str {
     out
 }
 
-/// Percent-encode everything outside ASCII letters, digits, `safe` and `also`.
-priv fn escape(mut out: str, text: str, safe: str, also: str) {
-    let hex = "0123456789ABCDEF"
+/// JavaScript's `encodeURIComponent`, which escapes less than Blood's, and without what `also` has.
+priv fn escape(mut out: str, text: str, also: str) {
     for (at, _) in text.char_indices() {
         let end = at + 1
-        while end < text.len() && !text.is_char_boundary(end) { end += 1 }
+        while !text.is_char_boundary(end) { end += 1 }
         let one = text[at..end]
-        let b = text.byte(at)
-        if (b < 128 && std.text.is_ascii_alnum(b)) || safe.contains(one) || also.contains(one) { out.push(one); continue }
-        for i in at..end {
-            let byte = text.byte(i).to_u64()
-            out.push("%")
-            out.push(hex[byte / 16..byte / 16 + 1])
-            out.push(hex[byte % 16..byte % 16 + 1])
-        }
+        if "!*'()".contains(one) || also.contains(one) { out.push(one) } else { std.url.encode_component(mut out, one) }
     }
 }
 
 /// Append `name=value` as a form would, with a space as `+`.
 priv fn pair(mut query: str, name: str, value: str) {
     if !query.is_empty() { query.push("&") }
-    let encoded = ""
-    escape(mut encoded, name, "*-._ ", "")
-    encoded.push("=")
-    escape(mut encoded, value, "*-._ ", "")
-    query.push(encoded.replace(" ", "+"))
+    std.url.encode_form(mut query, name)
+    query.push("=")
+    std.url.encode_form(mut query, value)
 }
 
 priv fn write_query(mut query: str, op: Operation, m: Member, value: std.json.Value, names: Option<u64>) {
@@ -217,17 +202,13 @@ priv fn brackets(mut query: str, name: str, value: std.json.Value) {
 /// JSON a header can carry.
 priv fn ascii(json: str) -> str {
     let out = ""
-    let hex = "0123456789abcdef"
     for (at, scalar) in json.char_indices() {
         let c: u32 = scalar
         if c < 127 { out.push(json[at..at + 1]); continue }
         let units: Vec<u32> = if c < 65536 { [c] } else { [55296 + (c - 65536) / 1024, 56320 + (c - 65536) % 1024] }
         for u in units {
             out.push("\\u")
-            for shift in [4096u32, 256u32, 16u32, 1u32] {
-                let digit = (u / shift % 16).to_u64()
-                out.push(hex[digit..digit + 1])
-            }
+            std.text.push_hex_u64(mut out, u.to_u64(), 4)
         }
     }
     out

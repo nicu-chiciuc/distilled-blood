@@ -93,9 +93,6 @@ function missing(what: string) {
   return new Undescribed(what);
 }
 
-/** Blood writes a place in a list as text. JavaScript has it as a number. */
-const step = (key: string) => (/^\d+$/.test(key) ? Number(key) : key);
-
 /** Distilled can be told to check an answer against its type. A Blood SDK's types always do. */
 const unchecked = Effect.map(Validation.ResponseValidation, (mode) => {
   if (mode !== "lenient") throw missing("checking an answer apart from reading it into its type");
@@ -180,13 +177,8 @@ export const restProtocolMethods = (options: any): any => {
           return new classes[f.class]({ ...base, retryAfter });
         case "Server":
           return new errors.InternalServerError({ ...base, retryAfter });
-        case "Mismatch": {
-          const m = f.mismatch;
-          const cause = m
-            ? new Validation.SchemaMismatch(m.path.map(step), m.expected, m.found)
-            : f.message;
-          return options.parseError({ body: f.body, cause });
-        }
+        case "Mismatch":
+          return options.parseError({ body: f.body, cause: f.message });
         default:
           return options.unknownError(info(f));
       }
@@ -304,8 +296,7 @@ const policyOf = (config: any) =>
       throttling_base_ms: b.throttlingBaseMs ?? null,
       factor: b.factor,
       cap_ms: b.capMs,
-      full_jitter: b.fullJitter === true,
-      jitter_ms: b.jitterMs ?? 0,
+      jitter_ms: b.fullJitter === true ? null : (b.jitterMs ?? 0),
       server_hint: b.serverHint === true,
       budgeted: b.budget !== undefined,
       long_poll: b.longPoll === true,

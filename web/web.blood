@@ -6,39 +6,27 @@ pub layer Web: distilled.Transport needs { http.Client } {
     fn send(request: distilled.Request) -> distilled.Response fails { distilled.Unsent } {
         let method: http.Method = match request.method {
             "GET" => .Get, "HEAD" => .Head, "POST" => .Post, "PUT" => .Put,
-            "PATCH" => .Patch, "DELETE" => .Delete, "OPTIONS" => .Options,
-            other => fail distilled.Unsent { reason: "unsupported method $other", again: false },
+            "PATCH" => .Patch, "DELETE" => .Delete,
+            other => fail distilled.Unsent { reason: "unsupported method $other" },
         }
         let out = http.ClientRequest.new(method, request.url)
         for h in request.headers {
             // The client counts the bytes.
             if std.text.eq_ignore_ascii_case(h.name, "content-length") { continue }
-            // Blood's client can't send the byte that stands for such a character.
-            for i in 0..h.value.len() { if h.value.byte(i) > 127 { fail distilled.Unsent { reason: "the ${h.name} header has a character outside ASCII", again: false } } }
-            try { out.headers.append(h.name, h.value)? } catch {
-                _ => fail distilled.Unsent { reason: "the ${h.name} header can't be sent", again: false },
-            }
+            put(mut out, h.name, h.value)?
         }
         if request.body is .Some(body) {
-            if body.media_type is .Some(type) && !out.headers.contains("Content-Type") {
-                try { out.headers.set("Content-Type", type)? } catch {
-                    _ => fail distilled.Unsent { reason: "the content type can't be sent", again: false },
-                }
-            }
+            put(mut out, "Content-Type", body.media_type)?
             out = out.with_bytes_body(body.bytes.clone())
         }
         let answer = try { http.Client.execute(out)? } catch {
             e => {
                 // Distilled sends again whenever the connection failed, whatever the method.
                 match e {
-                    .Request { kind, .. } => fail distilled.Unsent {
-                        reason: "the request failed: ${kind}",
-                        again: kind is .Connect { .. } || kind is .Dns { .. } || kind is .Timeout { .. } || kind is .Transport { .. } || kind is .BodyRead { .. },
-                    },
+                    .Request { kind, .. } => fail distilled.Unsent { reason: "the request failed: ${kind}" },
                     // Without a status, no response began.
                     .Response { status, kind, .. } => fail distilled.Unsent {
                         reason: "the response can't be read: ${kind}",
-                        again: status == 0,
                         status: if status == 0 { .None } else { .Some(status.to_u64()) },
                     },
                 }
@@ -58,6 +46,18 @@ pub layer Web: distilled.Transport needs { http.Client } {
 }
 
 /// A header travels as one byte for each character.
+priv fn put(mut out: http.ClientRequest, name: str, value: str) fails { distilled.Unsent } {
+    let bytes: Vec<u8> = []
+    for (_, scalar) in value.char_indices() {
+        let c: u32 = scalar
+        if c > 255 { fail distilled.Unsent { reason: "the $name header has a character that no header can carry" } }
+        bytes.push(c.to_u8())
+    }
+    try { out.headers.set_bytes(name, bytes)? } catch {
+        _ => fail distilled.Unsent { reason: "the $name header can't be sent" },
+    }
+}
+
 priv fn from_latin1(bytes: Vec<u8>) -> str {
     let out = ""
     for b in bytes {

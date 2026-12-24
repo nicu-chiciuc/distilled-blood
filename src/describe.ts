@@ -126,7 +126,7 @@ export function describe(d: Distilled, op: Source): Described {
       ...shape(node, role),
       ...(identifier(ast) ?? identifier(node) ?? {}),
       nullable: nullable(ast),
-      sensitive: d.sensitive.isSensitive(ast),
+      ...(d.sensitive.isSensitive(ast) ? { sensitive: true } : {}),
       bare: A.getAnn(ast, A.rawResponseRootSymbol) !== undefined,
       bytes: A.getAnn(ast, d.rest.binaryResponseSymbol) !== undefined,
       ...(names ? { dictionary: dictionary(names) } : {}),
@@ -239,7 +239,7 @@ export function describe(d: Distilled, op: Source): Described {
         ...base,
         at: "Label",
         name,
-        greedy: http.uri.includes(`{${name}+}`),
+        ...(http.uri.includes(`{${name}+}`) ? { greedy: true } : {}),
         ...(typeof preserve === "string" ? { preserve } : {}),
       };
     }
@@ -266,14 +266,18 @@ export function describe(d: Distilled, op: Source): Described {
     if (has(T.deepQuerySymbol)) return { ...base, at: "DeepQuery", name: named(T.deepQuerySymbol) };
     if (has(T.formDataFileSymbol)) return { ...base, at: "File" };
     if (has(T.httpBodySymbol))
-      return { ...base, at: "WholeBody", binary: has(d.http.binaryBodySymbol) };
+      return {
+        ...base,
+        at: "WholeBody",
+        ...(has(d.http.binaryBodySymbol) ? { binary: true } : {}),
+      };
     return base;
   }
 
   function text(m: string | { includes?: string; matches?: string }) {
-    if (typeof m === "string") return { equals: m };
+    if (typeof m === "string") return { text: m, whole: true };
     if (m.matches !== undefined) throw new Undescribed("an error matched by a pattern");
-    return { includes: m.includes };
+    return { text: m.includes };
   }
 
   function error(cls: Class): ErrorClass {
@@ -311,6 +315,8 @@ export function describe(d: Distilled, op: Source): Described {
   if (!http) throw new Undescribed("an operation without an HTTP route");
   if (http.contentType === "multipart") throw new Undescribed("a multipart upload");
   const tuning = op.config?.retryPolicy as import("@distilled.cloud/core/retry").RetryOverride;
+  if (tuning?.throttlingBaseMs !== undefined)
+    throw new Undescribed("an operation with its own wait for throttling");
   const input = type(op.input, "input");
   const output = type(op.output, "output");
   return {
@@ -333,7 +339,6 @@ export function describe(d: Distilled, op: Source): Described {
           retries: {
             max: tuning.maxAttempts === undefined ? undefined : tuning.maxAttempts - 1,
             base_ms: tuning.baseMs,
-            throttling_base_ms: tuning.throttlingBaseMs,
             cap_ms: tuning.capMs,
             factor: tuning.factor,
             long_poll: tuning.longPoll,

@@ -31,12 +31,11 @@ pub struct Failure {
     pub mismatch: Option<Mismatch> = .None,
 }
 
-/// How closely a successful response must follow its type.
-@derive(std.Eq, Copy)
-pub enum Check { None, Declared, Exact }
+/// The first place a response differs from its type.
+pub struct Mismatch { pub path: Vec<str>, pub expected: str, pub found: Option<std.json.Value> }
 
 /// Read the operation's response: its output, or the failure it stands for.
-pub fn read(op: Operation, response: Response, check: Check = .None) -> Reply needs { Provider, std.sys.Clock } fails { Refused, Failure } {
+pub fn read(op: Operation, response: Response) -> Reply needs { Provider, std.sys.Clock } fails { Refused, Failure } {
     let trimmed = response.text.trim().clone()
     let json: Option<std.json.Value> = .None
     let not_json = false
@@ -59,21 +58,15 @@ pub fn read(op: Operation, response: Response, check: Check = .None) -> Reply ne
     }
     value = with_headers(op, output, move value, response.headers)
     let sensitive = holds_secret(op, op.output, [])
-    if not_json && sensitive { fail mismatched(response, string("[REDACTED]"), .None) }
-    if check != .None && mismatch(op, op.output, value, check == .Exact) is .Some(found) {
-        let shown = if sensitive { Mismatch { path: found.path.clone(), expected: found.expected.clone(), found: .Some(string("[REDACTED]")) } } else { move found }
-        fail mismatched(response, if sensitive { string("[REDACTED]") } else { body ?? .Null }, .Some(move shown))
+    if not_json && sensitive {
+        fail Failure {
+            cause: .Mismatch, status: response.status, body: .Some(string("[REDACTED]")), headers: response.headers.clone(),
+            message: "Invalid JSON response",
+        }
     }
     let secrets: Vec<str> = []
     if sensitive { find_secrets(op, op.output, value, "", [], mut secrets) }
     Reply { status: response.status, value: move value, secrets: move secrets }
-}
-
-priv fn mismatched(response: Response, move body: std.json.Value, move found: Option<Mismatch>) -> Failure {
-    Failure {
-        cause: .Mismatch, status: response.status, body: .Some(move body), headers: response.headers.clone(),
-        message: if found is .None { "Invalid JSON response" } else { "The response does not match its type" }, mismatch: move found,
-    }
 }
 
 priv fn with_headers(op: Operation, output: Type, move value: std.json.Value, headers: Vec<Header>) -> std.json.Value {

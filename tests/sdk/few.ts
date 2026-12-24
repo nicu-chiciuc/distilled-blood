@@ -31,7 +31,11 @@ function kinds(op: Described) {
   const { uri: _uri, ...http } = op.http as Record<string, any>;
   add("http ", like(http));
   add("retries ", like((op as any).retries));
-  for (const names of op.dictionaries) add("dictionary ", like(names));
+  for (const names of op.dictionaries as Record<string, any>[]) {
+    add("dictionary ", like(names));
+    const wires = names.entries.flatMap((e: any) => e.wire);
+    add("dictionary shares ", new Set(wires).size < wires.length);
+  }
   for (const [i, type] of types.entries()) {
     const role = i === op.input ? "input " : i === op.output ? "output " : "type ";
     add(role, outside(type));
@@ -44,7 +48,12 @@ function kinds(op: Described) {
       const shared = keys.some((a: string[], n: number) =>
         keys.slice(n + 1).some((b: string[]) => a.some((key) => b.includes(key))),
       );
-      add("arms ", [shared, [...new Set(type.arms.map((arm: number) => types[arm]!.kind))].sort()]);
+      const inside = (arm: number) => {
+        const { kind, item } = types[arm]!;
+        const members = types[item]?.members as Record<string, any>[] | undefined;
+        return [kind, item !== undefined && !!members?.some((m) => m.key !== m.wire)];
+      };
+      add("arms ", [shared, type.arms.slice(0, 3).map(inside)]);
     }
     if (type.cases) add("cases ", like(type.cases));
     for (const m of type.members ?? []) {

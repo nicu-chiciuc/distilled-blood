@@ -206,7 +206,7 @@ function sent(requests: Arrived[]) {
   return JSON.parse(
     JSON.stringify(settle(read)).replace(uuid, (id) => {
       if (!seen.includes(id)) seen.push(id);
-      return `<uuid ${seen.indexOf(id) + 1}>`;
+      return `<uuid v${id[14]} ${seen.indexOf(id) + 1}>`;
     }),
   );
 }

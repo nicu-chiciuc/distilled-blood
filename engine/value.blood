@@ -66,27 +66,57 @@ priv fn index(value: std.json.Value, key: str) -> Option<std.json.Value> {
     found
 }
 
-/// Every whole number written as one. Blood writes the `f64` three as `3.0` where JavaScript,
-/// and so every API Distilled was tested against, says `3`. And a server can answer `3.0`,
-/// which JavaScript reads as `3` and Blood refuses for an integer.
-pub fn whole_numbers(value: std.json.Value) -> std.json.Value {
+/// Every number written as JavaScript writes it, and so as every API that Distilled was tested
+/// against has read it: Blood writes the `f64` three as `3.0`, and a millionth as `1e-6`. A
+/// server can answer `3.0` too, which JavaScript reads as `3` and Blood refuses for an integer.
+/// An integer stays as it is, because Blood keeps those that JavaScript would round.
+pub fn plain_numbers(value: std.json.Value) -> std.json.Value {
     match value {
         .Number { .. } => {
+            let text = std.json.encode(value)
+            if !text.contains(".") && !text.contains("e") && !text.contains("E") { return value.clone() }
             let n = value.as_f64() ?? return value.clone()
-            if n == n.trunc() && n.abs() <= 9007199254740991.0 { std.json.Value.from_i64(n.to_i64()) } else { value.clone() }
+            std.json.Value.parse(number(n)) ?? value.clone()
         },
         .List { items } => {
             let out: Vec<std.json.Value> = []
-            for i in 0..items.len() { out.push(whole_numbers(items[i])) }
+            for i in 0..items.len() { out.push(plain_numbers(items[i])) }
             array(move out)
         },
         .Object { keys, values } => {
             let out = Object {}
-            for i in 0..keys.len() { out.set(keys[i], whole_numbers(values[i])) }
+            for i in 0..keys.len() { out.set(keys[i], plain_numbers(values[i])) }
             out.done()
         },
         _ => value.clone(),
     }
+}
+
+/// JavaScript's `String(n)`: ECMAScript's Number::toString.
+priv fn number(n: f64) -> str {
+    if n == 0.0 { return "0" }
+    if n < 0.0 { return "-${number(-n)}" }
+    let text = "$n"
+    let parts = text.split("e")
+    let whole = parts[0].split(".")
+    let after = if whole.len() > 1 && whole[1] != "0" { whole[1] } else { "" }
+    let power: i64 = if parts.len() > 1 { std.num.parse_i64(parts[1]) ?? 0 } else { 0 }
+    let written = "${whole[0]}$after"
+    let zeros = leading_zeros(written)
+    let digits = written[zeros..]
+    let count = digits.len().to_i64()
+    let point = whole[0].len().to_i64() + power - zeros.to_i64()
+    if count <= point && point <= 21 { return "$digits${"0".repeat((point - count).to_u64())}" }
+    if 0 < point && point <= 21 { return "${digits[..point.to_u64()]}.${digits[point.to_u64()..]}" }
+    if -6 < point && point <= 0 { return "0.${"0".repeat((-point).to_u64())}$digits" }
+    let rest = if count > 1 { ".${digits[1..]}" } else { "" }
+    "${digits[..1]}${rest}e${if point > 0 { "+" } else { "" }}${point - 1}"
+}
+
+priv fn leading_zeros(text: str) -> u64 {
+    let zeros = 0u64
+    while zeros < text.len() && text.byte(zeros) == '0' { zeros += 1 }
+    zeros
 }
 
 /// Text that must not reach a log. Nothing prints it; `expose` reads it.

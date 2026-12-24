@@ -96,6 +96,11 @@ function missing(what: string) {
 /** Blood writes a place in a list as text. JavaScript has it as a number. */
 const step = (key: string) => (/^\d+$/.test(key) ? Number(key) : key);
 
+/** Distilled can be told to check an answer against its type. A Blood SDK's types always do. */
+const unchecked = Effect.map(Validation.ResponseValidation, (mode) => {
+  if (mode !== "lenient") throw missing("checking an answer apart from reading it into its type");
+});
+
 /** One request and its response, with no redirect followed. */
 const once = (context: any, client: any, request: any) =>
   Effect.provideService(Send.execute(client, request), FetchHttpClient.RequestInit, {
@@ -221,9 +226,9 @@ export const restProtocolMethods = (options: any): any => {
       Effect.gen(function* () {
         note({});
         const op = readable(operation(config, (config.input ?? noInput).ast, outputAst, classes));
-        const check = yield* Validation.ResponseValidation;
+        yield* unchecked;
         const mine = hooks();
-        const job = { operation: op, response: yield* toResponse(response), check };
+        const job = { operation: op, response: yield* toResponse(response) };
         return yield* outcome(yield* engine(job, mine.all), mine, classes);
       }),
     call: (op: any, input: any) =>
@@ -237,7 +242,7 @@ export const restProtocolMethods = (options: any): any => {
             const operationData = readable(
               operation(op.config, op.inputAst, op.outputAst, op.errors),
             );
-            const check = yield* Validation.ResponseValidation;
+            yield* unchecked;
             const policy = yield* policyOf(op.config);
             let url = "";
             const all: Hooks = {
@@ -267,7 +272,7 @@ export const restProtocolMethods = (options: any): any => {
                   onSuccess: () => false,
                 }),
             };
-            const job = { operation: operationData, input: plain(input ?? {}), check, call: true };
+            const job = { operation: operationData, input: plain(input ?? {}), call: true };
             const r = yield* engine(job, all);
             // Distilled retries around a protocol. The engine has already done that, so this
             // call is marked as one that can't be sent again.

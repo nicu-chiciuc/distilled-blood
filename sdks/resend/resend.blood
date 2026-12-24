@@ -1,0 +1,38 @@
+namespace resend
+
+pub struct Access { pub api_key: distilled.Secret, pub base_url: str = "https://api.resend.com" }
+
+/// The API key, asked for on every request.
+pub service Credentials { fn access() -> Access from {} fails { distilled.Refused }; }
+
+pub layer Key(move access: Access): Credentials {
+    fn access() -> Access { Access { api_key: access.api_key.clone(), base_url: access.base_url.clone() } }
+}
+
+/// `RESEND_API_KEY`, and optionally `RESEND_API_BASE_URL`.
+pub layer FromEnv: Credentials needs { std.sys.Env } {
+    fn access() -> Access fails { distilled.Refused } {
+        let .Some(key) = std.sys.Env.var("RESEND_API_KEY") else {
+            fail distilled.Refused { reason: "RESEND_API_KEY environment variable is required" }
+        }
+        let base = std.sys.Env.var("RESEND_API_BASE_URL") ?? "https://api.resend.com"
+        Access { api_key: distilled.Secret.new(move key), base_url: move base }
+    }
+}
+
+layer Api: distilled.Provider needs { Credentials } {
+    fn base_url(_target: distilled.Target) -> str fails { distilled.Refused } { Credentials.access()?.base_url.clone() }
+    fn headers() -> Vec<distilled.Header> fails { distilled.Refused } {
+        [
+            distilled.Header { name: "Authorization", value: "Bearer ${Credentials.access()?.api_key.expose()}" },
+            // Resend's edge answers 403 to a request without one.
+            distilled.Header { name: "User-Agent", value: "distilled.cloud-resend" },
+        ]
+    }
+    /// Resend's machine-readable code is `name`.
+    fn envelope(body: std.json.Value) -> distilled.Envelope {
+        let plain = distilled.plain_envelope(body)
+        if body.get_view("name") is .Some(name) && name.is_str() { plain.code = .Some(name.to_owned()) }
+        plain
+    }
+}

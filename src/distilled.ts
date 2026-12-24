@@ -1,10 +1,16 @@
 // The Distilled source this repository is checked against.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 export const revision = "ebc61927b9e227464cc09bad4ed161171bae63ed";
-export const cache = resolve(import.meta.dirname, "../.cache");
+const downloads = resolve(import.meta.dirname, "../.cache");
+mkdirSync(downloads, { recursive: true });
+/** The real path: tests/faults links to it from its copies of this repository. */
+export const cache = realpathSync(downloads);
+/** Where the tests put what they build. Runs side by side need one each. */
+export const built = process.env.BUILT ?? join(cache, "built");
+mkdirSync(built, { recursive: true });
 const remote = "https://github.com/alchemy-run/distilled.git";
 const root = join(cache, "distilled", revision);
 const repo = join(cache, "distilled.git");

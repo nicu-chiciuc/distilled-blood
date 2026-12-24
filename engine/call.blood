@@ -3,8 +3,14 @@ namespace distilled
 /// Sends one request and returns whatever the server answers, failed statuses included.
 pub service Transport { fn send(request: Request) -> Response from {} fails { Unsent }; }
 
-/// No response came back. `again` says whether the same request can be sent once more.
-pub struct Unsent { pub reason: str, pub again: bool = true }
+/// No whole response came back.
+pub struct Unsent {
+    pub reason: str,
+    /// Whether the same request can be sent once more.
+    pub again: bool = true,
+    /// The status, when a response began and then broke off.
+    pub status: Option<u64> = .None,
+}
 
 /// Why a call failed, when it isn't one of the errors the operation declares.
 pub enum CallError {
@@ -57,7 +63,7 @@ pub fn call<I: std.Json, O: std.Json, E: std.Json>(op: Operation, input: I) -> R
     match (try std.json.decode<O>(std.json.encode(whole_numbers(reply.value)))) {
         .Ok(output) => .Ok(move output),
         .Err(e) => fail CallError.Failure(Failure {
-            cause: .Mismatch, status: 200, message: "The response does not match its type: expected ${e.expected} at ${e.field ?? "the top"}",
+            cause: .Mismatch, status: reply.status, message: "The response does not match its type: expected ${e.expected} at ${e.field ?? "the top"}",
             mismatch: .Some(Mismatch { path: [e.field ?? ""], expected: e.expected.clone(), found: .None }),
         }),
     }
@@ -120,12 +126,21 @@ priv fn attempt(op: Operation, input: std.json.Value, check: Check, mut bounded:
         let ready = request(op, input)?
         host = host_of(ready.url)
         let response = Transport.send(ready)?
+        for _ in 0..5 {
+            let .Some(next) = moved(ready, response) else { break }
+            ready = move next
+            host = host_of(ready.url)
+            response = Transport.send(ready)?
+        }
         if response.status >= 300 { bounded = bounded_hint(response.headers) } else { Budget.earn(host) }
         read(op, response, check)?
     } catch {
         Refused { reason } => fail CallError.Refused { reason: move reason },
         InvalidInput { member, message } => fail CallError.InvalidInput { member: move member, message: move message },
-        Unsent { reason, again } => fail CallError.Unsent(Unsent { reason: move reason, again }),
+        Unsent { reason, again, status } => {
+            if status is .Some(s) && s < 300 { Budget.earn(host) }
+            fail CallError.Unsent(Unsent { reason: move reason, again, status })
+        },
         f => fail CallError.Failure(move f),
     }
 }

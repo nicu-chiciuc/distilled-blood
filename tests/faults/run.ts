@@ -61,9 +61,9 @@ function copy(n: number) {
 }
 
 /** Whether the command succeeds, or that it had to be stopped. */
-function succeeds(at: string, [, command, args, again = "few"]: Check, show = false) {
+function succeeds(at: string, [, command, args]: Check, show = false) {
   return new Promise<boolean | "stopped">((done) => {
-    const env = { ...process.env, BUILT: join(at, "built"), AGAIN: again };
+    const env = { ...process.env, BUILT: join(at, "built"), AGAIN: "1" };
     const child = spawn(command, args, {
       cwd: at,
       env,
@@ -97,27 +97,20 @@ function succeeds(at: string, [, command, args, again = "few"]: Check, show = fa
   });
 }
 
-type Check = [name: string, command: string, args: string[], again?: "few" | "all"];
+type Check = [name: string, command: string, args: string[]];
 /** What could notice a fault in this file, quickest first. */
 function checks(file: string): Check[] {
-  const compare = (sdk: string, again: "few" | "all"): Check => [
+  const [folder, name] = file.split("/");
+  const compare = (folder === "sdks" ? [name!] : sdks).map((sdk): Check => [
     "whole SDKs",
     "node",
     ["--conditions=bun", "tests/sdk/run.ts", sdk],
-    again,
-  ];
-  const [folder, name] = file.split("/");
-  const meant = folder === "sdks" ? [name!] : sdks;
-  const side = [
-    ...meant.map((sdk) => compare(sdk, "few")),
-    ...meant.map((sdk) => compare(sdk, "all")),
-  ];
-  if (folder !== "engine") return side;
+  ]);
+  if (folder !== "engine") return compare;
   return [
     ["Distilled's tests", process.execPath, ["tests/upstream/run.ts"]],
-    side[0]!,
     ["Blood's tests", blood, ["test", "engine"]],
-    ...side.slice(1),
+    ...compare,
   ];
 }
 

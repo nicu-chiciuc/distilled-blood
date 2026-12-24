@@ -1,0 +1,98 @@
+namespace distilled
+
+/// An object under construction. Setting a key again replaces its value in place,
+/// as assigning a property does.
+pub struct Object { priv keys: Vec<str> = [], priv values: Vec<std.json.Value> = [] }
+
+pub fn Object.new() -> Object { Object {} }
+
+pub fn Object.set(mut object: Object, key: str, move value: std.json.Value) {
+    for i in 0..object.keys.len() {
+        if object.keys[i] == key { object.values[i] = move value; return }
+    }
+    object.keys.push(key.clone())
+    object.values.push(move value)
+}
+
+pub fn Object.is_empty(object: Object) -> bool { object.keys.is_empty() }
+
+pub fn Object.done(move object: Object) -> std.json.Value {
+    let Object { keys, values } = move object
+    std.json.Value.Object { keys: keys.items.clone(), values: values.items.clone() }
+}
+
+pub fn array(move items: Vec<std.json.Value>) -> std.json.Value {
+    std.json.Value.List { items: items.items.clone() }
+}
+
+pub fn string(move text: str) -> std.json.Value { std.json.Value.Str { value: move text } }
+
+/// How a value reads in a URL or a header: JavaScript's `String(value)`.
+pub fn plain_text(value: std.json.Value) -> str {
+    match value {
+        .Str { value: text } => text.clone(),
+        .List { items } => {
+            let parts: Vec<str> = []
+            for i in 0..items.len() { parts.push(if items[i].is_null() { "" } else { plain_text(items[i]) }) }
+            std.text.join(parts, ",")
+        },
+        .Object { .. } => "[object Object]",
+        _ => std.json.encode(value),
+    }
+}
+
+/// The value at a JSON pointer.
+pub fn at_pointer(body: std.json.Value, pointer: str) -> Option<std.json.Value> {
+    if pointer.is_empty() { return .Some(body.clone()) }
+    if !pointer.starts_with("/") { return .None }
+    let value = body.clone()
+    let rest: str = pointer[1..].clone()
+    for segment in rest.split("/") {
+        let key = segment.replace("~1", "/").replace("~0", "~")
+        let next: Option<std.json.Value> = if value.is_array() {
+            index(value, key)
+        } else { try value.get(key) }
+        let .Some(found) = move next else { return .None }
+        value = move found
+    }
+    .Some(move value)
+}
+
+priv fn index(value: std.json.Value, key: str) -> Option<std.json.Value> {
+    let place: Option<u64> = try std.num.parse_u64(key)
+    let .Some(i) = place else { return .None }
+    if "$i" != key { return .None }
+    let found: Option<std.json.Value> = try value.at(i)
+    found
+}
+
+/// Every whole number written as one. Blood writes the `f64` three as `3.0` where JavaScript,
+/// and so every API Distilled was tested against, says `3`. And a server can answer `3.0`,
+/// which JavaScript reads as `3` and Blood refuses for an integer.
+pub fn whole_numbers(value: std.json.Value) -> std.json.Value {
+    match value {
+        .Number { .. } => {
+            let n = value.as_f64() ?? return value.clone()
+            if n == n.trunc() && n.abs() <= 9007199254740991.0 { std.json.Value.from_i64(n.to_i64()) } else { value.clone() }
+        },
+        .List { items } => {
+            let out: Vec<std.json.Value> = []
+            for i in 0..items.len() { out.push(whole_numbers(items[i])) }
+            array(move out)
+        },
+        .Object { keys, values } => {
+            let out = Object {}
+            for i in 0..keys.len() { out.set(keys[i], whole_numbers(values[i])) }
+            out.done()
+        },
+        _ => value.clone(),
+    }
+}
+
+/// Text that must not reach a log. Nothing prints it; `expose` reads it.
+@derive(std.Json)
+@std.Json(transparent: true)
+pub struct Secret { priv text: str }
+
+pub fn Secret.new(move text: str) -> Secret { Secret { text: move text } }
+pub fn Secret.expose(secret: Secret) -> str { secret.text.clone() }

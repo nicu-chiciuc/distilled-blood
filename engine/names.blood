@@ -1,0 +1,164 @@
+namespace distilled
+
+/// Which way data is moving: out in a request, or back in a response.
+@derive(std.Eq, Copy)
+pub enum Way { Out, Back }
+
+priv fn renamed(names: Dictionary, key: str, way: Way) -> str {
+    // Two names can share a wire name. Open data takes the last one.
+    let found = key.clone()
+    for entry in names.entries {
+        if way == .Out {
+            if entry.key == key { return entry.wire[0].clone() }
+        } else if entry.wire.contains(key) { found = entry.key.clone() }
+    }
+    found
+}
+
+priv fn first_named(names: Dictionary, wire: str) -> str {
+    for entry in names.entries { if entry.wire.contains(wire) { return entry.key.clone() } }
+    wire.clone()
+}
+
+/// Rename every key the dictionary knows, at any depth.
+priv fn by_dictionary(names: Dictionary, value: std.json.Value, way: Way) -> std.json.Value {
+    match value {
+        .List { items } => {
+            let out: Vec<std.json.Value> = []
+            for i in 0..items.len() { out.push(by_dictionary(names, items[i], way)) }
+            array(move out)
+        },
+        .Object { keys, values } => {
+            let out = Object {}
+            for i in 0..keys.len() { out.set(renamed(names, keys[i], way), by_dictionary(names, values[i], way)) }
+            out.done()
+        },
+        _ => value.clone(),
+    }
+}
+
+priv fn open(op: Operation, value: std.json.Value, way: Way, names: Option<u64>) -> std.json.Value {
+    if names is .Some(d) { by_dictionary(op.dictionaries[d], value, way) } else { value.clone() }
+}
+
+priv fn stringly(value: std.json.Value) -> std.json.Value {
+    match value {
+        .Null => .Null,
+        .List { items } => {
+            let out: Vec<std.json.Value> = []
+            for i in 0..items.len() { out.push(stringly(items[i])) }
+            array(move out)
+        },
+        _ => string(plain_text(value)),
+    }
+}
+
+/// Translate a value between the SDK's names and the API's, following its type.
+/// Keys the type doesn't describe pass through, renamed by the nearest dictionary.
+pub fn translate(op: Operation, type: u64, value: std.json.Value, way: Way, inherited: Option<u64> = .None) -> std.json.Value {
+    if !value.is_object() && !value.is_array() { return value.clone() }
+    let t = op.types[type]
+    let names = if t.dictionary is .Some(_) { t.dictionary } else { inherited }
+    if t.cases is .Some(cases) && value.is_object() && (way == .Back || !cases.own.is_empty()) {
+        return translate_case(op, cases, value, way, names)
+    }
+    match t.kind {
+        .Union => translate_union(op, t, value, way, names),
+        .List => {
+            let .Some(item) = t.item else { return open(op, value, way, names) }
+            let .List { items } = value else { return value.clone() }
+            let out: Vec<std.json.Value> = []
+            for i in 0..items.len() { out.push(translate(op, item, items[i], way, names)) }
+            array(move out)
+        },
+        .Struct if value.is_object() => translate_struct(op, t, value, way, names),
+        _ => open(op, value, way, names),
+    }
+}
+
+priv fn translate_struct(op: Operation, t: Type, value: std.json.Value, way: Way, names: Option<u64>) -> std.json.Value {
+    if t.members.is_empty() && t.item is .None { return open(op, value, way, names) }
+    let out = Object {}
+    for m in t.members {
+        let from = if way == .Out { m.key } else { m.wire }
+        let to = if way == .Out { m.wire } else { m.key }
+        if value.get_view(from) is .Some(v) {
+            out.set(to, if way == .Out && m.stringly { stringly(v) } else { translate(op, m.of, v, way, names) })
+        } else if way == .Back && op.types[m.of].default is .Some(d) { out.set(to, d.clone()) }
+    }
+    let .Object { keys, values } = value else { return value.clone() }
+    for i in 0..keys.len() {
+        let key = keys[i]
+        let described = false
+        for m in t.members { if key == (if way == .Out { m.key } else { m.wire }) { described = true } }
+        if described { continue }
+        let to = if names is .Some(d) {
+            if way == .Out { renamed(op.dictionaries[d], key, way) } else { first_named(op.dictionaries[d], key) }
+        } else { key.clone() }
+        out.set(to, if t.item is .Some(item) { translate(op, item, values[i], way, names) } else { open(op, values[i], way, names) })
+    }
+    out.done()
+}
+
+/// Without a tag, a union's struct is the one with the most keys present.
+priv fn translate_union(op: Operation, t: Type, value: std.json.Value, way: Way, names: Option<u64>) -> std.json.Value {
+    let best: Option<u64> = .None
+    let most = 0u64
+    for arm in t.arms {
+        let a = op.types[arm]
+        if value.is_array() {
+            if a.kind == .List { return translate(op, arm, value, way, names) }
+            continue
+        }
+        if a.kind != .Struct { continue }
+        let score = 0u64
+        for m in a.members { if value.get_view(if way == .Out { m.key } else { m.wire }) is .Some(_) { score += 1 } }
+        if score > most { best = .Some(arm); most = score }
+    }
+    if best is .Some(arm) { translate(op, arm, value, way, names) } else { open(op, value, way, names) }
+}
+
+priv fn translate_case(op: Operation, cases: Cases, value: std.json.Value, way: Way, names: Option<u64>) -> std.json.Value {
+    let .Object { keys, values } = value else { return value.clone() }
+    // Cases are written in the SDK's names, so read a response by those first.
+    let read = Object {}
+    for i in 0..keys.len() {
+        let key = if way == .Back && names is .Some(d) { renamed(op.dictionaries[d], keys[i], way) } else { keys[i].clone() }
+        read.set(key, values[i].clone())
+    }
+    let object = read.done()
+    let .Object { keys: present, values: held } = object else { return object }
+    let best: Option<u64> = .None
+    if cases.tag is .Some(tag) && object.get_view(tag) is .Some(v) && v.as_str() is .Some(name) {
+        for i in 0..cases.tags.len() { if best is .None && cases.tags[i] == name { best = .Some(i) } }
+    }
+    if best is .None {
+        let top = 0i64
+        let top_matched = 0i64
+        for i in 0..cases.keys.len() {
+            let matched = 0i64
+            let excess = 0i64
+            for k in 0..present.len() {
+                if held[k].is_null() { continue }
+                if cases.keys[i].contains(present[k]) { matched += 1 } else { excess += 1 }
+            }
+            let score = matched - excess
+            if matched > 0 && (best is .None || score > top || (score == top && matched > top_matched)) {
+                best = .Some(i)
+                top = score
+                top_matched = matched
+            }
+        }
+    }
+    let out = Object {}
+    for k in 0..present.len() {
+        if way == .Back && best is .Some(b) && !cases.keys[b].contains(present[k]) { continue }
+        let own = names
+        if best is .Some(b) && b < cases.own.len() {
+            for o in cases.own[b] { if o.key == present[k] { own = .Some(o.dictionary) } }
+        }
+        let to = if way == .Out && names is .Some(d) { renamed(op.dictionaries[d], present[k], way) } else { present[k].clone() }
+        out.set(to, open(op, held[k], way, own))
+    }
+    out.done()
+}

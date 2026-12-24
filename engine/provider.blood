@@ -1,0 +1,47 @@
+namespace distilled
+
+pub struct Header { pub name: str, pub value: str }
+
+/// The operation's route, for an API that serves operations from more than one place.
+pub struct Target { pub uri: str, pub method: str, pub server: Option<str> }
+
+pub struct Envelope { pub code: Option<std.json.Value>, pub message: Option<str> }
+
+/// The provider refused the call before a request was sent.
+pub struct Refused { pub reason: str }
+
+/// What an SDK writes by hand: where calls go, how they authenticate, and how the API
+/// reports failures. Only the first two are required.
+pub service Provider {
+    fn base_url(target: Target) -> str from {} fails { Refused };
+    fn headers() -> Vec<Header> from {} fails { Refused };
+
+    /// Read the code and message out of a failed response's JSON.
+    fn envelope(body: std.json.Value) -> Envelope from {} fails { Refused } { plain_envelope(body) }
+    /// Name a failure that a status and the declared errors can't express.
+    fn classify(_failure: Failure) -> Option<std.json.Value> from {} fails { Refused } { .None }
+    /// Where a failure's fields are nested in its body, as a JSON pointer.
+    fn error_fields_at() -> Option<str> { .None }
+    /// Adjust a successful body before it is read.
+    fn received(body: std.json.Value) -> std.json.Value from {} fails { Refused } { body.clone() }
+    fn member_header(_name: str, value: str) -> str from {} fails { Refused } { value.clone() }
+    /// The wire name of an input key the operation doesn't describe.
+    fn unknown_key(key: str) -> str from {} fails { Refused } { key.clone() }
+    fn empty_json_body() -> bool { false }
+    /// Which errors are worth another attempt. `marked` is what the error itself says.
+    fn retry(_error: CallError, marked: Retry) -> Retry { marked }
+    /// The caller's own retry policy. Without one, the operation's numbers over the default's.
+    fn retries() -> Option<Retries> { .None }
+    /// A server that asks for a longer wait than this is not tried again.
+    fn hint_cap_ms() -> u64 { 60000 }
+}
+
+/// `{ code, message }`, or `{ error: "message" }`.
+pub fn plain_envelope(body: std.json.Value) -> Envelope {
+    let code: Option<std.json.Value> = .None
+    if body.get_view("code") is .Some(c) && (c.is_str() || c.is_number()) { code = .Some(c.to_owned()) }
+    let message: Option<str> = .None
+    if body.get_view("message") is .Some(m) && m.is_str() { message = m.as_str() }
+    else if body.get_view("error") is .Some(e) { message = e.as_str() }
+    Envelope { code, message }
+}

@@ -1,0 +1,43 @@
+namespace distilled.web
+
+/// Distilled's requests over Blood's HTTP client. Provide your own `http.Client` to change
+/// timeouts, limits or which addresses may be reached.
+pub layer Web: distilled.Transport needs { http.Client } {
+    fn send(request: distilled.Request) -> distilled.Response fails { distilled.Unsent } {
+        let method: http.Method = match request.method {
+            "GET" => .Get, "HEAD" => .Head, "POST" => .Post, "PUT" => .Put,
+            "PATCH" => .Patch, "DELETE" => .Delete, "OPTIONS" => .Options,
+            other => fail distilled.Unsent { reason: "unsupported method $other", again: false },
+        }
+        let out = http.ClientRequest.new(method, request.url)
+        for h in request.headers {
+            try { out.headers.append(h.name, h.value)? } catch {
+                _ => fail distilled.Unsent { reason: "the ${h.name} header can't be sent", again: false },
+            }
+        }
+        if request.body is .Some(body) {
+            if body.media_type is .Some(type) && !out.headers.contains("Content-Type") {
+                try { out.headers.set("Content-Type", type)? } catch {
+                    _ => fail distilled.Unsent { reason: "the content type can't be sent", again: false },
+                }
+            }
+            out = out.with_bytes_body(body.bytes.clone())
+        }
+        let answer = try { http.Client.execute(out)? } catch {
+            e => {
+                let again = e.is_retryable()
+                let reason = match e {
+                    .Request { kind, .. } => "the request failed: ${kind}",
+                    .Response { kind, .. } => "the response can't be read: ${kind}",
+                }
+                fail distilled.Unsent { reason, again }
+            },
+        }
+        let headers: Vec<distilled.Header> = []
+        for h in answer.headers.entries() {
+            headers.push(distilled.Header { name: h.name.clone(), value: std.text.from_utf8_lossy(h.value) })
+        }
+        let text = std.text.from_utf8(answer.body.clone()) ?? fail distilled.Unsent { reason: "the response is not text", again: false }
+        distilled.Response { status: answer.status.to_u64(), headers: move headers, text: move text }
+    }
+}

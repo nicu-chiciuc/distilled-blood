@@ -13,7 +13,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { blood } from "../../src/blood.ts";
-import { cache, checkout } from "../../src/distilled.ts";
+import { built, checkout } from "../../src/distilled.ts";
 
 const repo = resolve(import.meta.dirname, "../..");
 const files = process.argv.slice(2);
@@ -29,12 +29,12 @@ if (!files.length) {
   );
 }
 const root = checkout([...new Set(["core", ...files.map((f) => f.split("/")[1])])]);
-const bridge = join(cache, "bridge");
+const bridge = join(built, "bridge");
 execFileSync(blood, ["build", "bridge.main", "-o", bridge], { cwd: repo, stdio: "inherit" });
 
 type Result = { name: string; status: string; why: string };
 function vitest(env: Record<string, string>): Map<string, Result> {
-  const report = join(cache, "report.json");
+  const report = join(built, "report.json");
   rmSync(report, { force: true });
   const args = ["run", "--config", join(import.meta.dirname, "vitest.config.ts"), ...files];
   const run = spawnSync(
@@ -66,8 +66,15 @@ function vitest(env: Record<string, string>): Map<string, Result> {
   );
 }
 
-const log = join(cache, "notes.jsonl");
+const log = join(built, "notes.jsonl");
 writeFileSync(log, "");
+// tests/faults only asks whether the tests that passed still do.
+const passing = join(built, "passing.json");
+if (process.env.AGAIN) {
+  const now = vitest({ BRIDGE: bridge, NOTES: log });
+  const before = JSON.parse(readFileSync(passing, "utf8")) as string[];
+  process.exit(before.every((name) => now.get(name)?.status === "passed") ? 0 : 1);
+}
 const reference = vitest({});
 const native = vitest({ BRIDGE: bridge, NOTES: log });
 const unknown = { cause: "Unknown", status: 500, message: "", headers: {}, fields: {} };
@@ -100,4 +107,6 @@ console.log(
   `${failed.length - wrong.length} need something it lacks, ${wrong.length} are wrong.`,
   `Not counted: ${calling.length - about.length} that a stub passes, ${valid.length - calling.length} that never call it.`,
 );
+const kept = about.filter((t) => !failed.includes(t)).map((t) => t.name);
+writeFileSync(passing, JSON.stringify(kept));
 process.exit(wrong.length || !about.length ? 1 : 0);

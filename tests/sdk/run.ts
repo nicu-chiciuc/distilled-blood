@@ -21,9 +21,10 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { blood } from "../../src/blood.ts";
 import type { Described } from "../../src/describe.ts";
-import { cache } from "../../src/distilled.ts";
+import { built } from "../../src/distilled.ts";
 import { emit } from "../../src/emit.ts";
 import { operations } from "../../src/operations.ts";
+import { few } from "./few.ts";
 import { checkNumbers } from "./numbers.ts";
 import { type Case, cases, declared, now, wrapped } from "./samples.ts";
 import { type Arrived, serve } from "./server.ts";
@@ -44,7 +45,7 @@ const namespace = sdk.replaceAll("-", "_");
 const { root, operations: published } = await operations(sdk);
 const emitted = emit(sdk, published);
 const refused = emitted.flatMap((e) => e.refused);
-const written = emitted.flatMap((e) =>
+const all = emitted.flatMap((e) =>
   e.written.map((w) => ({
     ...w,
     // Unique across services: the test program picks a function by it.
@@ -53,16 +54,20 @@ const written = emitted.flatMap((e) =>
     input: `${e.namespace}.${w.input}`,
   })),
 );
+// tests/faults runs this once for every fault, and starts with a few operations.
+const written = process.env.AGAIN === "few" ? few(all, (f) => f.operation.describe()) : all;
 const credentials = await import(join(repo, "sdks", sdk, "test.ts"));
 
-// A Blood program with one line per typed function. It is written fresh each time.
-const program = join(import.meta.dirname, "program");
+// A Blood program with one line per typed function. It is written fresh each time. Each SDK
+// has its own, so that Blood compiles only what changed.
+const typed = "typed_" + namespace + (process.env.AGAIN === "few" ? "_few" : "");
+const program = join(import.meta.dirname, "programs", typed);
 mkdirSync(program, { recursive: true });
 writeFileSync(
   join(program, "package.blood"),
   `Package {
-    name: "typed"
-    entry: "typed.main"
+    name: "${typed}"
+    entry: "${typed}.main"
     deps: [
         Dep { name: "distilled" }, Dep { name: "distilled.web", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }, Dep { name: "${namespace}" },
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
@@ -73,13 +78,14 @@ writeFileSync(
 writeFileSync(
   join(program, "main.blood"),
   readFileSync(join(import.meta.dirname, "main.blood"), "utf8")
+    .replace("namespace typed", () => "namespace " + typed)
     .replace("SDK.", () => namespace + ".")
     .replace("CREDENTIALS", () => credentials.blood),
 );
 writeFileSync(
   join(program, "dispatch.blood"),
   `// Written by tests/sdk/run.ts.
-namespace typed
+namespace ${typed}
 
 fn run(job: Job) -> Line needs { ${namespace}.Credentials, distilled.Calls } {
     match job.name {
@@ -107,8 +113,8 @@ fn run_${i}(input: str) -> Line needs { ${namespace}.Credentials, distilled.Call
   .join("\n")}
 `,
 );
-const binary = process.env.PROGRAM ?? join(cache, "sdk-" + sdk);
-execFileSync(blood, ["build", "typed.main", "-o", binary], { cwd: repo, stdio: "inherit" });
+const binary = join(built, typed);
+execFileSync(blood, ["build", typed + ".main", "-o", binary], { cwd: repo, stdio: "inherit" });
 
 const server = await serve();
 
@@ -236,9 +242,7 @@ function apart(distilled: string, blood: string) {
 const differences: string[] = [];
 let compared = 0;
 const text = (value: unknown) => JSON.stringify(value) ?? "nothing";
-const operationsMeant = process.env.ONLY?.split(",");
 for (const { name, operation } of written) {
-  if (operationsMeant && !operationsMeant.includes(operation.name)) continue;
   const op = operation.declare();
   defaultBudget.reset();
   // Strict turns: the program reads a line only after it has answered the one before.
@@ -263,6 +267,8 @@ for (const { name, operation } of written) {
         differences.push(
           `✗ ${name}, ${one.what}: ${what}\n    Distilled ${apart(text(distilled), text(blood)).join("\n    Blood     ")}`,
         );
+        // tests/faults only asks whether anything differs.
+        if (process.env.AGAIN) process.exit(1);
         break;
       }
   }

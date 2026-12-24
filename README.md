@@ -80,7 +80,8 @@ The compiler version is in `src/blood.ts`, the Distilled revision in `src/distil
 - Uploading or downloading files, multipart forms and streamed responses.
 - Walking through pages. A caller asks for the next page by hand.
 - Errors that Distilled matches with a regular expression.
-- Header values outside ASCII, which Blood's HTTP client can't send.
+- Most header values with a character outside ASCII. Blood's HTTP client refuses to send them.
+- Checking an answer against its schema without reading it into a type, as Distilled can.
 - SDKs with a protocol of their own instead of `restProtocol`, Cloudflare and AWS among them.
 - Types with over 200 members, which Blood can't derive JSON for yet.
 

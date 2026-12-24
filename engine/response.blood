@@ -59,7 +59,7 @@ pub fn read(op: Operation, response: Response) -> Reply needs { Provider, std.sy
         }
     }
     let secrets: Vec<str> = []
-    find_secrets(op, op.output, value, "", [], mut secrets)
+    find_secrets(op, op.output, value, "", mut secrets)
     Reply { status: response.status, value: move value, secrets: move secrets }
 }
 
@@ -222,7 +222,7 @@ priv fn holds_secret(op: Operation, type: u64, above: Vec<u64>) -> bool {
     if t.item is .Some(item) { holds_secret(op, item, path) } else { false }
 }
 
-priv fn find_secrets(op: Operation, type: u64, value: std.json.Value, path: str, siblings: Vec<str>, mut out: Vec<str>) {
+priv fn find_secrets(op: Operation, type: u64, value: std.json.Value, path: str, mut out: Vec<str>) {
     let t = op.types[type]
     if t.sensitive && (value.is_str() || (!value.is_null() && t.kind == .Unknown)) {
         if !out.contains(path) { out.push(path.clone()) }
@@ -230,22 +230,16 @@ priv fn find_secrets(op: Operation, type: u64, value: std.json.Value, path: str,
     }
     match value {
         .List { items } => {
-            for i in 0..items.len() { if t.item is .Some(item) { find_secrets(op, item, items[i], "$path/$i", [], mut out) } }
-            for arm in t.arms { find_secrets(op, arm, value, path, [], mut out) }
+            for i in 0..items.len() { if t.item is .Some(item) { find_secrets(op, item, items[i], "$path/$i", mut out) } }
         },
         .Object { keys, values } => {
-            if !t.arms.is_empty() {
-                let named: Vec<str> = []
-                for arm in t.arms { for m in op.types[arm].members { named.push(m.key.clone()) } }
-                for arm in t.arms { find_secrets(op, arm, value, path, named, mut out) }
-                return
-            }
             for i in 0..keys.len() {
-                let of: Option<u64> = if siblings.contains(keys[i]) { .None } else { t.item }
+                let of = t.item
                 for m in t.members { if m.key == keys[i] { of = .Some(m.of) } }
-                if of is .Some(next) { find_secrets(op, next, values[i], "$path/${keys[i].replace("~", "~0").replace("/", "~1")}", [], mut out) }
+                if of is .Some(next) { find_secrets(op, next, values[i], "$path/${keys[i].replace("~", "~0").replace("/", "~1")}", mut out) }
             }
         },
         _ => {},
     }
+    for arm in t.arms { find_secrets(op, arm, value, path, mut out) }
 }

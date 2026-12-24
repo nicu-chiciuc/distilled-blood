@@ -22,6 +22,20 @@ function kinds(op: Described) {
   const found = new Set<string>();
   const add = (what: string, thing: unknown) => found.add(what + JSON.stringify(thing));
   const types = op.types as Record<string, any>[];
+  /** The types with something in them that the API names or writes in another way. */
+  const changed = new Set<number>();
+  for (let size = -1; size < changed.size;) {
+    size = changed.size;
+    for (const [i, { members = [], arms = [], item, dictionary }] of types.entries())
+      if (
+        dictionary !== undefined ||
+        members.some(
+          (m: any) => m.key !== m.wire || m.stringly || types[m.of]!.default !== undefined,
+        ) ||
+        [...members.map((m: any) => m.of), ...arms, item].some((n: number) => changed.has(n))
+      )
+        changed.add(i);
+  }
   /** A type without what is inside it. */
   const outside = ({ members, arms, item, id, cases, ...type }: Record<string, any>) => ({
     ...(like(type) as object),
@@ -31,6 +45,12 @@ function kinds(op: Described) {
   const { uri: _uri, ...http } = op.http as Record<string, any>;
   add("http ", like(http));
   add("retries ", like((op as any).retries));
+  // An empty body is sent with some methods and not with others.
+  const sent = (types[op.input]!.members ?? []).filter((m: any) =>
+    /Body|File/.test(m.at ?? "Body"),
+  );
+  const places = [...new Set(sent.map((m: any) => m.at ?? "Body"))].sort();
+  add("sends ", [http.method, http.content_type, places, sent.every((m: any) => m.optional)]);
   for (const names of op.dictionaries as Record<string, any>[]) {
     add("dictionary ", like(names));
     const wires = names.entries.flatMap((e: any) => e.wire);
@@ -48,11 +68,7 @@ function kinds(op: Described) {
       const shared = keys.some((a: string[], n: number) =>
         keys.slice(n + 1).some((b: string[]) => a.some((key) => b.includes(key))),
       );
-      const inside = (arm: number) => {
-        const { kind, item } = types[arm]!;
-        const members = types[item]?.members as Record<string, any>[] | undefined;
-        return [kind, item !== undefined && !!members?.some((m) => m.key !== m.wire)];
-      };
+      const inside = (arm: number) => [types[arm]!.kind, changed.has(arm)];
       add("arms ", [shared, type.arms.slice(0, 3).map(inside)]);
     }
     if (type.cases) add("cases ", like(type.cases));

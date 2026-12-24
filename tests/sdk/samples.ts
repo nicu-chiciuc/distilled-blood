@@ -420,6 +420,12 @@ export function cases(op: Described, first: boolean, raw = false): Case[] {
     });
     call("slow once", slow);
   }
+  // Fetch refuses a GET with a body, and Blood's client sends it.
+  const sendable = ({ given }: Case) =>
+    !/GET|HEAD/.test((op.http as Any).method) ||
+    (root.members ?? []).every((m: Any) => /Label|Header|Query/.test(m.at) || !(m.key in given));
   const breaks = (one?: Case) => one?.script.some((step) => "broken" in step) ?? false;
-  return out.map((one, i) => ({ ...one, close: breaks(one) || breaks(out[i + 1]) }));
+  return out
+    .filter(sendable)
+    .map((one, i, out) => ({ ...one, close: breaks(one) || breaks(out[i + 1]) }));
 }

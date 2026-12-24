@@ -108,7 +108,9 @@ const errors = await import(join(core, "errors.ts"));
 const { CROSS_ORIGIN_HEADERS } = await import(join(core, "send.ts"));
 // An HTTP client writes these two itself.
 const own = ["content-length", "accept-encoding"];
-const headers = [...CROSS_ORIGIN_HEADERS, "x-api-key", "cookie"].filter((h) => !own.includes(h));
+const headers = [...CROSS_ORIGIN_HEADERS, "authorization", "x-api-key", "cookie"].filter(
+  (h) => !own.includes(h),
+);
 const everyHeader = (method: string) =>
   API.make(() => ({
     input: S.Struct(

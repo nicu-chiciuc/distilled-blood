@@ -1,5 +1,6 @@
 // A few operations that have, between them, every kind of thing all of them have.
 import type { Described } from "../../src/describe.ts";
+import { rivals } from "./samples.ts";
 
 /** These say what something is. Any other text only names it. */
 const telling = new Set(["kind", "at", "style", "token", "retry", "content_type", "method"]);
@@ -81,6 +82,7 @@ function kinds(op: Described) {
     add("error ", like({ ...error, body: error.body !== undefined }));
     for (const matcher of matchers) add("matcher ", like(matcher));
   }
+  for (const { looks } of rivals(op)) add("rivals ", looks);
   return found;
 }
 

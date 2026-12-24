@@ -17,7 +17,7 @@ interface Way {
   odd?: boolean;
   /** Headers with a character that no header can carry. */
   wide?: boolean;
-  /** Only members that the type doesn't have, in an answer. */
+  /** In an answer, alternatives without anything that one of them has. */
   strange?: boolean;
   /** This number, where a decimal fits. */
   number?: number;
@@ -123,7 +123,8 @@ function value(
       }
       case "Struct": {
         const out: Any = {};
-        const strange = way.strange && side === "out";
+        const among = op.types[above.at(-1) ?? -1]?.kind === "Union";
+        const strange = way.strange && side === "out" && among;
         if (side === "out" && (all || strange))
           for (const name of ["notPromised", ...known()])
             if (type.item === undefined) out[name] = { [name]: ++texts };
@@ -327,7 +328,7 @@ export function cases(op: Described, first: boolean, raw = false): Case[] {
     full,
     least: {},
     nulls: { nulls: true },
-    "nothing it promised": { strange: true },
+    "none of the alternatives": { all: true, strange: true },
     "headers outside Latin-1": { all: true, odd: true, wide: true },
   };
   // Either side of every place where JavaScript changes how it writes a number.

@@ -41,17 +41,16 @@ pub fn plain_text(value: std.json.Value) -> str {
     }
 }
 
-/// The value at a JSON pointer.
+/// The value at a JSON pointer without escapes.
 pub fn at_pointer(body: std.json.Value, pointer: str) -> Option<std.json.Value> {
     if !pointer.starts_with("/") { return .None }
     let value = body.clone()
     let rest: str = pointer[1..].clone()
     for segment in rest.split("/") {
-        let key = segment.replace("~1", "/").replace("~0", "~")
         let next: Option<std.json.Value> = if value.is_array() {
-            let place: u64 = std.num.parse_u64(key) ?? return .None
+            let place: u64 = std.num.parse_u64(segment) ?? return .None
             try value.at(place)
-        } else { try value.get(key) }
+        } else { try value.get(segment) }
         let .Some(found) = move next else { return .None }
         value = move found
     }
@@ -61,14 +60,13 @@ pub fn at_pointer(body: std.json.Value, pointer: str) -> Option<std.json.Value> 
 /// Every number written as JavaScript writes it, and so as every API that Distilled was tested
 /// against has read it: Blood writes the `f64` three as `3.0`, and a millionth as `1e-6`. A
 /// server can answer `3.0` too, which JavaScript reads as `3` and Blood refuses for an integer.
-/// An integer stays as it is, because Blood keeps those that JavaScript would round.
+/// An `i64` stays as it is, because Blood keeps those that JavaScript would round.
 pub fn plain_numbers(value: std.json.Value) -> std.json.Value {
     match value {
         .Number { .. } => {
-            let text = std.json.encode(value)
-            if !text.contains(".") && !text.contains("e") && !text.contains("E") { return value.clone() }
-            let n = value.as_f64() ?? return value.clone()
-            std.json.Value.parse(number(n)) ?? value.clone()
+            let whole: Option<i64> = try std.num.parse_i64(std.json.encode(value))
+            if whole is .Some(_) { return value.clone() }
+            std.json.Value.parse(number(value.as_f64() ?? return .Null)) ?? .Null
         },
         .List { items } => {
             let out: Vec<std.json.Value> = []

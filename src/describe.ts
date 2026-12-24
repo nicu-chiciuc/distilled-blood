@@ -122,6 +122,8 @@ export function describe(d: Distilled, op: Source): Described {
     guard(node.annotations);
     const names = A.getAnn(ast, T.keyDictionarySymbol) as Names | undefined;
     const cases = A.getAnn(ast, T.unionCasesSymbol) as any;
+    if (cases?.dictionaries)
+      throw new Undescribed("a union whose alternatives have their own names");
     types[at] = {
       ...shape(node, role),
       ...(identifier(ast) ?? identifier(node) ?? {}),
@@ -138,9 +140,6 @@ export function describe(d: Distilled, op: Source): Described {
               ...(cases.discriminator
                 ? { tag: cases.discriminator.key, tags: cases.discriminator.values }
                 : {}),
-              own: (cases.dictionaries ?? []).map((own: Record<string, Names>) =>
-                Object.entries(own).map(([key, n]) => ({ key, dictionary: dictionary(n) })),
-              ),
             },
           }
         : {}),
@@ -211,12 +210,16 @@ export function describe(d: Distilled, op: Source): Described {
     guard((p.type as any).context?.annotations);
     const has = (s: symbol) => d.http.hasPropAnn(p, s);
     const named = (s: symbol) => d.http.nameOf(p, s);
+    const of = type(p.type);
+    // A query is text whatever its type.
+    const stringly = has(T.stringEncodedSymbol) && !has(T.querySymbol);
+    if (stringly && types[of]!.kind === "List") throw new Undescribed("a list of values as text");
     const base = {
       key: String(p.name),
       wire: named(T.bodySymbol),
-      of: type(p.type),
+      of,
       optional: (p.type as any).context?.isOptional === true,
-      stringly: has(T.stringEncodedSymbol),
+      ...(stringly ? { stringly } : {}),
       ...(has(T.idempotencyTokenSymbol)
         ? { token: d.http.getPropAnn(p, T.idempotencyTokenSymbol) === "uuidv7" ? "V7" : "V4" }
         : {}),
@@ -283,6 +286,8 @@ export function describe(d: Distilled, op: Source): Described {
   function error(cls: Class): ErrorClass {
     const fields = Object.keys(cls.fields ?? {}).filter((k) => k !== "_tag");
     const body = cls.fields?.body?.ast;
+    if (T.getErrorMatchers(cls)?.some((m) => Object.keys(m.body ?? {}).some((at) => /~/.test(at))))
+      throw new Undescribed("an error matched by a key that needs an escape");
     const made: unknown = (cls as any).prototype;
     const retry = d.category.isThrottling(made)
       ? "Throttling"
@@ -319,6 +324,8 @@ export function describe(d: Distilled, op: Source): Described {
     throw new Undescribed("an operation with its own wait for throttling");
   const input = type(op.input, "input");
   const output = type(op.output, "output");
+  if (dictionaries.length && types.some((t) => t.cases))
+    throw new Undescribed("alternatives told apart by keys that have other names");
   return {
     name: op.name ?? "",
     http: {

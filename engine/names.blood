@@ -42,26 +42,15 @@ priv fn open(op: Operation, value: std.json.Value, way: Way, names: Option<u64>)
 }
 
 priv fn stringly(value: std.json.Value) -> std.json.Value {
-    match value {
-        .Null => .Null,
-        .List { items } => {
-            let out: Vec<std.json.Value> = []
-            for i in 0..items.len() { out.push(stringly(items[i])) }
-            array(move out)
-        },
-        _ => string(plain_text(value)),
-    }
+    if value.is_null() { .Null } else { string(plain_text(value)) }
 }
 
 /// Translate a value between the SDK's names and the API's, following its type.
 /// Keys the type doesn't describe pass through, renamed by the nearest dictionary.
 pub fn translate(op: Operation, type: u64, value: std.json.Value, way: Way, inherited: Option<u64> = .None) -> std.json.Value {
-    if !value.is_object() && !value.is_array() { return value.clone() }
     let t = op.types[type]
     let names = if t.dictionary is .Some(_) { t.dictionary } else { inherited }
-    if t.cases is .Some(cases) && value.is_object() && (way == .Back || !cases.own.is_empty()) {
-        return translate_case(op, cases, value, way, names)
-    }
+    if t.cases is .Some(cases) && way == .Back { return translate_case(cases, value) }
     match t.kind {
         .Union => translate_union(op, t, value, way, names),
         .List => {
@@ -116,38 +105,24 @@ priv fn translate_union(op: Operation, t: Type, value: std.json.Value, way: Way,
     if best is .Some(arm) { translate(op, arm, value, way, names) } else { open(op, value, way, names) }
 }
 
-priv fn translate_case(op: Operation, cases: Cases, value: std.json.Value, way: Way, names: Option<u64>) -> std.json.Value {
+/// The alternative that a response's tag names, or the one that knows the most of the keys that
+/// are present and the first of those. Other keys are left out.
+priv fn translate_case(cases: Cases, value: std.json.Value) -> std.json.Value {
     let .Object { keys, values } = value else { return value.clone() }
-    // Cases are written in the SDK's names, so read a response by those first.
-    let read = Object {}
-    for i in 0..keys.len() {
-        let key = if way == .Back && names is .Some(d) { renamed(op.dictionaries[d], keys[i], way) } else { keys[i].clone() }
-        read.set(key, values[i].clone())
-    }
-    let object = read.done()
-    let .Object { keys: present, values: held } = object else { return object }
     let best: Option<u64> = .None
-    if cases.tag is .Some(tag) && object.get_view(tag) is .Some(v) && v.as_str() is .Some(name) {
-        for i in 0..cases.tags.len() { if best is .None && cases.tags[i] == name { best = .Some(i) } }
+    if cases.tag is .Some(tag) && value.get_view(tag) is .Some(name) {
+        for i in 0..cases.tags.len() { if name.as_str() == .Some(cases.tags[i].clone()) { best = .Some(i) } }
     }
-    // Otherwise the case that knows the most of the keys that are present, and the first of those.
     if best is .None {
         let most = 0u64
         for i in 0..cases.keys.len() {
             let known = 0u64
-            for k in 0..present.len() { if !held[k].is_null() && cases.keys[i].contains(present[k]) { known += 1 } }
+            for k in 0..keys.len() { if !values[k].is_null() && cases.keys[i].contains(keys[k]) { known += 1 } }
             if known > most { best = .Some(i); most = known }
         }
     }
+    let .Some(found) = best else { return value.clone() }
     let out = Object {}
-    for k in 0..present.len() {
-        if way == .Back && best is .Some(b) && !cases.keys[b].contains(present[k]) { continue }
-        let own = names
-        if best is .Some(b) && b < cases.own.len() {
-            for o in cases.own[b] { if o.key == present[k] { own = .Some(o.dictionary) } }
-        }
-        let to = if way == .Out && names is .Some(d) { renamed(op.dictionaries[d], present[k], way) } else { present[k].clone() }
-        out.set(to, open(op, held[k], way, own))
-    }
+    for k in 0..keys.len() { if cases.keys[found].contains(keys[k]) { out.set(keys[k], values[k].clone()) } }
     out.done()
 }

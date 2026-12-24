@@ -104,6 +104,7 @@ function secrets(value: unknown, at = ""): string[] {
 // Which headers a redirect may carry to another origin. No operation has all of them.
 const S = await import(join(core, "schema.ts"));
 const T = await import(join(core, "trait.ts"));
+const errors = await import(join(core, "errors.ts"));
 const { CROSS_ORIGIN_HEADERS } = await import(join(core, "send.ts"));
 // An HTTP client writes these two itself.
 const own = ["content-length", "accept-encoding"];
@@ -120,11 +121,25 @@ const everyHeader = (method: string) =>
 const patient = API.make(() => ({
   input: S.Struct({}).pipe(T.Http({ method: "GET", uri: "/patient" })),
   output: S.Struct({}),
+  errors: [errors.TooManyRequests],
   retryPolicy: { maxAttempts: 12 },
   protocol,
 }));
+// Whether an empty body is sent depends on the method.
+const unsaid = (method: string) =>
+  API.make(() => ({
+    input: S.Struct({ note: S.optional(S.String) }).pipe(T.Http({ method, uri: "/unsaid" })),
+    output: S.Struct({}),
+    protocol,
+  }));
 const describes = await describer(checkout(["core"]));
-const made = { getHeaders: everyHeader("GET"), postHeaders: everyHeader("POST"), patient };
+const made = {
+  getHeaders: everyHeader("GET"),
+  postHeaders: everyHeader("POST"),
+  getNothing: unsaid("GET"),
+  headNothing: unsaid("HEAD"),
+  patient,
+};
 for (const [name, call] of Object.entries(made))
   operations.push({ file: "tests", name, call, describe: () => describes(name, call) });
 
@@ -162,10 +177,12 @@ const { differences, compared } = await compare(
       } = distilled.failure;
       const status = responseStatusOf(distilled.failure);
       if (/ParseError$/.test(_tag)) {
-        const { mismatch, body: read } = failure ?? {};
+        const { mismatch, body: read, message: said } = failure ?? {};
+        // The words for an answer of the wrong shape are each side's own.
+        const why = typeof distilled.failure.cause === "string";
         return [
-          { mismatch: true, status, body },
-          { mismatch, status: failure?.status, body: read },
+          { mismatch: true, status, body, message: why && distilled.failure.cause },
+          { mismatch, status: failure?.status, body: read, message: why && said },
         ];
       }
       if (_tag === "InvalidInput") return [{ member, message }, failure ?? { output }];

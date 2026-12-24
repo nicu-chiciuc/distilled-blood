@@ -318,6 +318,7 @@ export function cases(op: Described, first: boolean, raw = false): Case[] {
   });
 
   call("moved nowhere", { status: 302, headers: {}, text: "" });
+  for (const status of [300, 400]) call(`${status} with a location`, moved(status, "/new"), good);
   call("not modified", { status: 304, headers: { location: "/x" }, text: "" });
 
   // Fetch itself sends a request again after a 421.

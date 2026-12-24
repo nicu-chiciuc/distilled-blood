@@ -23,7 +23,7 @@ import {
 import { cpus, totalmem } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { blood } from "../../src/blood.ts";
-import { built, cache, sources } from "../../src/distilled.ts";
+import { built, cache, checkout, sources } from "../../src/distilled.ts";
 import { type Fault, faults } from "./mutate.ts";
 
 const repo = resolve(import.meta.dirname, "../..");
@@ -138,6 +138,8 @@ const width = Number(
 );
 // The copies share what is downloaded, so all of it is here before they start.
 for (const sdk of sdks) sources(sdk);
+const operations = readFileSync(join(repo, "tests/sdk/operations.txt"), "utf8").trim().split("\n");
+checkout(operations.map((line) => line.split("/")[0]!));
 await Promise.all(
   Array.from({ length: width }, async (_, n) => {
     const at = copy(n);

@@ -1,0 +1,30 @@
+// Resend over a real connection, for tests/web/run.ts. It reads the server's address from
+// the environment and prints what a caller sees.
+namespace web_test
+
+fn domains() -> str needs { resend.Credentials, distilled.Calls } {
+    try {
+        let page = resend.list_domains(.{ limit: .Some(2) })?
+        let names: Vec<str> = []
+        for d in page.data { names.push(d.name.clone()) }
+        "domains: ${std.text.join(names, ", ")}"
+    } catch {
+        resend.ListDomainsError.InvalidApiKey { message } => "bad key: $message",
+        distilled.CallError.Unsent(u) => "no answer: ${u.reason}",
+        distilled.CallError.Failure(f) => "failed: ${f.status} ${f.message}",
+        distilled.CallError.Refused { reason } => "refused: $reason",
+        _ => "something else",
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    // Plain HTTP to this machine, which the default client rightly refuses.
+    let local = http.ClientReactorConfig { allow_http: true, allow_private_ips: true }
+    provide {
+        std.tasks.PoolTasks, http.DnsLookup, http.Client.Reactor(local), distilled.web.Web,
+        distilled.Budget.PerHost, resend.FromEnv,
+    } {
+        let _: Option<()> = try std.sys.Stdio.write_out("${domains()}\n")
+    }
+    0
+}

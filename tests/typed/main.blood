@@ -1,0 +1,75 @@
+// The typed functions of an SDK over standard input and output. tests/typed/run.ts fills in
+// which SDK, and writes `run`, which picks the function.
+namespace typed
+
+@derive(std.Json)
+struct Job { name: str, input: str }
+
+@derive(std.Json)
+struct Pair { name: str, value: str }
+
+@derive(std.Json)
+struct Answer { status: u64, headers: Vec<Pair>, text: str }
+
+@derive(std.Json)
+struct Sent { method: str, url: str, headers: Vec<Pair>, body: Option<str> }
+
+@derive(std.Json)
+struct Line { sent: Option<Sent> = .None, output: Option<str> = .None, error: Option<str> = .None, broken: Option<str> = .None }
+
+fn say(line: Line) needs { std.sys.Stdio } {
+    let text = std.json.encode(line)
+    text.push("\n")
+    let _: Option<()> = try std.sys.Stdio.write_out(text)
+}
+
+fn hear() -> Option<str> needs { std.sys.Stdio } {
+    let reader = std.io.StdinLineReader.new(std.io.Options.bounded(268435456))
+    reader.next_line() ?? .None
+}
+
+/// The test is the server.
+layer Asked: distilled.Transport needs { std.sys.Stdio } {
+    fn send(request: distilled.Request) -> distilled.Response fails { distilled.Unsent } {
+        let headers: Vec<Pair> = []
+        for h in request.headers { headers.push(Pair { name: h.name.clone(), value: h.value.clone() }) }
+        let body: Option<str> = .None
+        if request.body is .Some(b) {
+            body = .Some(std.text.from_utf8_lossy(b.bytes))
+            if b.media_type is .Some(t) { headers.push(Pair { name: "content-type", value: t.clone() }) }
+        }
+        say(Line { sent: .Some(Sent { method: request.method.clone(), url: request.url.clone(), headers: move headers, body: move body }) })
+        let line = hear() ?? fail distilled.Unsent { reason: "the test went away", again: false }
+        let answer = std.json.decode<Answer>(line) ?? fail distilled.Unsent { reason: "unreadable answer", again: false }
+        let received: Vec<distilled.Header> = []
+        for h in answer.headers { received.push(distilled.Header { name: h.name.clone(), value: h.value.clone() }) }
+        distilled.Response { status: answer.status, headers: move received, text: answer.text.clone() }
+    }
+}
+
+fn explain(e: distilled.CallError) -> str {
+    match e {
+        .Refused { reason } => "refused: $reason",
+        .InvalidInput { member, message } => "invalid $member: $message",
+        .Unsent(u) => "unsent: ${u.reason}",
+        .Failure(f) => {
+            let at = if f.mismatch is .Some(m) { " at ${std.text.join(m.path, ".")}, expected ${m.expected}" } else { "" }
+            "${f.status} ${f.tag} ${f.message}$at"
+        },
+    }
+}
+
+fn serve() needs { std.sys.Stdio, SDK.Credentials, distilled.Calls } {
+    loop {
+        let .Some(line) = hear() else { break }
+        say(match (try std.json.decode<Job>(line)) {
+            .Ok(job) => run(job),
+            .Err(e) => Line { broken: .Some(e.expected.clone()) },
+        })
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    provide { Asked, CREDENTIALS, distilled.Budget.Unlimited, std.sys.Clock.Fixed, std.sys.Random.Fixed } { serve() }
+    0
+}

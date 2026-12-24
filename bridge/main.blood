@@ -1,0 +1,249 @@
+// The engine over standard input and output, for Distilled's own tests.
+// It holds no logic: a line comes in, the engine runs, a line goes out. Whatever an SDK
+// writes by hand is asked of the test, which owns the original function.
+namespace bridge
+
+@derive(std.Json)
+struct Job {
+    operation: distilled.Operation,
+    input: Option<std.json.Value> = .None,
+    response: Option<Wire> = .None,
+    check: str = "",
+    /// Make the whole call, retries included, with the test as the server and the clock.
+    call: bool = false,
+}
+
+@derive(std.Json)
+struct Pair { name: str, value: str }
+
+@derive(std.Json)
+struct Wire { status: u64, headers: Vec<Pair>, text: str }
+
+@derive(std.Json)
+struct Answer { refused: bool = false, value: std.json.Value = .Null }
+
+fn say(line: std.json.Value) needs { std.sys.Stdio } {
+    let text = std.json.encode(line)
+    text.push("\n")
+    let _: Option<()> = try std.sys.Stdio.write_out(text)
+}
+
+// Strict turns: the test never sends a line before it is asked for one.
+fn hear() -> Option<str> needs { std.sys.Stdio } {
+    let reader = std.io.StdinLineReader.new(std.io.Options.bounded(268435456))
+    reader.next_line() ?? .None
+}
+
+fn ask(what: str, move about: std.json.Value) -> std.json.Value needs { std.sys.Stdio } fails { distilled.Refused } {
+    let question = distilled.Object.new()
+    question.set("ask", distilled.string(what.clone()))
+    question.set("about", move about)
+    say(question.done())
+    let line = hear() ?? fail distilled.Refused { reason: "the test went away" }
+    let answer = std.json.decode<Answer>(line) ?? fail distilled.Refused { reason: "unreadable answer" }
+    if answer.refused { fail distilled.Refused { reason: what.clone() } }
+    answer.value.clone()
+}
+
+fn strings(value: std.json.Value, key: str) -> Option<str> {
+    if value.get_view(key) is .Some(v) { v.as_str() } else { .None }
+}
+
+fn pairs(headers: Vec<distilled.Header>) -> std.json.Value {
+    let out = distilled.Object.new()
+    for h in headers { out.set(h.name, distilled.string(h.value.clone())) }
+    out.done()
+}
+
+fn maybe(value: Option<std.json.Value>) -> std.json.Value { if value is .Some(v) { v.clone() } else { .Null } }
+
+fn describe(f: distilled.Failure) -> std.json.Value {
+    let out = distilled.Object.new()
+    let (cause, class) = match f.cause {
+        .Provider => ("Provider", 0u64), .Declared { class } => ("Declared", class), .Status { class } => ("Status", class),
+        .Server => ("Server", 0u64), .Unknown => ("Unknown", 0u64), .Mismatch => ("Mismatch", 0u64),
+    }
+    out.set("cause", distilled.string(cause.clone()))
+    out.set("class", std.json.Value.from_u64(class))
+    out.set("status", std.json.Value.from_u64(f.status))
+    if f.code is .Some(c) { out.set("code", c.clone()) }
+    out.set("message", distilled.string(f.message.clone()))
+    if f.body is .Some(b) { out.set("body", b.clone()) }
+    out.set("headers", pairs(f.headers))
+    out.set("fields", f.fields.clone())
+    if f.retry_after_ms is .Some(ms) { out.set("retry_after_ms", std.json.Value.from_u64(ms)) }
+    if f.mismatch is .Some(m) {
+        let path: Vec<std.json.Value> = []
+        for p in m.path { path.push(distilled.string(p.clone())) }
+        let shown = distilled.Object.new()
+        shown.set("path", distilled.array(move path))
+        shown.set("expected", distilled.string(m.expected.clone()))
+        if m.found is .Some(v) { shown.set("found", v.clone()) }
+        out.set("mismatch", shown.done())
+    }
+    out.done()
+}
+
+layer Asked: distilled.Provider needs { std.sys.Stdio } {
+    fn base_url(target: distilled.Target) -> str fails { distilled.Refused } {
+        let about = distilled.Object.new()
+        about.set("uri", distilled.string(target.uri.clone()))
+        about.set("method", distilled.string(target.method.clone()))
+        if target.server is .Some(s) { about.set("server", distilled.string(s.clone())) }
+        distilled.plain_text(ask("base_url", about.done())?)
+    }
+    fn headers() -> Vec<distilled.Header> fails { distilled.Refused } {
+        let out: Vec<distilled.Header> = []
+        if ask("headers", .Null)? is .Object { keys, values } {
+            for i in 0..keys.len() { out.push(distilled.Header { name: keys[i].clone(), value: distilled.plain_text(values[i]) }) }
+        }
+        out
+    }
+    fn envelope(body: std.json.Value) -> distilled.Envelope fails { distilled.Refused } {
+        let read = ask("envelope", body.clone())?
+        if read.as_str() == .Some("default") { return distilled.plain_envelope(body) }
+        distilled.Envelope { code: if read.get_view("code") is .Some(c) { .Some(c.to_owned()) } else { .None }, message: strings(read, "message") }
+    }
+    fn classify(failure: distilled.Failure) -> Option<std.json.Value> fails { distilled.Refused } {
+        let own = ask("classify", describe(failure))?
+        if own.is_null() { .None } else { .Some(move own) }
+    }
+    fn error_fields_at() -> Option<str> { (ask("error_fields_at", .Null) ?? .Null).as_str() }
+    fn received(body: std.json.Value) -> std.json.Value fails { distilled.Refused } { ask("received", body.clone())? }
+    fn member_header(name: str, value: str) -> str fails { distilled.Refused } {
+        let about = distilled.Object.new()
+        about.set("name", distilled.string(name.clone()))
+        about.set("value", distilled.string(value.clone()))
+        distilled.plain_text(ask("member_header", about.done())?)
+    }
+    fn unknown_key(key: str) -> str fails { distilled.Refused } { distilled.plain_text(ask("unknown_key", distilled.string(key.clone()))?) }
+    fn retries() -> Option<distilled.Retries> { try std.json.decode<distilled.Retries>(std.json.encode(ask("retries", .Null) ?? .Null)) }
+    fn hint_cap_ms() -> u64 { ((ask("hint_cap_ms", .Null) ?? .Null).as_i64() ?? 60000).to_u64() }
+    fn retry(error: distilled.CallError, marked: distilled.Retry) -> distilled.Retry {
+        match (ask("retry", problem(error)) ?? .Null).as_bool() {
+            .None => marked,
+            .Some(false) => .Never,
+            .Some(true) => if marked == .Never { .Transient } else { marked },
+        }
+    }
+    fn empty_json_body() -> bool { (ask("empty_json_body", .Null) ?? .Null).as_bool() ?? false }
+}
+
+/// The test's server. A connection that fails is refused.
+layer Server: distilled.Transport needs { std.sys.Stdio } {
+    fn send(request: distilled.Request) -> distilled.Response fails { distilled.Unsent } {
+        let answer = ask("send", sent(request)) ?? fail distilled.Unsent { reason: "the connection failed" }
+        let wire = std.json.decode<Wire>(std.json.encode(answer)) ?? fail distilled.Unsent { reason: "unreadable response", again: false }
+        response(wire)
+    }
+}
+
+/// The test's own budget.
+layer Tokens: distilled.Budget needs { std.sys.Stdio } {
+    fn withdraw(host: str, throttled: bool) -> Option<u64> {
+        let about = distilled.Object.new()
+        about.set("host", distilled.string(host.clone()))
+        about.set("throttled", std.json.Value.Bool { value: throttled })
+        let cost = (ask("withdraw", about.done()) ?? .Null).as_i64() ?? return .None
+        .Some(cost.to_u64())
+    }
+    fn refund(host: str, cost: u64) {
+        let about = distilled.Object.new()
+        about.set("host", distilled.string(host.clone()))
+        about.set("cost", std.json.Value.from_u64(cost))
+        let _ = ask("refund", about.done()) ?? .Null
+    }
+    // Distilled counts successes where it sends, and the test sends with Distilled.
+    fn earn(_host: str) {}
+}
+
+layer Time: std.sys.Clock needs { std.sys.Stdio } {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: ((ask("now", .Null) ?? .Null).as_i64() ?? 0) * 1000000 } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 { 0 }
+    fn sleep(d: std.time.Duration) { let _ = ask("sleep", std.json.Value.from_i64(d.ns / 1000000)) ?? .Null }
+}
+
+layer Dice: std.sys.Random needs { std.sys.Stdio } {
+    fn bytes(n: u64) -> Vec<u8> {
+        let roll = (ask("random", .Null) ?? .Null).as_f64() ?? 0.0
+        let whole = (roll * 4294967296.0).to_u64()
+        let out: Vec<u8> = []
+        for i in 0..n { out.push(if i < 4 { (whole >> (24 - 8 * i) & 255).to_u8() } else { 0u8 }) }
+        out
+    }
+}
+
+fn response(r: Wire) -> distilled.Response {
+    let headers: Vec<distilled.Header> = []
+    for h in r.headers { headers.push(distilled.Header { name: h.name.clone(), value: h.value.clone() }) }
+    distilled.Response { status: r.status, headers: move headers, text: r.text.clone() }
+}
+
+fn sent(r: distilled.Request) -> std.json.Value {
+    let out = distilled.Object.new()
+    out.set("method", distilled.string(r.method.clone()))
+    out.set("url", distilled.string(r.url.clone()))
+    out.set("headers", pairs(r.headers))
+    if r.body is .Some(b) {
+        out.set("body", distilled.string(std.text.from_utf8(b.bytes.clone()) ?? ""))
+        if b.media_type is .Some(t) { out.set("media_type", distilled.string(t.clone())) }
+    }
+    out.done()
+}
+
+fn received(reply: distilled.Reply) -> std.json.Value {
+    let out = distilled.Object.new()
+    let secrets: Vec<std.json.Value> = []
+    for s in reply.secrets { secrets.push(distilled.string(s.clone())) }
+    out.set("value", reply.value.clone())
+    out.set("secrets", distilled.array(move secrets))
+    out.done()
+}
+
+fn problem(e: distilled.CallError) -> std.json.Value {
+    let out = distilled.Object.new()
+    match e {
+        .Refused { reason } => out.set("refused", distilled.string(reason.clone())),
+        .InvalidInput { member, message } => {
+            out.set("invalid", distilled.string(member.clone()))
+            out.set("message", distilled.string(message.clone()))
+        },
+        .Unsent(u) => out.set("unsent", distilled.string(u.reason.clone())),
+        .Failure(f) => out.set("failure", describe(f)),
+    }
+    out.done()
+}
+
+fn run(job: Job) -> std.json.Value needs { distilled.Provider, distilled.Calls } {
+    let check: distilled.Check = match job.check { "strict" => .Exact, "additionalProperties" => .Declared, _ => .None }
+    let input = if job.input is .Some(v) { v.clone() } else { std.json.Value.Null }
+    try {
+        if job.call { return received(distilled.run(job.operation, input, check)?) }
+        if job.response is .Some(r) { return received(distilled.read(job.operation, response(r), check)?) }
+        sent(distilled.request(job.operation, input)?)
+    } catch {
+        distilled.Refused { reason } => problem(.Refused { reason: move reason }),
+        distilled.InvalidInput { member, message } => problem(.InvalidInput { member: move member, message: move message }),
+        distilled.CallError.Refused { reason } => problem(.Refused { reason: move reason }),
+        distilled.CallError.InvalidInput { member, message } => problem(.InvalidInput { member: move member, message: move message }),
+        distilled.CallError.Unsent(u) => problem(.Unsent(move u)),
+        distilled.CallError.Failure(f) => problem(.Failure(move f)),
+        f => problem(.Failure(move f)),
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    provide { Asked, Server, Tokens, Time, Dice } {
+        loop {
+            let .Some(line) = hear() else { break }
+            let out = distilled.Object.new()
+            match (try std.json.decode<Job>(line)) {
+                .Ok(job) => out.set("done", run(job)),
+                .Err(e) => out.set("broken", distilled.string("${e.expected} at ${e.field ?? "?"}")),
+            }
+            say(out.done())
+        }
+    }
+    0
+}

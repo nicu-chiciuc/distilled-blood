@@ -55,7 +55,7 @@ function value(
     const spelled = (key: string) =>
       side === "in" ? key : (entries.find((e) => e.key === key)?.wire.at(-1) ?? key);
     const open = (): Any => {
-      const out: Any = { any: [1, "x", null] };
+      const out: Any = { any: [1, "x", null, [2, "y"]] };
       for (const e of all ? entries.slice(0, 3) : [])
         for (const name of side === "in" ? [e.key] : e.wire) out[name] = [{ [name]: ++texts }];
       return out;

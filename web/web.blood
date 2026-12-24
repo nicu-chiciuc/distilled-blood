@@ -11,6 +11,8 @@ pub layer Web: distilled.Transport needs { http.Client } {
         }
         let out = http.ClientRequest.new(method, request.url)
         for h in request.headers {
+            // Blood's client can't send the byte that stands for such a character.
+            for i in 0..h.value.len() { if h.value.byte(i) > 127 { fail distilled.Unsent { reason: "the ${h.name} header has a character outside ASCII", again: false } } }
             try { out.headers.append(h.name, h.value)? } catch {
                 _ => fail distilled.Unsent { reason: "the ${h.name} header can't be sent", again: false },
             }
@@ -25,19 +27,39 @@ pub layer Web: distilled.Transport needs { http.Client } {
         }
         let answer = try { http.Client.execute(out)? } catch {
             e => {
-                let again = e.is_retryable()
-                let reason = match e {
-                    .Request { kind, .. } => "the request failed: ${kind}",
-                    .Response { kind, .. } => "the response can't be read: ${kind}",
+                // Distilled sends again whenever the connection failed, whatever the method.
+                match e {
+                    .Request { kind, .. } => fail distilled.Unsent {
+                        reason: "the request failed: ${kind}",
+                        again: kind is .Connect { .. } || kind is .Dns { .. } || kind is .Timeout { .. } || kind is .Transport { .. } || kind is .BodyRead { .. },
+                    },
+                    // Without a status, no response began.
+                    .Response { status, kind, .. } => fail distilled.Unsent {
+                        reason: "the response can't be read: ${kind}",
+                        again: status == 0,
+                        status: if status == 0 { .None } else { .Some(status.to_u64()) },
+                    },
                 }
-                fail distilled.Unsent { reason, again }
             },
         }
         let headers: Vec<distilled.Header> = []
         for h in answer.headers.entries() {
-            headers.push(distilled.Header { name: h.name.clone(), value: std.text.from_utf8_lossy(h.value) })
+            let value = from_latin1(h.value)
+            // A header sent twice is one list.
+            if distilled.header(headers, h.name) is .Some(before) { value = "$before, $value" }
+            distilled.set_header(mut headers, h.name, move value)
         }
-        let text = std.text.from_utf8(answer.body.clone()) ?? fail distilled.Unsent { reason: "the response is not text", again: false }
+        let text = std.text.from_utf8_lossy(answer.body)
+        if text.starts_with("\u{FEFF}") { text = text[3..].clone() }
         distilled.Response { status: answer.status.to_u64(), headers: move headers, text: move text }
     }
+}
+
+/// A header travels as one byte for each character.
+priv fn from_latin1(bytes: Vec<u8>) -> str {
+    let out = ""
+    for b in bytes {
+        if b < 128 { out.push(std.text.from_utf8_lossy([b])) } else { out.push(std.text.from_utf8_lossy([192 | b >> 6, 128 | b & 63])) }
+    }
+    out
 }

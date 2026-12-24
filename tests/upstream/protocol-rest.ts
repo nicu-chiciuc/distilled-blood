@@ -7,6 +7,7 @@
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -94,6 +95,13 @@ function missing(what: string) {
 
 /** Blood writes a place in a list as text. JavaScript has it as a number. */
 const step = (key: string) => (/^\d+$/.test(key) ? Number(key) : key);
+
+/** One request and its response, with no redirect followed. */
+const once = (context: any, client: any, request: any) =>
+  Effect.provideService(Send.execute(client, request), FetchHttpClient.RequestInit, {
+    ...Context.getOrUndefined(context, FetchHttpClient.RequestInit),
+    redirect: "manual",
+  });
 
 /** A response can be read without knowing what was asked. */
 const noInput = S.Struct({}).pipe(trait.Http({ method: "GET", uri: "/" }));
@@ -237,13 +245,18 @@ export const restProtocolMethods = (options: any): any => {
               send: (r) => {
                 url = r.url;
                 return Effect.catch(
-                  Effect.flatMap(Send.send(context, client, toRequest(r)), toResponse),
+                  Effect.flatMap(once(context, client, toRequest(r)), toResponse),
                   (error) => ((mine.kept.unsent = error), Effect.succeed(refused)),
                 );
               },
               sleep: (ms) => Effect.sleep(ms),
               retries: () => policy.retries,
               hint_cap_ms: () => Retry.resolveServerRetryHintCapMs(),
+              // The test's budget reads the successes Distilled counts per host.
+              earn: ({ host }) => {
+                RetryState.recordRequest("https://" + host);
+                RetryState.recordResponse(200, {});
+              },
               withdraw: ({ host, throttled }) => policy.budget?.withdraw(host, throttled),
               refund: ({ host, cost }) => policy.budget?.refund(host, cost),
               // A caller's policy decides for itself. Without one the engine decides.

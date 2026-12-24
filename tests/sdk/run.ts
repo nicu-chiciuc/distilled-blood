@@ -100,6 +100,8 @@ function shaped(result: any, blood: any, op: Described): unknown {
   if (blood.failure?.mismatch && /ParseError$/.test(error._tag))
     return { failure: { ...blood.failure, status } };
   const tag = error._tag === "InternalServerError" ? error._tag : "";
+  // An error nothing declares has its code as text in Distilled, and as it was sent in Blood.
+  if (code === String(blood.failure?.code)) blood.failure.code = code;
   return { failure: { status, tag, message, code, body, retryAfter } };
 }
 

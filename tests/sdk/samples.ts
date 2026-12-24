@@ -143,7 +143,7 @@ function failures(op: Described): Answer[] {
 }
 
 /** Everything one operation is asked to do, in order: they share a retry budget. */
-export function cases(op: Described): Case[] {
+export function cases(op: Described, first: boolean): Case[] {
   const least = input(op, "least");
   const good = success(op, "least");
   const out: Case[] = (["full", "least", "empty"] as const).map((way) => ({
@@ -224,6 +224,25 @@ export function cases(op: Described): Case[] {
 
   for (const answer of failures(op)) call(`${answer.status} ${answer.text.slice(0, 80)}`, answer);
   call("no connection at all", lost);
+
+  // Fail until the host's retry budget is empty. Then the first operation fills it up again,
+  // further than it goes, and empties it once more.
+  const slow: Answer = { status: 429, headers: {}, text: '{"message":"slow down"}' };
+  const many = (count: number, what: string, ...script: Step[]) => {
+    for (let n = 1; n <= count; n++) call(`${what}, ${n}`, ...script);
+  };
+  many(12, "slow down", slow);
+  if (first) {
+    many(520, "fine again", good);
+    // 34 retries at 14 tokens leave 24 of 500, which is four retries at 5. One token more
+    // would be five.
+    many(17, "busy again", busy({}));
+    many(4, "slow down again", slow);
+    // Ten retries at 14 leave 360, which is 72 at 5 and nothing over.
+    many(520, "fine once more", good);
+    many(5, "busy once more", busy({}));
+    many(37, "slow down once more", slow);
+  }
   const breaks = (one?: Case) => one?.script.some((step) => "broken" in step) ?? false;
   return out.map((one, i) => ({ ...one, close: breaks(one) || breaks(out[i + 1]) }));
 }

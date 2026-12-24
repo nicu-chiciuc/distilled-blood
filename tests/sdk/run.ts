@@ -242,13 +242,13 @@ function apart(distilled: string, blood: string) {
 const differences: string[] = [];
 let compared = 0;
 const text = (value: unknown) => JSON.stringify(value) ?? "nothing";
-for (const { name, operation } of written) {
+for (const [i, { name, operation }] of written.entries()) {
   const op = operation.declare();
   defaultBudget.reset();
   // Strict turns: the program reads a line only after it has answered the one before.
   put({ fresh: true });
   await lines.next();
-  for (const one of cases(op)) {
+  for (const one of cases(op, i === 0)) {
     const got = await native(name, one);
     // A Blood type can't hold a value of another type, so there an answer of the wrong shape
     // is always a failure. Distilled lets it through unless it is told to check.

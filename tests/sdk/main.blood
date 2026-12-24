@@ -12,7 +12,7 @@ struct Job {
 }
 
 @derive(std.Json)
-struct Line { output: Option<str> = .None, error: Option<str> = .None, failure: Option<std.json.Value> = .None, waited: Option<i64> = .None }
+struct Line { output: Option<str> = .None, error: Option<str> = .None, failure: Option<std.json.Value> = .None, waited: Option<i64> = .None, shown: Option<str> = .None }
 
 fn say(line: Line) needs { std.sys.Stdio } {
     let text = std.json.encode(line)
@@ -44,6 +44,17 @@ layer Halves: std.sys.Random {
         let out: Vec<u8> = []
         for i in 0..n { out.push(if i == 0 { 128u8 } else if i < 4 { 0u8 } else { (nth >> (i % 4 * 8) & 255).to_u8() }) }
         out
+    }
+}
+
+/// Shows a request instead of sending it, for an SDK that has its own address.
+layer Shown: distilled.Transport needs { std.sys.Stdio } {
+    fn send(request: distilled.Request) -> distilled.Response fails { distilled.Unsent } {
+        let _ = std.url.parse(request.url) ?? fail distilled.Unsent { reason: "not an address", again: false }
+        let text = "${request.method} ${request.url}"
+        for h in request.headers { text.push("\n${std.text.ascii_lower_str(h.name)}: ${h.value}") }
+        say(Line { shown: .Some(move text) })
+        distilled.Response { status: 418, headers: [], text: "{}" }
     }
 }
 
@@ -79,10 +90,18 @@ fn calls() -> bool needs { std.sys.Stdio, SDK.Credentials, distilled.Calls } {
 }
 
 pub fn main() -> u8 needs { std.sys.Host } {
-    let base = std.sys.Env.var("BASE") ?? ""
+    let shows = std.sys.Env.var("SHOWS") ?? ""
+    if shows == "environment" {
+        let _ = provide { NAMESPACE.FromEnv, Shown, distilled.Budget.PerHost, Told, Halves } { calls() }
+        return 0
+    }
+    if shows == "given" {
+        let _ = provide { GIVEN, Shown, distilled.Budget.PerHost, Told, Halves } { calls() }
+        return 0
+    }
     // Plain HTTP to this machine, which the default client rightly refuses.
     let local = http.ClientReactorConfig { allow_http: true, allow_private_ips: true }
-    provide { std.tasks.PoolTasks, http.DnsLookup, http.Client.Reactor(local), distilled.web.Web, CREDENTIALS } {
+    provide { std.tasks.PoolTasks, http.DnsLookup, http.Client.Reactor(local), distilled.web.Web, NAMESPACE.FromEnv } {
         loop {
             let more = provide { distilled.Budget.PerHost, Told, Halves } { calls() }
             if !more { break }

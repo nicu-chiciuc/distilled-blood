@@ -13,6 +13,8 @@ import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -80,7 +82,8 @@ writeFileSync(
   readFileSync(join(import.meta.dirname, "main.blood"), "utf8")
     .replace("namespace typed", () => "namespace " + typed)
     .replace("SDK.", () => namespace + ".")
-    .replace("CREDENTIALS", () => credentials.blood),
+    .replaceAll("NAMESPACE", () => namespace)
+    .replace("GIVEN", () => credentials.given?.blood ?? namespace + ".FromEnv"),
 );
 writeFileSync(
   join(program, "dispatch.blood"),
@@ -125,8 +128,10 @@ interface Outcome {
   result: unknown;
 }
 
+const environment: Record<string, string> = credentials.env(server.base);
+Object.assign(process.env, environment);
 const child = spawn(binary, [], {
-  env: { BASE: server.base },
+  env: environment,
   stdio: ["pipe", "pipe", "inherit"],
 });
 const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
@@ -170,7 +175,7 @@ async function reference(
   };
   const layers = Layer.mergeAll(
     FetchHttpClient.layer,
-    credentials.distilled(sdkModule, server.base),
+    sdkModule.CredentialsFromEnv,
     Layer.succeed(Clock.Clock, clock),
     Layer.succeed(ResponseValidation, check),
   );
@@ -199,10 +204,10 @@ function settle(value: any): any {
     kept.sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, settle(v)]),
   );
 }
+const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/g;
 /** Both SDKs make up keys. The first is <uuid 1> on both sides, and so on. */
 function sent(requests: Arrived[]) {
   const seen: string[] = [];
-  const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/g;
   return JSON.parse(
     JSON.stringify(settle(requests)).replace(uuid, (id) => {
       if (!seen.includes(id)) seen.push(id);
@@ -275,6 +280,58 @@ for (const [i, { name, operation }] of written.entries()) {
 }
 child.stdin.end();
 server.close();
+
+/** The first request each SDK makes with these credentials, or why it makes none. */
+async function shown(what: string, env: Record<string, string | undefined>, given = false) {
+  const { operation, name } = written[0]!;
+  const op = operation.describe();
+  const least = cases(op, false)[1]!.given;
+  const line = JSON.stringify({ name, input: JSON.stringify(least) }) + "\n";
+  const out = execFileSync(binary, {
+    env: { ...env, SHOWS: given ? "given" : "environment" } as Record<string, string>,
+    input: line,
+    encoding: "utf8",
+  });
+  const lines = out
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
+  const { shown, failure } = lines[0];
+  const unsent = "can't be sent";
+  const blood = shown ?? failure?.refused ?? (failure?.unsent ? unsent : lines[0]);
+  for (const key of Object.keys(environment)) delete process.env[key];
+  Object.assign(process.env, env);
+  let distilled: string | undefined;
+  const client = HttpClient.make((request) =>
+    Effect.sync(() => {
+      // The body and its headers are compared above.
+      const own = Object.entries(request.headers).filter(([k]) => !k.startsWith("content-"));
+      const headers = own.map(([k, v]) => `\n${k}: ${v}`);
+      distilled ??= `${request.method} ${request.url}${headers.join("")}`;
+      return HttpClientResponse.fromWeb(request, new Response("{}", { status: 418 }));
+    }),
+  );
+  const layers = Layer.mergeAll(
+    Layer.succeed(HttpClient.HttpClient, client),
+    given ? credentials.given.distilled(sdkModule) : sdkModule.CredentialsFromEnv,
+  );
+  const result: any = await Effect.runPromise(
+    Effect.result(Effect.provide(operation.call(wrapped(op, op.input, least)), layers)) as any,
+  );
+  const { _tag, message } = result.failure;
+  distilled ??= _tag === "HttpClientError" ? unsent : (message as string);
+  compared++;
+  const order = (text: string) => text.replace(uuid, "<uuid>").split("\n").sort().join("\n");
+  if (order(distilled) !== order(String(blood)))
+    differences.push(`✗ ${what}\n    Distilled ${distilled}\n    Blood     ${text(blood)}`);
+}
+await shown("credentials from the environment", environment);
+for (const key of Object.keys(environment)) {
+  const { [key]: _, ...rest } = environment;
+  await shown("credentials without " + key, rest);
+  await shown("credentials with an empty " + key, { ...rest, [key]: "" });
+}
+if (credentials.given) await shown("credentials from the program", {}, true);
 const numbers = await checkNumbers(
   sdk,
   emitted.map((e) => e.api),

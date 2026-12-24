@@ -46,12 +46,14 @@ function kinds(op: Described) {
   const { uri: _uri, ...http } = op.http as Record<string, any>;
   add("http ", like(http));
   add("retries ", like((op as any).retries));
-  // An empty body is sent with some methods and not with others.
-  const sent = (types[op.input]!.members ?? []).filter((m: any) =>
-    /Body|File/.test(m.at ?? "Body"),
-  );
-  const places = [...new Set(sent.map((m: any) => m.at ?? "Body"))].sort();
-  add("sends ", [http.method, http.content_type, places, sent.every((m: any) => m.optional)]);
+  // An empty body is sent with some methods and not with others. A body's type can come from
+  // the operation, from a header the caller sets, or from what kind of body it is.
+  const members: Record<string, any>[] = types[op.input]!.members ?? [];
+  const sent = members.filter((m) => /Body|File/.test(m.at ?? "Body"));
+  const places = [...new Set(sent.map((m) => (m.binary ? "binary" : (m.at ?? "Body"))))].sort();
+  const typed = members.some((m) => m.at === "Header" && m.name === "content-type");
+  const empty = sent.every((m) => m.optional);
+  add("sends ", [http.method, http.content_type, !!http.body_media_type, places, typed, empty]);
   for (const names of op.dictionaries) add("dictionary ", like(names));
   for (const [i, type] of types.entries()) {
     const role = i === op.input ? "input " : i === op.output ? "output " : "type ";

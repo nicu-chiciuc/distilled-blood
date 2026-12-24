@@ -93,6 +93,10 @@ const protocol = restProtocol({
 });
 const retry = makeRetryService("tests/Retry");
 
+/** Without what the server adds by itself. */
+const sorted = (headers: string[] = []) =>
+  headers.filter((line) => !/^(date|connection|keep-alive|transfer-encoding):/.test(line)).sort();
+
 /** Where the secrets are, as Blood names the places. */
 function secrets(value: unknown, at = ""): string[] {
   if (Redacted.isRedacted(value)) return [at];
@@ -185,16 +189,8 @@ const { differences, compared } = await compare(
         const found = secrets(distilled.success).sort();
         return [{ value: distilled.success, secrets: found }, blood];
       }
-      const {
-        _tag,
-        member,
-        message,
-        code,
-        body,
-        retryAfter,
-        headers: _,
-        ...fields
-      } = distilled.failure;
+      const { _tag, member, message, code, body, retryAfter, headers, ...fields } =
+        distilled.failure;
       const status = responseStatusOf(distilled.failure);
       if (/ParseError$/.test(_tag)) {
         const { mismatch, body: read, message: said } = failure ?? {};
@@ -209,17 +205,22 @@ const { differences, compared } = await compare(
       if (_tag === "HttpClientError")
         return ["unsent", failure?.unsent || failure?.refused ? "unsent" : { output, failure }];
       const blood = { ...(error ? JSON.parse(error) : {}), ...failure };
-      delete blood.headers;
+      blood.headers = sorted(blood.headers);
       const declared = op.errors.some((e) => e.tag === _tag);
       // A declared error keeps only the members its class names.
       if (declared && body === undefined) delete blood.body;
+      if (declared && headers === undefined) blood.headers = [];
       if (declared && code === undefined) delete blood.code;
       if (declared && retryAfter === undefined) delete blood.retryAfter;
       const tag = declared || _tag === "InternalServerError" ? _tag : "";
       // Distilled gives a declared error the code 0 when the server gave none.
       const own = declared && code === 0 ? undefined : code;
       if (declared && blood.code === 0) delete blood.code;
-      return [{ ...fields, status, tag, message, code: own, body, retryAfter }, blood];
+      const got = sorted(Object.entries(headers ?? {}).map(([name, v]) => `${name}: ${v}`));
+      return [
+        { ...fields, status, tag, message, code: own, body, retryAfter, headers: got },
+        blood,
+      ];
     },
   },
 );

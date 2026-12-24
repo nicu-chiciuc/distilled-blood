@@ -134,16 +134,21 @@ const unsaid = (method: string) =>
     output: S.Struct({}),
     protocol,
   }));
-// Alternatives that no SDK has yet: a list with names of its own, and one with a default.
-const list = S.Array(S.Struct({ twoWords: S.String.pipe(T.Body("two_words")) }));
+// What no SDK has yet. Alternatives: a list with names of its own, and one with a default. And
+// an answer with JSON in a header.
+const words = S.Struct({ twoWords: S.String.pipe(T.Body("two_words")) });
+const list = S.Array(words);
 const filled = S.Struct({ kind: S.String.pipe(S.withDecodingDefaultKey("plain")) });
-const alternatives = S.Struct({
+const alternatives = {
   text: S.Union([S.String, list]),
   thing: S.Union([filled, S.Struct({ other: S.String })]),
-});
+};
 const either = API.make(() => ({
-  input: alternatives.pipe(T.Http({ method: "POST", uri: "/either" })),
-  output: alternatives,
+  input: S.Struct(alternatives).pipe(T.Http({ method: "POST", uri: "/either" })),
+  output: S.Struct({
+    ...alternatives,
+    note: S.optional(words).pipe(T.Header("x-note", { json: true })),
+  }),
   protocol,
 }));
 const describes = await describer(checkout(["core"]));

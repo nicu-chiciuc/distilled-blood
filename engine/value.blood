@@ -66,7 +66,8 @@ pub fn plain_numbers(value: std.json.Value) -> std.json.Value {
         .Number { .. } => {
             let whole: Option<i64> = try std.num.parse_i64(std.json.encode(value))
             if whole is .Some(_) { return value.clone() }
-            std.json.Value.parse(number(value.as_f64() ?? return .Null)) ?? .Null
+            let n = value.as_f64() ?? return .Null
+            try { std.json.Value.parse(number(n)?)? } catch { _ => .Null }
         },
         .List { items } => {
             let out: Vec<std.json.Value> = []
@@ -83,24 +84,26 @@ pub fn plain_numbers(value: std.json.Value) -> std.json.Value {
 }
 
 /// JavaScript's `String(n)`: ECMAScript's Number::toString.
-priv fn number(n: f64) -> str {
+priv fn number(n: f64) -> str fails { std.Malformed, std.Overflow } {
+    if n < 0.0 { return "-${number(-n)?}" }
     if n == 0.0 { return "0" }
-    if n < 0.0 { return "-${number(-n)}" }
     let text = "$n"
     let parts = text.split("e")
     let whole = parts[0].split(".")
     let after = if whole.len() > 1 && whole[1] != "0" { whole[1] } else { "" }
-    let power: i64 = if parts.len() > 1 { std.num.parse_i64(parts[1]) ?? 0 } else { 0 }
+    let power: i64 = if parts.len() > 1 { std.num.parse_i64(parts[1])? } else { 0 }
     let written = "${whole[0]}$after"
     let zeros = leading_zeros(written)
     let digits = written[zeros..]
     let count = digits.len().to_i64()
     let point = whole[0].len().to_i64() + power - zeros.to_i64()
-    if count <= point && point <= 21 { return "$digits${"0".repeat((point - count).to_u64())}" }
-    if 0 < point && point <= 21 { return "${digits[..point.to_u64()]}.${digits[point.to_u64()..]}" }
-    if -6 < point && point <= 0 { return "0.${"0".repeat((-point).to_u64())}$digits" }
-    let rest = if count > 1 { ".${digits[1..]}" } else { "" }
-    "${digits[..1]}${rest}e${if point > 0 { "+" } else { "" }}${point - 1}"
+    if point > 21 || point < -5 {
+        let rest = if count > 1 { ".${digits[1..]}" } else { "" }
+        return "${digits[..1]}${rest}e${if point > 0 { "+" } else { "" }}${point - 1}"
+    }
+    if point <= 0 { return "0.${"0".repeat((-point).to_u64())}$digits" }
+    if point < count { return "${digits[..point.to_u64()]}.${digits[point.to_u64()..]}" }
+    "$digits${"0".repeat((point - count).to_u64())}"
 }
 
 /// Of a number that isn't zero.

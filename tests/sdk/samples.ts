@@ -83,8 +83,8 @@ function value(
       // The keys of one alternative, and the others' as null: some APIs send all of them.
       const { keys, tag, tags = [] } = type.cases as Any;
       const arm = (way.arm ?? 0) % keys.length;
-      const out: Any = side === "out" ? { notPromised: 1 } : {};
-      if (way.strange) return out;
+      const out: Any = {};
+      if (way.strange && side === "out") return { notPromised: 1 };
       if (way.nulls) for (const key of keys.flat()) out[spelled(key)] = null;
       const next = (arm + 1) % keys.length;
       const some = way.mixed ? [...keys[arm].slice(1), ...keys[next].slice(1)] : keys[arm];
@@ -92,6 +92,7 @@ function value(
       // With nulls everywhere, the tag names another alternative than the keys do.
       if (tag !== undefined && !way.mixed && (all || side === "in"))
         out[spelled(tag)] = tags[way.nulls ? next : arm] ?? "none";
+      if (side === "out") out.notPromised = 1;
       return out;
     }
     switch (type.kind) {
@@ -99,7 +100,8 @@ function value(
         // \u{10000} is the first character that takes two units, and \x7f is the last of ASCII.
         // Blood's HTTP client sends only those bytes above \x7f that together read as UTF-8, as
         // these two do.
-        if (header && !way.wide) return way.odd ? `a b/Ã©&$1~${++texts}` : `text${++texts}`;
+        if (header && way.wide) return `š${++texts}`;
+        if (header) return way.odd ? `a b/Ã©&$1~${++texts}` : `text${++texts}`;
         return way.odd ? `a b/é\u{10000}🐀\x7f&$1~${++texts}` : `text${++texts}`;
       case "Number":
         return type.whole ? (way.number ? -4 : 4) : (way.number ?? (way.all ? 3 : 2.5));
@@ -198,7 +200,11 @@ function success(op: Described, way: Way): Answer {
   const headers: Record<string, string> = { "content-type": "application/json" };
   for (const m of output.members ?? [])
     if (m.at === "Header" && (way.all || !m.optional))
-      headers[m.name] = way.odd ? "caf\xe9 \xa2\x80" : "7";
+      headers[m.name] = way.odd
+        ? "caf\xe9 \xa2\x80"
+        : m.style === "Json"
+          ? JSON.stringify(value(op, m.of, way, "out"))
+          : "7";
   const whole = (output.members ?? []).find((m: Any) => m.at === "WholeBody");
   const body = value(op, whole ? whole.of : op.output, way, "out");
   return { status: 200, headers, text: JSON.stringify(body) };
@@ -277,7 +283,7 @@ export function rivals(op: Described): { looks: string; pair: Any[] }[] {
 }
 
 /** One answer for everything that selects an error, and one that nothing declares. */
-function failures(op: Described): Answer[] {
+function failures(op: Described, first: boolean): Answer[] {
   const headers = { "content-type": "application/json" };
   const answers = rivals(op).map(({ pair }) => answer(pair));
   for (const error of op.errors as Any[]) {
@@ -297,7 +303,9 @@ function failures(op: Described): Answer[] {
   const said = Object.fromEntries(
     ["code", "name", "type", "error", "message", "detail", "title"].map((key) => [key, "a " + key]),
   );
-  for (const body of [said, { ...said, code: 7, name: 8, message: 9 }, { error: said }])
+  const alone = Object.entries(said).map(([key, text]) => ({ [key]: text }));
+  const wrong = { ...said, code: 7, name: 8, message: 9 };
+  for (const body of [said, wrong, { error: said }, ...(first ? alone : [])])
     answers.push({ status: 418, headers, text: JSON.stringify(body) });
   answers.push({ status: 599, headers: {}, text: "<html>not json</html>" });
   return answers;
@@ -466,7 +474,7 @@ export function cases(op: Described, first: boolean, raw = false): Case[] {
   for (const status of [300, 400]) call(`${status} with a location`, moved(status, "/new"), good);
   call("not modified", { status: 304, headers: { location: "/x" }, text: "" });
 
-  for (const answer of failures(op).filter((answer) => !fetches.includes(answer.status)))
+  for (const answer of failures(op, first).filter((answer) => !fetches.includes(answer.status)))
     call(`${answer.status} ${answer.text.slice(0, 80)}`, answer);
   call("no connection at all", lost);
 
